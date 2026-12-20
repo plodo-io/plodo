@@ -120,10 +120,25 @@ impl LogFile {
     }
 }
 
+#[cfg(not(test))]
 static SINK: Mutex<Option<LogFile>> = Mutex::new(None);
 
+#[cfg(not(test))]
 fn sink() -> MutexGuard<'static, Option<LogFile>> {
     SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+// In tests every test thread has its own sink, so a test that logs (any test may) cannot add a line to the file another test
+// is reading. The few bytes leaked per test thread are of no matter.
+#[cfg(test)]
+fn sink() -> MutexGuard<'static, Option<LogFile>> {
+    thread_local! {
+        static LOCAL: &'static Mutex<Option<LogFile>> = Box::leak(Box::new(Mutex::new(None)));
+    }
+    LOCAL
+        .with(|m| *m)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The very first call of `run`, before anything else: a panic hook that writes the panic to the log.
@@ -295,14 +310,7 @@ fn utc_stamp(secs: u64) -> String {
 pub(crate) mod tests {
     use super::*;
 
-    /// The sink and the panic hook are process-wide: tests that use them run one at a time.
-    static SERIAL: Mutex<()> = Mutex::new(());
-
     const TOKEN: &str = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
-
-    pub(crate) fn serial() -> MutexGuard<'static, ()> {
-        SERIAL.lock().unwrap_or_else(|p| p.into_inner())
-    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let base = std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
@@ -318,7 +326,6 @@ pub(crate) mod tests {
 
     #[test]
     fn log_writes_a_line_with_time_and_level() {
-        let _g = serial();
         let dir = temp_dir("line");
         start(false, Some(&dir), MAX_BYTES);
         warn("something odd");
@@ -342,7 +349,6 @@ pub(crate) mod tests {
 
     #[test]
     fn log_rotates_at_the_size_limit() {
-        let _g = serial();
         let dir = temp_dir("rotate");
         start(false, Some(&dir), 300);
         for i in 0..20 {
@@ -366,7 +372,6 @@ pub(crate) mod tests {
 
     #[test]
     fn log_unwritable_folder_does_not_panic() {
-        let _g = serial();
         let dir = temp_dir("unwritable");
         // A file where the data folder should be: create_dir_all fails.
         fs::write(dir.join("blocker"), "x").unwrap();
@@ -380,7 +385,6 @@ pub(crate) mod tests {
 
     #[test]
     fn b13_log_masks_a_token_in_the_file() {
-        let _g = serial();
         let dir = temp_dir("mask");
         start(false, Some(&dir), MAX_BYTES);
         warn(&format!("request failed with token {TOKEN}, retrying"));
@@ -415,13 +419,13 @@ pub(crate) mod tests {
 
     #[test]
     fn log_panic_hook_writes_the_message() {
-        let _g = serial();
         let dir = temp_dir("hook");
         start(false, Some(&dir), MAX_BYTES);
         let original = panic::take_hook();
         panic::set_hook(Box::new(|_| {})); // the "previous" hook: keeps the test output quiet
         install_panic_hook();
-        let joined = std::thread::spawn(|| panic!("boom from a handler")).join();
+        // On this thread, so that the hook writes to this test's sink.
+        let joined = panic::catch_unwind(|| panic!("boom from a handler"));
         let _ = panic::take_hook();
         panic::set_hook(original);
         *sink() = None;
@@ -437,7 +441,6 @@ pub(crate) mod tests {
 
     #[test]
     fn log_headless_run_writes_no_file() {
-        let _g = serial();
         let dir = temp_dir("headless");
         *sink() = None;
         start(true, Some(&dir), MAX_BYTES);

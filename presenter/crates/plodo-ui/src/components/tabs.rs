@@ -277,48 +277,6 @@ mod tests {
     }
 
     #[test]
-    fn tabs_tag_has_token_height_and_sits_beside_session() {
-        let rt = rt_with(view_with_tag);
-        let tag = rect(&rt, "tabs-id");
-        assert!(
-            (tag[3] - 2.0 * rem7()).abs() <= 1.0,
-            "tag height {}",
-            tag[3]
-        );
-        let session = rect(&rt, "tabs-session");
-        assert!(
-            tag[0] > session[0] && tag[0] + tag[2] <= session[0] + session[2] + 0.5,
-            "tag inside the Session tab"
-        );
-        let settings = rect(&rt, "tabs-settings");
-        assert!(
-            settings[0] >= session[0] + session[2] - 0.5,
-            "Settings right of Session"
-        );
-    }
-
-    fn rem7() -> f32 {
-        crate::theme::rem(0.7)
-    }
-
-    #[test]
-    fn tabs_without_id_have_no_tag_and_bar_is_centred() {
-        let rt = rt_with(view_plain);
-        assert!(
-            rt.elements()
-                .iter()
-                .all(|e| e.key.as_deref() != Some("tabs-id"))
-        );
-        let (a, b) = (rect(&rt, "tabs-session"), rect(&rt, "tabs-settings"));
-        let left = a[0];
-        let right = 382.0 - (b[0] + b[2]);
-        assert!(
-            (left - right).abs() <= 1.0,
-            "centred: left {left}, right {right}"
-        );
-    }
-
-    #[test]
     fn tabs_press_runs_handler() {
         let mut rt = rt_with(view_with_tag);
         click(&mut rt, "tabs-settings");

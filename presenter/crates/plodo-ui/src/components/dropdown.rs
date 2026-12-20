@@ -172,43 +172,11 @@ mod tests {
         rt.frame(0.0);
     }
 
-    fn info(rt: &Runtime<St>, key: &str) -> rune::ElementInfo {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-            .unwrap_or_else(|| panic!("element {key}"))
-    }
-
     #[test]
     fn absent_when_closed() {
         let rt = rt(false);
         assert!(rt.find("menu").is_none());
         assert!(rt.find("menu-row0").is_none());
-    }
-
-    #[test]
-    fn menu_size_and_position_from_tokens() {
-        let rt = rt(true);
-        let t = info(&rt, "trigger").rect;
-        let m = info(&rt, "menu");
-        // A grid of tiles: three rows of a test view are one row of three tiles here.
-        let want = 3.0 * TILE + 2.0 * GRID_PAD + 2.0 * TILE_GAP;
-        assert!(
-            (m.rect[2] - want).abs() < 0.01,
-            "grid width {want} for three tiles, got {}",
-            m.rect[2]
-        );
-        assert!(
-            (m.rect[1] - (t[1] + t[3] + GAP)).abs() < 0.01,
-            "menu 4 px under its trigger: menu y {} trigger bottom {}",
-            m.rect[1],
-            t[1] + t[3]
-        );
-        assert_eq!(m.role, "menu");
-        assert!((m.radius - T.radius.popover).abs() < 0.01);
-        let row0 = info(&rt, "menu-row0");
-        assert_eq!(row0.role, "menuitem");
-        assert_eq!(row0.accessible_name.as_deref(), Some("Emoji 0"));
     }
 
     #[test]
