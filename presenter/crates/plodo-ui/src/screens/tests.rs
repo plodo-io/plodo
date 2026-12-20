@@ -850,11 +850,11 @@ fn scroll_max(rt: &Runtime<State>) -> f32 {
         .expect("a number")
 }
 
-/// At both sizes, in every pose: the content fills the window and is the scroll view, the tab bar floats at the top and
-/// the footer at the bottom (with their margins), both over the content, which keeps clear of them at rest; and its
-/// scrolling range is exactly what the screen is taller than the view: the last line can be scrolled to, and no further.
+/// At both sizes, in every pose: the tab bar floats at the top and the footer at the bottom (with their margins), the
+/// content is the scroll view between them and does not run under either, and its scrolling range is exactly what the
+/// screen is taller than the view: the last line can be scrolled to, and no further.
 #[test]
-fn layout_shell_floats_the_bars_and_scrolls_exactly() {
+fn layout_shell_bars_float_and_content_scrolls_between_them() {
     for (name, state) in poses() {
         for size in SIZES {
             let rt = runtime(state.clone(), size);
@@ -864,21 +864,18 @@ fn layout_shell_floats_the_bars_and_scrolls_exactly() {
             let content = rect_of(&all, "content");
             let footer = rect_of(&all, "footer");
             let screen = rect_of(&all, "screen");
-            assert!(
-                content[1].abs() < EPS && (bottom(content) - size.1).abs() < EPS,
-                "{at}: the content fills the window"
-            );
             assert!(tabs[1].abs() < EPS, "{at}: the tab bar is at the top");
+            assert!(
+                content[1] >= bottom(tabs) - EPS,
+                "{at}: the content starts below the tab bar"
+            );
+            assert!(
+                bottom(content) <= footer[1] + EPS,
+                "{at}: the content ends above the footer"
+            );
             assert!(
                 (bottom(footer) - (size.1 - crate::components::footer::FOOTER_MARGIN)).abs() < EPS,
                 "{at}: the footer floats its margin above the window's end"
-            );
-            // The screen's own padding keeps its first and last line clear of the bars at rest.
-            let top_clear = crate::components::tabs::BAR_TOP + crate::components::tabs::BAR_HEIGHT;
-            assert!(screen[1] >= -EPS, "{at}: the screen starts in the window");
-            assert!(
-                (screen[1] + crate::theme::T.space.section + top_clear) >= bottom(tabs) - EPS,
-                "{at}: the screen's top padding clears the tab bar"
             );
             let overflow = (bottom(screen) - bottom(content)).max(0.0);
             assert!(

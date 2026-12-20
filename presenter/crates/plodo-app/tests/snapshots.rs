@@ -123,6 +123,8 @@ fn plodo_at(zoom: Option<&str>) -> Command {
     // on Linux: ask for it.
     #[cfg(windows)]
     c.env("RUNE_CPU_FIRST", "only");
+    // The pictures are made in the light appearance whatever the system is set to (it follows the hour of the day).
+    c.env("PLODO_APPEARANCE", "light");
     if let Some(z) = zoom {
         c.env(plodo_app::view::ZOOM_ENV, z);
     }
@@ -483,8 +485,8 @@ fn snapshots_every_window_scene_renders_at_both_sizes() {
     }
 }
 
-/// In the picture the binary makes (not in a headless runtime): per scene and size the content fills the window with the
-/// tab bar and the footer floating over it, the slots of Setup stand in one row above Start session, the cards of a session do not
+/// In the picture the binary makes (not in a headless runtime): per scene and size the tab bar and the footer float above and below the scroll view, with the
+/// tab bar and the footer floating above and below the scroll view, the slots of Setup stand in one row above Start session, the cards of a session do not
 /// overlap, and the content that runs under the footer is the scroll view's (it reaches no further than the view).
 #[test]
 fn snapshots_layout_has_no_overlap_in_any_scene() {
@@ -497,11 +499,11 @@ fn snapshots_layout_has_no_overlap_in_any_scene() {
             let (tabs, content, footer) = (get("tabs"), get("content"), get("footer"));
             // The view is laid out in the window's points divided by its page zoom.
             let window_h = f64::from(size.1) / f64::from(plodo_app::view::UI_ZOOM);
-            assert!(
-                content[1].abs() < 0.5 && (content[1] + content[3] - window_h).abs() < 0.5,
-                "{at}: the content fills the window"
-            );
             assert!(tabs[1].abs() < 0.5, "{at}: the tab bar floats at the top");
+            assert!(
+                content[1] >= tabs[1] + tabs[3] - 0.5 && content[1] + content[3] <= footer[1] + 0.5,
+                "{at}: the content scrolls between the bars"
+            );
             assert!(
                 (footer[1] + footer[3] - (window_h - 10.0)).abs() < 0.5,
                 "{at}: the footer floats 10 points above the window's end"
@@ -736,17 +738,6 @@ fn snapshots_no_label_overlaps_another_or_leaves_the_window() {
             let t = render(scene, size).tree;
             let view_w = t["viewport"][0].as_f64().expect("viewport width");
             let content = find(&t, "content", 0).expect("content");
-            // What shows between the floating bars: the area content is read in at rest.
-            let (tabs, footer) = (
-                find(&t, "tabs", 0).expect("tabs"),
-                find(&t, "footer", 0).expect("footer"),
-            );
-            let content = [
-                content[0],
-                tabs[1] + tabs[3],
-                content[2],
-                footer[1] - (tabs[1] + tabs[3]),
-            ];
             // (text, rect clipped to the scrolling content where the text lives in it)
             let mut labels: Vec<(String, [f64; 4])> = Vec::new();
             for e in t["elements"].as_array().expect("elements") {

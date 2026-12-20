@@ -237,10 +237,10 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
     live
 }
 
-/// Height of the scrolling content's resting area: the window less the two floating bars and the screen's padding.
+/// Height of the scrolling content's visible area, less the screen's own padding: the window less the two floating bars.
 pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
-    let top = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.75);
-    let bottom = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.75);
+    let top = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.5);
+    let bottom = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.5);
     (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
 }
 
@@ -268,7 +268,13 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let id = s.session().map(|x| x.id.clone());
     let reduced = cx.system_reduced_transparency();
     glass::set_reduced(reduced);
-    crate::theme::set_dark(cx.system_dark() || std::env::var_os("PLODO_FORCE_DARK").is_some());
+    // `PLODO_APPEARANCE=light` or `=dark` overrides the system (tests and screenshots); anything else follows it.
+    let dark = match std::env::var("PLODO_APPEARANCE").as_deref() {
+        Ok("dark") => true,
+        Ok("light") => false,
+        _ => cx.system_dark(),
+    };
+    crate::theme::set_dark(dark);
     let tabs = tab_bar(
         "tabs",
         active,
@@ -291,21 +297,19 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         Route::Session => session::view(s, cx, dispatch),
         Route::Settings => settings::view(s, cx, dispatch),
     };
-    // The content scrolls under the two floating glass bars, so it keeps clear of them at rest.
-    let top_inset = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.75);
-    let bottom_inset = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.75);
+    // The content scrolls between the two floating glass bars and is clipped at their edges: a native material blurs the
+    // desktop behind the window, not the app's own content, so content running under a bar would show through it.
+    let top_inset = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.5);
+    let bottom_inset = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.5);
     let content = col()
         .key("content")
-        .w_full()
-        .h_full()
+        .pin(Some(0.0), Some(top_inset), Some(0.0), Some(bottom_inset))
         .scroll(ScrollSpec::default())
         .child(
             col()
                 .key("screen")
                 .w_full()
                 .padding(T.space.section)
-                .pt(top_inset)
-                .pb(bottom_inset)
                 .child(notice(s, dispatch))
                 .child(screen),
         );

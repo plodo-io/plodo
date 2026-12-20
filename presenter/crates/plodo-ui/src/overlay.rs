@@ -28,6 +28,7 @@ struct Sprite {
     offset: Live<[f32; 2]>,
     scale: Live<f32>,
     opacity: Live<f32>,
+    rotation: Live<f32>,
     /// Reduced motion when it spawned: the particle stays at its spawn point and only fades.
     still: bool,
 }
@@ -93,11 +94,11 @@ impl Celebration {
         }
         let model = Flight::spawn(id, t, f64::from(self.size.0), f64::from(self.size.1), r);
         let still = self.reduced.get();
-        let (x, y, s, o) = if still {
-            (model.x0, model.y0, 1.0, 0.0)
+        let (x, y, s, o, rot) = if still {
+            (model.x0, model.y0, 1.0, 0.0, 0.0)
         } else {
-            flight_pose(&model, t).map_or((model.x0, model.y0, 0.0, 0.0), |p| {
-                (p.x, p.y, p.scale, p.opacity)
+            flight_pose(&model, t).map_or((model.x0, model.y0, 0.0, 0.0, 0.0), |p| {
+                (p.x, p.y, p.scale, p.opacity, p.rotation)
             })
         };
         self.sprites.push(Sprite {
@@ -106,6 +107,7 @@ impl Celebration {
             offset: Live::new(top_left(x, y)),
             scale: Live::new(s as f32),
             opacity: Live::new(o as f32),
+            rotation: Live::new(rot as f32),
             still,
         });
         self.next_id += 1;
@@ -182,7 +184,8 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
             .pin(Some(0.0), Some(0.0), None, None)
             .live_offset(&p.offset)
             .live_scale(&p.scale)
-            .live_opacity(&p.opacity);
+            .live_opacity(&p.opacity)
+            .live_rotation(&p.rotation);
         if native_emoji() {
             // The platform's own colour emoji, one large glyph scaled down by the element's live scale.
             sprite = sprite.items_center().justify_center().child(
@@ -218,6 +221,7 @@ pub fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
                 p.offset.set(top_left(po.x, po.y));
                 p.scale.set(po.scale as f32);
                 p.opacity.set(po.opacity as f32);
+                p.rotation.set(po.rotation as f32);
                 true
             }
             None => false,

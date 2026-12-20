@@ -68,37 +68,50 @@ pub fn line_points(spark: &Sparkline, w: f32, h: f32) -> Vec<[f32; 2]> {
 }
 
 /// The shape of the line for a box of `w` x `h` px.
-fn shape(spark: &Sparkline, w: f32, h: f32) -> Shape {
+fn shape(spark: &Sparkline, w: f32, h: f32, ends: (Rgba, Rgba)) -> Shape {
     let pts = line_points(spark, w, h);
     let mut s = Shape::new();
     if pts.len() == 1 {
         let p = pts[0];
-        return s.line([0.0, p[1]], p, STROKE, LineCap::Round, color_at(w, p[0]));
+        return s.line(
+            [0.0, p[1]],
+            p,
+            STROKE,
+            LineCap::Round,
+            color_at(w, p[0], ends),
+        );
     }
     for pair in pts.windows(2) {
         let mid = (pair[0][0] + pair[1][0]) / 2.0;
-        s = s.line(pair[0], pair[1], STROKE, LineCap::Round, color_at(w, mid));
+        s = s.line(
+            pair[0],
+            pair[1],
+            STROKE,
+            LineCap::Round,
+            color_at(w, mid, ends),
+        );
     }
     s
 }
 
 /// Gradient colour at `x`: white at the left end of the line, the secondary colour at its right end (an SVG
 /// gradient on a path spans the path's own bounding box, which is the box less the padding).
-fn color_at(w: f32, x: f32) -> Color {
+fn color_at(w: f32, x: f32, ends: (Rgba, Rgba)) -> Color {
     let left = PADDING.min(w / 2.0);
     let span = (w - 2.0 * left).max(f32::EPSILON);
-    mix(
-        Rgba::rgb(0xFFFFFF),
-        T.colors.secondary,
-        ((x - left) / span).clamp(0.0, 1.0),
-    )
-    .color()
+    mix(ends.0, ends.1, ((x - left) / span).clamp(0.0, 1.0)).raw_color()
 }
 
 /// The sparkline of `spark` (the rate of the last minute, oldest first), [`WIDTH`] px wide and [`HEIGHT`] px high.
 pub fn sparkline(spark: &Sparkline) -> El {
     let spark = spark.clone();
-    canvas_with(move |size, _scale| shape(&spark, size[0], size[1]))
+    // The ends of the gradient as this view shows them (dark appearance maps them), fixed here: the canvas closure runs
+    // later, on the paint side.
+    let ends = (
+        Rgba::rgb(0xFFFFFF).resolved(),
+        T.colors.secondary.resolved(),
+    );
+    canvas_with(move |size, _scale| shape(&spark, size[0], size[1], ends))
         .size(WIDTH, HEIGHT)
         .a11y_hidden()
 }
@@ -161,7 +174,7 @@ mod tests {
                 pts.iter().all(|p| p[0].is_finite() && p[1].is_finite()),
                 "{pts:?}"
             );
-            let _ = shape(&s, WIDTH, HEIGHT);
+            let _ = shape(&s, WIDTH, HEIGHT, (Rgba::rgb(0xFFFFFF), T.colors.secondary));
             // a zero-sized box too
             assert!(line_points(&s, 0.0, 0.0).is_empty());
         }

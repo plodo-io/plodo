@@ -64,6 +64,17 @@ impl Rgba {
         rune::Color::srgba_u8(c.r, c.g, c.b, c.a)
     }
 
+    /// The colour as it is, without the dark mapping: for a colour that was mapped already when the element was built
+    /// (a canvas closure runs at paint time, on another thread, where the appearance flag is not set).
+    pub fn raw_color(self) -> rune::Color {
+        rune::Color::srgba_u8(self.r, self.g, self.b, self.a)
+    }
+
+    /// The colour the view being built shows this token in: [`Rgba::in_dark`] in dark appearance, itself otherwise.
+    pub fn resolved(self) -> Self {
+        if dark() { self.in_dark() } else { self }
+    }
+
     /// The dark-appearance equivalent of this light-theme colour, alpha kept. The tokens map to hand-picked values
     /// (the system's dark greys and lifted brand blues); a colour that is none of them is a neutral grey turned over, or
     /// kept when it has a hue.

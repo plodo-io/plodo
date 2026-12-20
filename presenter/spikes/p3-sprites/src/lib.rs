@@ -100,6 +100,8 @@ pub struct Sprite {
     pub scale: Live<f32>,
     /// Experiment: animated opacity (`P3_OPACITY=1`).
     pub opacity: Live<f32>,
+    /// Experiment: tilt (`P3_ROTATE=1`).
+    pub rotation: Live<f32>,
 }
 
 /// State of the overlay.
@@ -118,6 +120,8 @@ pub struct Sprites {
     pub pool: bool,
     /// Pool mode: how many sprites the pool holds (the adaptive throttle moves it).
     pub target: usize,
+    /// Experiment: time of the last update of the live values (`P3_HZ`).
+    pub last_update: f64,
 }
 
 impl Sprites {
@@ -132,6 +136,7 @@ impl Sprites {
             images: Vec::new(),
             pool: false,
             target: 0,
+            last_update: f64::NEG_INFINITY,
         }
     }
 
@@ -184,6 +189,7 @@ impl Sprites {
             offset: Live::new([x as f32 - SPRITE_PT / 2.0, y as f32 - SPRITE_PT / 2.0]),
             scale: Live::new(s as f32),
             opacity: Live::new(1.0),
+            rotation: Live::new(0.0),
         };
         self.next_id += 1;
         self.sprites.push(sprite);
@@ -250,6 +256,9 @@ fn view_inner(s: &Sprites) -> El {
         if flag("P3_OPACITY") {
             sprite = sprite.live_opacity(&p.opacity);
         }
+        if flag("P3_ROTATE") {
+            sprite = sprite.live_rotation(&p.rotation);
+        }
         if flag("P3_NATIVE") {
             sprite = sprite.items_center().justify_center().child(
                 rune::text(PALETTE[p.emoji].id.to_string())
@@ -280,6 +289,16 @@ pub fn poll(s: &mut Sprites, t: f64, tx: &mut Tx) -> bool {
 
 fn poll_inner(s: &mut Sprites, t: f64, tx: &mut Tx) -> bool {
     if s.pool {
+        // Experiment: update the live values only every 1/P3_HZ seconds; in between nothing changes, so no frame is
+        // drawn, and the next wake is set for the moment the next update is due.
+        if let Some(hz) = std::env::var("P3_HZ").ok().and_then(|v| v.parse::<f64>().ok()) {
+            let interval = 1.0 / hz;
+            if t - s.last_update < interval - 0.002 {
+                tx.wake_after(Duration::from_secs_f64((interval - (t - s.last_update)).max(0.001)));
+                return false;
+            }
+            s.last_update = t;
+        }
         let (w, h) = (f64::from(s.size.0), f64::from(s.size.1));
         let before = s.sprites.len();
         if s.target > 0 && s.sprites.len() > s.target {
@@ -306,6 +325,9 @@ fn poll_inner(s: &mut Sprites, t: f64, tx: &mut Tx) -> bool {
                     pose.y as f32 - SPRITE_PT / 2.0,
                 ]);
                 p.scale.set(pose.scale as f32 * scale_mult());
+                if flag("P3_ROTATE") {
+                    p.rotation.set(((t * 2.1 + p.model.x0).sin() * 0.2) as f32);
+                }
                 if flag("P3_OPACITY") {
                     p.opacity.set((1.0 - (t * 0.37 + p.model.x0).sin().abs() * 0.5) as f32);
                 }

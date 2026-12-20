@@ -174,13 +174,13 @@ fn cli_overlay_trace_equals_pose() {
                     p.x,
                     p.y
                 );
+                // A turned sprite reports the upright box around it: a square of side s turned by θ is s (|cos θ| + |sin θ|).
+                let want = sprite * p.scale * (p.rotation.cos().abs() + p.rotation.sin().abs());
                 assert!(
-                    (r[3] - sprite * p.scale).abs() <= TOLERANCE
-                        && (r[4] - sprite * p.scale).abs() <= TOLERANCE,
-                    "{fps} fps frame {k} sprite {n}: size {}x{} vs {}",
+                    (r[3] - want).abs() <= TOLERANCE && (r[4] - want).abs() <= TOLERANCE,
+                    "{fps} fps frame {k} sprite {n}: size {}x{} vs {want}",
                     r[3],
                     r[4],
-                    sprite * p.scale
                 );
                 seen.insert(n, ());
                 compared += 1;

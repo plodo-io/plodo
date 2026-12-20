@@ -44,10 +44,11 @@ fn tab<S: 'static>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let body = fonts::style(Role::Body);
-    let color = if selected {
-        T.colors.primary
-    } else {
-        T.colors.muted
+    // The selected label is the brand navy on the light pill, and the strong text colour on the dark one.
+    let color = match (selected, crate::theme::dark()) {
+        (true, false) => T.colors.primary,
+        (true, true) => T.colors.text_strong,
+        (false, _) => T.colors.muted,
     };
     let mut label = row().items_center().child(
         text(name.to_string())

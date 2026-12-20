@@ -1,7 +1,7 @@
 //! Reaction motion: how an emoji flies up the overlay when a vote arrives (owner decision, 2026-12-20: livelier than the old
 //! gravity arc, in the way live-stream reaction overlays move).
 //!
-//! A [`Flight`] is fixed at spawn from nine random numbers; its [`FlightPose`] is a pure function of time, so any frame rate
+//! A [`Flight`] is fixed at spawn from ten random numbers; its [`FlightPose`] is a pure function of time, so any frame rate
 //! draws the same path, and nothing here reads a clock, the OS or an RNG.
 //!
 //! ```text
@@ -9,6 +9,7 @@
 //! rise     y = y0 - rise * (1 - (1 - u)^2)          u = age / life, the emoji slows as it climbs
 //! drift    x = x0 + drift * u                        a lean to the left, as the old overlay had
 //! sway     + amp * sin(2 pi f u + phase) * ramp(u)   starts straight, then waves like a bubble
+//! tilt     rotation = tilt * cos(2 pi f u + phase) * ramp(u)   leans into the sway, up to 0.28 rad (16 degrees)
 //! size     a per-emoji factor from 0.8 to 1.3
 //! fade     opacity falls to 0 over the last 38 % of the life, scale eases to 0.85 over the last 20 %
 //! ```
@@ -30,7 +31,7 @@ pub const END_SCALE: f64 = 0.85;
 pub const SIZE_MIN: f64 = 0.8;
 pub const SIZE_MAX: f64 = 1.3;
 /// Number of random numbers a flight takes at spawn.
-pub const RANDOMS: usize = 9;
+pub const RANDOMS: usize = 10;
 
 /// One emoji in flight, fixed at spawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +52,8 @@ pub struct Flight {
     pub sway_amp: f64,
     pub sway_cycles: f64,
     pub sway_phase: f64,
+    /// Tilt amplitude in radians.
+    pub tilt: f64,
     /// Size factor.
     pub size: f64,
 }
@@ -63,6 +66,8 @@ pub struct FlightPose {
     pub y: f64,
     /// Scale: the pop, the size factor and the end shrink together.
     pub scale: f64,
+    /// Rotation in radians, clockwise.
+    pub rotation: f64,
     /// Opacity in `0..=1`.
     pub opacity: f64,
 }
@@ -110,6 +115,7 @@ impl Flight {
             sway_amp: lerp(10.0, 36.0, r[4]),
             sway_cycles: lerp(1.1, 2.1, r[5]),
             sway_phase: TAU * r[6],
+            tilt: lerp(0.10, 0.28, r[9]),
             size: lerp(SIZE_MIN, SIZE_MAX, r[7]) * lerp(0.92, 1.08, r[8]),
         }
     }
@@ -140,10 +146,12 @@ pub fn flight_pose(f: &Flight, t: f64) -> Option<FlightPose> {
     );
     let fade_in = smoothstep(age / FADE_IN_S);
     let fade_out = 1.0 - smoothstep((u - (1.0 - FADE_OUT_SHARE)) / FADE_OUT_SHARE);
+    let rotation = f.tilt * (TAU * f.sway_cycles * u + f.sway_phase).cos() * ramp;
     let pose = FlightPose {
         x,
         y,
         scale: f.size * pop * shrink,
+        rotation,
         opacity: fade_in * fade_out,
     };
     (pose.x.is_finite() && pose.y.is_finite()).then_some(pose)
@@ -153,7 +161,7 @@ pub fn flight_pose(f: &Flight, t: f64) -> Option<FlightPose> {
 mod tests {
     use super::*;
 
-    const R: [f64; RANDOMS] = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5];
+    const R: [f64; RANDOMS] = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5];
 
     fn flight() -> Flight {
         Flight::spawn("🎉", 10.0, 1470.0, 956.0, R)
@@ -237,13 +245,29 @@ mod tests {
     }
 
     #[test]
+    fn motion_tilts_into_the_sway_within_its_amplitude_and_starts_upright() {
+        let f = flight();
+        let at = |u: f64| flight_pose(&f, 10.0 + f.life * u).expect("alive");
+        assert!(at(0.0).rotation.abs() < 1e-9, "upright at the start");
+        for i in 0..100 {
+            let r = at(f64::from(i) / 100.0).rotation;
+            assert!(r.abs() <= f.tilt + 1e-9, "within the amplitude: {r}");
+        }
+        assert!(f.tilt <= 0.28 + 1e-9);
+        assert!(
+            (0..100).any(|i| at(f64::from(i) / 100.0).rotation.abs() > f.tilt * 0.5),
+            "it does tilt"
+        );
+    }
+
+    #[test]
     fn motion_is_deterministic_and_frame_rate_independent() {
         let a = Flight::spawn(
             "❤️",
             3.0,
             1000.0,
             700.0,
-            [0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.5],
+            [0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.5, 0.3],
         );
         let b = a.clone();
         for hz in [30.0_f64, 60.0, 144.0] {
@@ -268,7 +292,18 @@ mod tests {
             0.0,
             1000.0,
             800.0,
-            [f64::NAN, -3.0, 9.0, f64::INFINITY, 0.5, 0.5, 0.5, 0.5, 0.5],
+            [
+                f64::NAN,
+                -3.0,
+                9.0,
+                f64::INFINITY,
+                0.5,
+                0.5,
+                0.5,
+                0.5,
+                0.5,
+                0.5,
+            ],
         );
         assert!(f.life.is_finite() && f.x0.is_finite() && f.rise.is_finite());
     }

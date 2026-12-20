@@ -127,7 +127,13 @@ pub fn pill_button<S: 'static>(
     // A disabled button keeps its shape and loses its colour: Apple's tertiary fill and a secondary label, not a dimmed
     // brand colour that reads as broken.
     let (fill, label_color) = if enabled {
-        (fill.color(), rune::Color::WHITE)
+        // A tinted fill under a white label: the dark appearance lifts the brand colours as text and icons, which would
+        // leave white on pale lavender, so the fill is its own darker indigo there.
+        let fill = match (variant, crate::theme::dark()) {
+            (PillVariant::Secondary, true) => rune::Color::srgba_u8(84, 88, 224, 255),
+            _ => fill.color(),
+        };
+        (fill, rune::Color::WHITE)
     } else {
         (
             rune::Color::srgba_u8(120, 120, 128, 46),
