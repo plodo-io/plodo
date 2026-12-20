@@ -1,0 +1,55 @@
+# plodo web: status (2026-12-20)
+
+Plan: `PLAN.md` (reviewed once by an adversarial agent; all findings applied). Nothing is deployed: there is no
+Cloudflare login on the development machine. Commits are blocked by the 1Password signing agent at the time of writing,
+so the work is in the working tree.
+
+## Done
+- **Phase 0** scaffold: `web/` (Vite 7, `@cloudflare/vite-plugin` 1.72.3, Vue 3, wrangler 4.17x, vitest 5 +
+  `@cloudflare/vitest-plugin`), `wrangler.jsonc` (production + `env.staging`), contract suite with captured
+  `latest.yml` / `latest-mac.yml`.
+- **Phase 1** API: all routes, HS256 JWT with an `epoch` claim, SQLite Durable Object per session, SSE with keepalive and
+  terminate-before-200, release endpoint with the edge cache, rate limits. **59 contract tests pass** (1 todo: epoch
+  reuse needs an id-injection hook). The Rust presenter's scripted run (`cargo test -p plodo-api --features live --test
+  live -- --ignored`, create / stream / join / 10 votes / end) **passes against `vite dev`** with
+  `PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-stream` (vite must listen on IPv4:
+  `vite --host 127.0.0.1`).
+- CI: `.github/workflows/web-ci.yml`, `web-deploy.yml` (not run yet).
+
+## Phase 2 client (done, verified)
+Vue 3 + Pinia + vue-router 4 (hash) + Bulma 1; native emoji; 18 component tests; JS 47.9 KB / CSS 34.4 KB gzip (budget 90 / 40).
+Checked in a browser against `vite dev`: landing page, join by code (`/#/start/<id>`), session page on a 390 px viewport,
+two taps arrive as `event: vote` frames on the host stream (heart with its variation selector intact), the download buttons
+load through the Worker from the GitHub release files. Not looked at: FAQ open state, Privacy page, Lighthouse, Playwright
+e2e (the plan's P2.4), `og-image`/social preview. The old demo GIF (7 MB) is a 175 KB webm / 147 KB mp4.
+
+## Visual refresh (2026-12-20, owner request)
+The client was restyled without Bulma: a small hand-written design system (`src/client/styles/plodo.css`, 4.6 KB gzip,
+was 34 KB): liquid glass panels over a fixed aurora (backdrop blur + saturation, specular rim), soft colour orbs per
+section, indigo to violet to cyan accent, Quicksand headings over the system font, light and dark appearance, fallbacks for
+no `backdrop-filter`, Reduce Transparency, Increase Contrast and Reduce Motion. Rewritten copy and structure (hero, three
+steps, four feature tiles, audience showcase, join panel, FAQ with new answers). New visuals: real screenshots of the current
+desktop app (`assets/app-*.png`, rendered headless), a CSS-only reactions animation that mirrors the desktop motion (pop,
+rise, sway, tilt, fade), an SVG logo with a light-toned variant for dark pages (the PNG logo is gone), the audience page
+as a glass card with big tiles and a small burst on each tap. The old 7 MB demo GIF, video and the Twemoji/Font Awesome
+leftovers are removed. Checked in a browser: light and dark, desktop 1280 and mobile 390, landing, join, session pages.
+Not checked: Privacy page, FAQ opened beyond the first item, Safari/Firefox, a real iPhone.
+
+## Findings that change the plan
+1. **Session id alphabet:** the plan's regex `[1-9A-HJ-NP-Z]` wrongly excluded `I`. The alphabet is
+   `123456789ABCDEFGHIJKLMNPQRSTUVWXYZ` (no 0, no O). Regex is `[1-9A-NP-Z]`; plan corrected.
+2. **Environment selection with the Vite plugin happens at build time:** `CLOUDFLARE_ENV=staging vite build` then
+   `wrangler deploy` (the `--env` flag of `wrangler deploy` has no effect on the generated config). The workflow does
+   this. Plan section 2.3 / 8.6 should say so.
+3. **`wrangler.jsonc` `exports` form was not tried;** the `migrations` form is used (works, dry-run clean).
+4. **Rate limit state in tests persists across tests** (miniflare): tests give each request its own
+   `CF-Connecting-IP`; the `Cache API` persists too (the release tests use distinct versions).
+
+## Needs the owner (nothing here can be done from the dev machine)
+- `wrangler login` (or `CLOUDFLARE_API_TOKEN` + account id), then P0.3 (SSE spike on `workers.dev`: idle stream
+  15 min, keepalive, GB-s on the dashboard) and P1.7 (staging deploy).
+- O1..O11 of the plan (Electron stream host 307, plan tier, token lifetime, native emoji, analytics, ...).
+- `JWT_SECRET` per environment: `openssl rand -base64 32 | wrangler secret put JWT_SECRET [--env staging]`.
+
+## Next
+Phase 2 client port is done (see below), then Phase 3 hardening (k6, soak, cost reconciliation) once a staging deploy exists.

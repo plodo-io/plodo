@@ -1,0 +1,190 @@
+/** The plodo Worker: the REST API and the event stream of the .NET API, byte-compatible (docs/web/PLAN.md). */
+import { appVersion } from "./app";
+import { preflight, withCors } from "./cors";
+import type { Env } from "./env";
+import { ID_RE, generateSessionId } from "./ids";
+import { type Claims, type Role, issueToken, verifyToken } from "./jwt";
+import {
+  SESSION_NOT_FOUND,
+  forbiddenForSession,
+  problem,
+  validationProblem,
+} from "./problem";
+import { isJsonContentType, parseOptions, parseVote, readJson } from "./validate";
+
+import type { SessionObject } from "./session-object";
+
+export { SessionObject } from "./session-object";
+export type { Env } from "./env";
+
+const TOO_MANY = "Too many requests.";
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+}
+
+function empty(status = 200, headers?: HeadersInit): Response {
+  return new Response(null, { status, headers });
+}
+
+const unauthorized = () => empty(401, { "WWW-Authenticate": "Bearer" });
+
+function clientKey(request: Request): string {
+  return request.headers.get("CF-Connecting-IP") ?? "unknown";
+}
+
+function secrets(env: Env): string[] {
+  return [env.JWT_SECRET, env.JWT_SECRET_PREVIOUS ?? ""].filter(Boolean);
+}
+
+function lifetimeSeconds(env: Env): number {
+  return (Number(env.TOKEN_LIFETIME_MIN) || 3600) * 60;
+}
+
+/** The bearer token of the Authorization header, if any. */
+function bearer(request: Request): string | null {
+  const h = request.headers.get("Authorization");
+  const m = h && /^Bearer\s+(.+)$/i.exec(h);
+  return m ? m[1].trim() : null;
+}
+
+async function authenticate(request: Request, env: Env, token: string | null): Promise<Claims | null> {
+  return token ? verifyToken(token, secrets(env)) : null;
+}
+
+function stubFor(env: Env, sessionId: string): DurableObjectStub<SessionObject> {
+  return env.SESSIONS.get(env.SESSIONS.idFromName(sessionId)) as DurableObjectStub<SessionObject>;
+}
+
+// ---- routes -------------------------------------------------------------------------------------------------
+
+async function createSession(request: Request, env: Env): Promise<Response> {
+  if (!(await env.RL_CREATE.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
+  if (!isJsonContentType(request.headers.get("Content-Type"))) return empty(415);
+  const parsed = parseOptions(await readJson(request));
+  if (!parsed.ok) return validationProblem("votingOptions", "The field VotingOptions is invalid.");
+
+  const hostId = crypto.randomUUID();
+  const epoch = crypto.randomUUID();
+  const expiresAt = Date.now() + lifetimeSeconds(env) * 1000;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const sessionId = generateSessionId();
+    const r = await stubFor(env, sessionId).create({ sessionId, hostId, options: parsed.value, epoch, expiresAt });
+    if (r === "exists") continue;
+    const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId: hostId, role: "Host", epoch }, lifetimeSeconds(env));
+    return json({ sessionId, userId: hostId, accessToken: { token, type: "Bearer", expires: lifetimeSeconds(env) } });
+  }
+  return problem(500, "An error occured on our side. Please try again.");
+}
+
+async function joinSession(request: Request, env: Env, sessionId: string): Promise<Response> {
+  const miss = async () => {
+    if (!(await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
+    return problem(404, SESSION_NOT_FOUND, `The session '${sessionId}' does not exist.`);
+  };
+  if (!ID_RE.test(sessionId)) return miss();
+  const audienceId = crypto.randomUUID();
+  const r = await stubFor(env, sessionId).join(audienceId);
+  if (r.status !== "ok") return miss();
+  const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId, role: "Audience", epoch: r.epoch }, lifetimeSeconds(env));
+  return json({ votingOptions: r.options, userId: audienceId, accessToken: { token, type: "Bearer", expires: lifetimeSeconds(env) } });
+}
+
+async function castVote(request: Request, env: Env, sessionId: string): Promise<Response> {
+  const claims = await authenticate(request, env, bearer(request));
+  if (!claims) return unauthorized();
+  if (claims.role !== "Audience") return empty(403);
+  if (!isJsonContentType(request.headers.get("Content-Type"))) return empty(415);
+  const parsed = parseVote(await readJson(request));
+  if (!parsed.ok) return validationProblem("vote", "The field Vote is invalid.");
+  if (claims.session_id !== sessionId) return forbiddenForSession();
+  const r = await stubFor(env, sessionId).vote(claims.audience_id, claims.epoch, parsed.value);
+  switch (r) {
+    case "ok":
+      return empty(200);
+    case "badOption":
+      return validationProblem("vote", "The field Vote is invalid.");
+    case "tooFast":
+      return problem(429, "Too many votes. Slow down.");
+    default:
+      return forbiddenForSession();
+  }
+}
+
+async function endSession(request: Request, env: Env, sessionId: string): Promise<Response> {
+  const claims = await authenticate(request, env, bearer(request));
+  if (!claims) return unauthorized();
+  if (claims.role !== "Host") return empty(403);
+  if (claims.session_id !== sessionId) return forbiddenForSession();
+  const r = await stubFor(env, sessionId).end(claims.epoch);
+  return r === "ok" ? empty(200) : forbiddenForSession();
+}
+
+async function sessionStream(request: Request, env: Env, url: URL): Promise<Response> {
+  const token = bearer(request) ?? url.searchParams.get("access_token"); // I1: the Electron presenter sends the query form
+  const claims = await authenticate(request, env, token);
+  if (!claims) return unauthorized();
+  if (!(await env.RL_STREAM.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
+  return stubFor(env, claims.session_id).fetch(
+    new Request("https://session.plodo.internal/stream", {
+      headers: { "x-plodo-epoch": claims.epoch },
+      signal: request.signal,
+    }),
+  );
+}
+
+// ---- routing --------------------------------------------------------------------------------------------------
+
+const ALLOW: Array<[RegExp, string]> = [
+  [/^\/v1\/sessions$/, "POST"],
+  [/^\/v1\/sessions\/[^/]+$/, "DELETE"],
+  [/^\/v1\/sessions\/[^/]+\/audience$/, "POST"],
+  [/^\/v1\/sessions\/[^/]+\/votes$/, "POST"],
+  [/^\/v1\/app\/[^/]+$/, "GET"],
+];
+
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const m = request.method;
+
+  if (path === "/health") return m === "GET" ? new Response("Healthy", { headers: { "content-type": "text/plain; charset=utf-8" } }) : empty(405, { Allow: "GET" });
+  if (path === "/session-stream") return m === "GET" ? sessionStream(request, env, url) : empty(405, { Allow: "GET" });
+
+  if (path === "/v1/sessions") return m === "POST" ? createSession(request, env) : empty(405, { Allow: "POST" });
+  let g = /^\/v1\/sessions\/([^/]+)$/.exec(path);
+  if (g) return m === "DELETE" ? endSession(request, env, decodeURIComponent(g[1])) : empty(405, { Allow: "DELETE" });
+  g = /^\/v1\/sessions\/([^/]+)\/audience$/.exec(path);
+  if (g) return m === "POST" ? joinSession(request, env, decodeURIComponent(g[1])) : empty(405, { Allow: "POST" });
+  g = /^\/v1\/sessions\/([^/]+)\/votes$/.exec(path);
+  if (g) return m === "POST" ? castVote(request, env, decodeURIComponent(g[1])) : empty(405, { Allow: "POST" });
+  g = /^\/v1\/app\/([^/]+)$/.exec(path);
+  if (g) return m === "GET" ? appVersion(decodeURIComponent(g[1]), env, ctx) : empty(405, { Allow: "GET" });
+
+  if (path.startsWith("/v1/")) return empty(404);
+  return env.ASSETS.fetch(request);
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    const isApi = url.pathname.startsWith("/v1/") || url.pathname === "/session-stream" || url.pathname === "/health";
+    if (isApi && request.method === "OPTIONS") return preflight(request, env);
+    let res: Response;
+    try {
+      res = await route(request, env, ctx);
+    } catch (e) {
+      console.error("unhandled", e);
+      res = problem(500, "An error occured on our side. Please try again.");
+    }
+    if (!isApi) return res;
+    if (url.pathname !== "/session-stream") res = withCors(res, request, env);
+    if (!res.headers.has("cache-control")) {
+      res = new Response(res.body, res);
+      res.headers.set("cache-control", "no-store");
+    }
+    return res;
+  },
+} satisfies ExportedHandler<Env>;
+
+export type { Role };

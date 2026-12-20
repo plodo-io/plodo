@@ -1,0 +1,12 @@
+version: 1.0.1
+files:
+  - url: plodo-1.0.1-mac.zip
+    sha512: +7uqMB8TaTu7oNZXrCKlNWPXpfY8mMYJRLkpUmuQ8w2olYwnMyVf008ahSXGOjDtIeekrDlPWHkjVt0hJY7ung==
+    size: 66482636
+    blockMapSize: 71458
+  - url: plodo-1.0.1.dmg
+    sha512: W+BzS+//IF765JP94IW5o6Sb0Fj1twx+lv++SmdImMHTJzOeIrPOvG79k9VdSb3PTgsCBmpqoSNUeU1irwlrTw==
+    size: 68611835
+path: plodo-1.0.1-mac.zip
+sha512: +7uqMB8TaTu7oNZXrCKlNWPXpfY8mMYJRLkpUmuQ8w2olYwnMyVf008ahSXGOjDtIeekrDlPWHkjVt0hJY7ung==
+releaseDate: '2020-05-12T16:30:23.374Z'

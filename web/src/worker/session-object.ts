@@ -1,0 +1,212 @@
+import { DurableObject } from "cloudflare:workers";
+import type { Env } from "./env";
+
+/** One instance per session id (plan section 3): the options, the audience, the open event streams. */
+
+export type CreateResult = "created" | "exists";
+export type JoinResult = { status: "ok"; options: string[]; epoch: string } | { status: "notFound" };
+export type VoteResult = "ok" | "notMember" | "badOption" | "tooFast";
+export type EndResult = "ok" | "wrongEpoch";
+
+const MAX_STREAMS = 100;
+const MAX_AUDIENCE = 5000;
+const VOTE_BURST = 20;
+const VOTE_PER_SECOND = 10;
+const WRITE_WAIT_MS = 250;
+
+interface Stream {
+  writer: WritableStreamDefaultWriter<Uint8Array>;
+}
+
+const enc = new TextEncoder();
+const VOTE = (text: string) => enc.encode(`event: vote\ndata: ${text}\n\n`);
+const TERMINATE = enc.encode("event: terminate\ndata:\n\n");
+const KEEPALIVE = enc.encode(": keep-alive\n\n");
+
+export class SessionObject extends DurableObject<Env> {
+  private streams = new Map<number, Stream>();
+  private nextStream = 0;
+  private keepalive: ReturnType<typeof setInterval> | null = null;
+  private audience: Set<string> | null = null;
+  private buckets = new Map<string, { tokens: number; at: number }>();
+  private cached: { options: string[]; epoch: string } | null | undefined;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+  }
+
+  private sql() {
+    return this.ctx.storage.sql;
+  }
+
+  private ensure() {
+    this.sql().exec(
+      "CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, host_id TEXT NOT NULL, options_json TEXT NOT NULL, epoch TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+    );
+    this.sql().exec("CREATE TABLE IF NOT EXISTS audience (id TEXT PRIMARY KEY, joined_at INTEGER NOT NULL)");
+  }
+
+  private live(): { options: string[]; epoch: string } | null {
+    if (this.cached !== undefined) return this.cached;
+    this.ensure();
+    const rows = [...this.sql().exec("SELECT options_json, epoch FROM session LIMIT 1")];
+    this.cached = rows.length ? { options: JSON.parse(rows[0].options_json as string), epoch: rows[0].epoch as string } : null;
+    return this.cached;
+  }
+
+  private members(): Set<string> {
+    if (!this.audience) {
+      this.ensure();
+      this.audience = new Set([...this.sql().exec("SELECT id FROM audience")].map((r) => r.id as string));
+    }
+    return this.audience;
+  }
+
+  // ---- RPC from the Worker ----
+
+  async create(args: { sessionId: string; hostId: string; options: string[]; epoch: string; expiresAt: number }): Promise<CreateResult> {
+    if (this.live()) return "exists";
+    this.ensure();
+    this.ctx.storage.transactionSync(() => {
+      this.sql().exec(
+        "INSERT INTO session (id, host_id, options_json, epoch, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+        args.sessionId,
+        args.hostId,
+        JSON.stringify(args.options),
+        args.epoch,
+        Date.now(),
+        args.expiresAt,
+      );
+    });
+    await this.ctx.storage.setAlarm(args.expiresAt);
+    this.cached = { options: args.options, epoch: args.epoch };
+    this.audience = new Set();
+    return "created";
+  }
+
+  async join(audienceId: string): Promise<JoinResult> {
+    const s = this.live();
+    if (!s) return { status: "notFound" };
+    const members = this.members();
+    if (members.size >= MAX_AUDIENCE) return { status: "notFound" };
+    this.sql().exec("INSERT INTO audience (id, joined_at) VALUES (?, ?)", audienceId, Date.now());
+    members.add(audienceId);
+    return { status: "ok", options: s.options, epoch: s.epoch };
+  }
+
+  async vote(audienceId: string, epoch: string, vote: string): Promise<VoteResult> {
+    const s = this.live();
+    if (!s || s.epoch !== epoch || !this.members().has(audienceId)) return "notMember";
+    if (!s.options.includes(vote)) return "badOption";
+    if (!this.takeVoteToken(audienceId)) return "tooFast";
+    this.broadcast(VOTE(vote));
+    return "ok";
+  }
+
+  /** Ends the session: `terminate` is on every open stream before this resolves (defect F2 of the .NET API, kept). */
+  async end(epoch: string): Promise<EndResult> {
+    const s = this.live();
+    if (s && s.epoch !== epoch) return "wrongEpoch";
+    await this.terminateAll();
+    return "ok";
+  }
+
+  async alarm(): Promise<void> {
+    await this.terminateAll();
+  }
+
+  streamCount(): number {
+    return this.streams.size;
+  }
+
+  // ---- the stream, by fetch (it returns a streaming Response) ----
+
+  async fetch(request: Request): Promise<Response> {
+    const epoch = request.headers.get("x-plodo-epoch") ?? "";
+    const headers = {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      "access-control-allow-origin": "*",
+    };
+    const s = this.live();
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    if (!s || s.epoch !== epoch) {
+      // I8: a stream for a session that is gone gets `terminate` and ends, not silence for ever.
+      writer.write(TERMINATE).then(() => writer.close()).catch(() => {});
+      return new Response(readable, { headers });
+    }
+    if (this.streams.size >= MAX_STREAMS) {
+      writer.abort().catch(() => {});
+      return new Response(null, { status: 503 });
+    }
+    const id = this.nextStream++;
+    this.streams.set(id, { writer });
+    this.startKeepalive();
+    const drop = () => this.dropStream(id);
+    writer.closed.catch(drop);
+    request.signal?.addEventListener("abort", drop);
+    return new Response(readable, { headers });
+  }
+
+  // ---- internals ----
+
+  private broadcast(bytes: Uint8Array) {
+    for (const [id, st] of this.streams) {
+      st.writer.write(bytes).catch(() => this.dropStream(id));
+    }
+  }
+
+  private dropStream(id: number) {
+    const st = this.streams.get(id);
+    if (!st) return;
+    this.streams.delete(id);
+    st.writer.close().catch(() => {});
+    if (this.streams.size === 0) this.stopKeepalive();
+  }
+
+  private startKeepalive() {
+    if (this.keepalive) return;
+    const seconds = Math.max(1, Number(this.env.KEEPALIVE_SECONDS) || 20);
+    this.keepalive = setInterval(() => this.broadcast(KEEPALIVE), seconds * 1000);
+  }
+
+  private stopKeepalive() {
+    if (this.keepalive) clearInterval(this.keepalive);
+    this.keepalive = null;
+  }
+
+  private async terminateAll() {
+    const open = [...this.streams.values()];
+    this.streams.clear();
+    this.stopKeepalive();
+    await Promise.all(
+      open.map(async (st) => {
+        const done = (async () => {
+          await st.writer.write(TERMINATE);
+          await st.writer.close();
+        })().catch(() => {});
+        await Promise.race([done, new Promise((r) => setTimeout(r, WRITE_WAIT_MS))]);
+      }),
+    );
+    await this.ctx.storage.deleteAll();
+    this.cached = null;
+    this.audience = null;
+    this.buckets.clear();
+  }
+
+  /** Token bucket per audience member: 10 votes a second, bursts of 20 (plan section 5.3). */
+  private takeVoteToken(audienceId: string): boolean {
+    const now = Date.now();
+    const b = this.buckets.get(audienceId) ?? { tokens: VOTE_BURST, at: now };
+    b.tokens = Math.min(VOTE_BURST, b.tokens + ((now - b.at) / 1000) * VOTE_PER_SECOND);
+    b.at = now;
+    if (b.tokens < 1) {
+      this.buckets.set(audienceId, b);
+      return false;
+    }
+    b.tokens -= 1;
+    this.buckets.set(audienceId, b);
+    return true;
+  }
+}

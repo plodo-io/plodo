@@ -1,0 +1,53 @@
+# web-deploy.yml: deploys web/ to Cloudflare (docs/web/PLAN.md section 8.6).
+# Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and
+# CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
+# Staging: every push to the branch below. Production: a tag `web-v*`. Never deploy production during an announced talk
+# (a deploy can cut open streams after the 300 s drain, plan section 3.3).
+name: web-deploy
+
+on:
+  push:
+    branches: [rust-presenter]
+    paths: ['web/**']
+    tags: ['web-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Deploy staging
+        if: ${{ !startsWith(github.ref, 'refs/tags/web-v') }}
+        # With the Vite plugin the environment is chosen at build time (CLOUDFLARE_ENV); wrangler then deploys that build.
+        run: |
+          CLOUDFLARE_ENV=staging npm run build
+          npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy production
+        if: ${{ startsWith(github.ref, 'refs/tags/web-v') }}
+        run: |
+          npm run build
+          npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
