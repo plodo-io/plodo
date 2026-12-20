@@ -118,6 +118,11 @@ fn plodo_at(zoom: Option<&str>) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_plodo"));
     // Nothing of the user's is read or written by a headless run; the folder is for safety.
     c.env("RUNE_PREFS_DIR", work_dir().join("prefs"));
+    // The Windows CI runner has a software Direct3D adapter, on which a headless render came out mostly blank and
+    // differed from run to run (first CI result, 2026-12-20). The pictures and the references are the CPU painter's, as
+    // on Linux: ask for it.
+    #[cfg(windows)]
+    c.env("RUNE_CPU_FIRST", "only");
     if let Some(z) = zoom {
         c.env(plodo_app::view::ZOOM_ENV, z);
     }
