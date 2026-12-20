@@ -268,6 +268,7 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let id = s.session().map(|x| x.id.clone());
     let reduced = cx.system_reduced_transparency();
     glass::set_reduced(reduced);
+    crate::components::glint::set_reduced(cx.is_reduced_motion());
     // `PLODO_APPEARANCE=light` or `=dark` overrides the system (tests and screenshots); anything else follows it.
     let dark = match std::env::var("PLODO_APPEARANCE").as_deref() {
         Ok("dark") => true,
@@ -330,8 +331,6 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let bar_bottom = el()
         .key("bar-bottom")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .px(footer::FOOTER_MARGIN)
-        .pb(footer::FOOTER_MARGIN)
         .raise()
         .child(footer("footer", logo(LOGO_PX), pill, reduced));
     let mut window = glass::window_surface(

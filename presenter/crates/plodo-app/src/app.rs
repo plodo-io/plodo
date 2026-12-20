@@ -109,6 +109,8 @@ pub fn quit(app: &AppHandle<State>) {
 /// Rune's poll hook, at the start of every frame: while a session exists, the sample tick runs
 /// every half second; with none, nothing is armed.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
+    // The logo's glint runs with or without a session; it needs no state.
+    plodo_ui::components::glint::poll(t, tx);
     if s.session().is_none() {
         LAST_SAMPLE.with(|l| l.set(None));
         tx.cancel_wake(SAMPLE_WAKE);

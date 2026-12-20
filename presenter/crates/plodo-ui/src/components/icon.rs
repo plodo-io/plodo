@@ -238,18 +238,6 @@ fn colour_svgs() -> &'static (Icon, Icon) {
     })
 }
 
-/// The logo for a dark surface: the same drawing with its navy and indigo fills lifted to light lavender and its grey
-/// kept, so the word reads on dark glass.
-fn dark_logo() -> &'static Icon {
-    static SVG: OnceLock<Icon> = OnceLock::new();
-    SVG.get_or_init(|| {
-        let lifted = flatten_css(LOGO_SVG)
-            .replace("#1b1464", "#d8d9ff")
-            .replace("#2e3192", "#a9acff");
-        Icon::svg("plodo-logo-dark", Box::leak(lifted.into_boxed_str()))
-    })
-}
-
 /// `which` drawn `size_px` square in `colour`; hidden from assistive technology (put the label on the button).
 pub fn icon(which: Icons, size_px: f32, colour: Color) -> El {
     rune_icon(which.svg(), size_px).color(colour).a11y_hidden()
@@ -265,13 +253,7 @@ fn wide(svg: &'static Icon, width_px: f32, aspect: f32) -> El {
 
 /// The plodo logo, `width_px` wide (height follows 363.58:119.34), in its own three colours.
 pub fn logo(width_px: f32) -> El {
-    // The logo is navy: on a dark surface it is drawn in its lifted variant.
-    let svg = if crate::theme::dark() {
-        dark_logo()
-    } else {
-        &colour_svgs().0
-    };
-    wide(svg, width_px, LOGO_ASPECT)
+    wide(&colour_svgs().0, width_px, LOGO_ASPECT)
 }
 
 /// The set-up illustration, `width_px` wide (height follows 256:145.5), in its own flat colours.

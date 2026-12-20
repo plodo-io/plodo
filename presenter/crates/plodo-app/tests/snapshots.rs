@@ -505,8 +505,8 @@ fn snapshots_layout_has_no_overlap_in_any_scene() {
                 "{at}: the content scrolls between the bars"
             );
             assert!(
-                (footer[1] + footer[3] - (window_h - 10.0)).abs() < 0.5,
-                "{at}: the footer floats 10 points above the window's end"
+                (footer[1] + footer[3] - window_h).abs() < 0.5,
+                "{at}: the footer is flush with the window's end"
             );
             assert!(footer[1] > tabs[1] + tabs[3], "{at}: the bars do not meet");
             if scene.starts_with("setup") {

@@ -2,33 +2,41 @@
 
 use rune::{El, el, row};
 
-use super::glass;
+use super::{glass, glint};
 use crate::theme::T;
 
 /// Logo width in px (`<img width="50px">`).
 const LOGO_W: f32 = 50.0;
-/// Height of the floating footer, and the gap between it and the window's edges, in px.
+/// Height of the footer band in px, and its gap to the window's edges (none: it is a regular footer, edge to edge).
 pub const FOOTER_HEIGHT: f32 = 40.0;
-pub const FOOTER_MARGIN: f32 = 10.0;
+pub const FOOTER_MARGIN: f32 = 0.0;
 
-/// The footer: a small glass capsule floating at the bottom, logo at the left and the status pill at the right (HIG:
-/// a bottom bar holds only a little information about the window's content, never a critical action). `key` names the
-/// capsule; `logo` is the ready logo element (scaled to 50 px wide by the footer); `pill` is the status pill element
-/// built by `pill::status_pill`; `reduced` is the system's Reduce Transparency. The caller pins it to the bottom.
-pub fn footer(key: &str, logo: El, pill: El, reduced: bool) -> El {
-    glass::glass(
-        row()
-            .key(key.to_string())
-            .w_full()
-            .h(FOOTER_HEIGHT)
-            .px(T.space.footer_x)
-            .items_center()
-            .justify_between()
-            .child(el().key(format!("{key}-logo")).w(LOGO_W).child(logo))
-            .child(el().key(format!("{key}-pill")).child(pill)),
-        glass::capsule_radius(FOOTER_HEIGHT),
-        reduced,
-    )
+/// The footer: a regular full-width band at the bottom edge with a hairline on top, logo at the left and the status pill
+/// at the right (HIG: a bottom bar holds only a little information about the window's content, never a critical
+/// action). `key` names the band; `logo` is the ready logo element (scaled to 50 px wide by the footer); `pill` is the
+/// status pill element built by `pill::status_pill`. `reduced` is kept for the caller's symmetry with the glass bars: the
+/// band is nearly opaque and needs no fallback. The caller pins it to the bottom.
+pub fn footer(key: &str, logo: El, pill: El, _reduced: bool) -> El {
+    row()
+        .key(key.to_string())
+        .w_full()
+        .h(FOOTER_HEIGHT)
+        .px(T.space.footer_x)
+        .items_center()
+        .justify_between()
+        .fill(glass::ink((246, 246, 248, 238), (28, 28, 30, 238)))
+        .child(el().key(format!("{key}-logo")).w(LOGO_W).child(glint::over(
+            logo,
+            LOGO_W,
+            LOGO_W / crate::components::icon::LOGO_ASPECT,
+        )))
+        .child(el().key(format!("{key}-pill")).child(pill))
+        .child(
+            el().key(format!("{key}-hairline"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                .h(1.0)
+                .fill(glass::ink((60, 60, 90, 36), (255, 255, 255, 30))),
+        )
 }
 
 #[cfg(test)]
@@ -88,20 +96,17 @@ mod tests {
     }
 
     #[test]
-    fn footer_is_a_floating_capsule() {
+    fn footer_is_a_flush_full_width_band_with_a_hairline() {
         let mut rt = Runtime::new((), view, WIN, Env::new(true, 1.0));
         rt.frame(0.0);
         rt.settle_all();
         rt.frame(1.0 / 60.0);
-        let band = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some("footer"))
-            .expect("footer");
+        let band = rect(&rt, "footer");
+        assert_eq!((band[0], band[2]), (0.0, WIN.0), "edge to edge");
+        let line = rect(&rt, "footer-hairline");
         assert!(
-            (band.radius - FOOTER_HEIGHT / 2.0).abs() < 0.01,
-            "fully rounded: radius {}",
-            band.radius
+            (line[1] - band[1]).abs() < 0.01 && (line[3] - 1.0).abs() < 0.01,
+            "a 1 px line on top"
         );
     }
 

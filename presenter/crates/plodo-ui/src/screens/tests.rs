@@ -213,7 +213,12 @@ fn poses_show_their_elements_and_nothing_is_wider_than_the_window() {
             for key in expected_keys(name) {
                 assert!(has(&rt, key), "{name} at {size:?}: no {key}");
             }
-            for e in rt.elements().into_iter().filter(|e| !e.exiting) {
+            // The logo's glint waits outside its box, which clips it: it is meant to stick out while parked.
+            for e in rt
+                .elements()
+                .into_iter()
+                .filter(|e| !e.exiting && e.key.as_deref() != Some("glint"))
+            {
                 let [x, _, w, _] = e.rect;
                 assert!(
                     x >= -0.5 && x + w <= size.0 + 0.5,
@@ -874,8 +879,8 @@ fn layout_shell_bars_float_and_content_scrolls_between_them() {
                 "{at}: the content ends above the footer"
             );
             assert!(
-                (bottom(footer) - (size.1 - crate::components::footer::FOOTER_MARGIN)).abs() < EPS,
-                "{at}: the footer floats its margin above the window's end"
+                (bottom(footer) - size.1).abs() < EPS,
+                "{at}: the footer is flush with the window's end"
             );
             let overflow = (bottom(screen) - bottom(content)).max(0.0);
             assert!(
@@ -936,7 +941,10 @@ fn layout_nothing_overlaps_and_nothing_sticks_out() {
                     .filter(|(_, p, _)| below(pa, p))
                     .max_by_key(|(_, p, _)| p.len());
                 // The scroll view is meant to be overflown; `layout_shell_stacks_and_scrolls_exactly` checks its range.
-                if let Some((kp, _, rp)) = parent.filter(|(k, _, _)| k != "content") {
+                if let Some((kp, _, rp)) = parent
+                    .filter(|_| ka != "glint")
+                    .filter(|(k, _, _)| k != "content")
+                {
                     let out = (rp[0] - ra[0])
                         .max(ra[0] + ra[2] - (rp[0] + rp[2]))
                         .max(rp[1] - ra[1])
