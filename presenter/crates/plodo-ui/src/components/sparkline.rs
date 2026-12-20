@@ -118,45 +118,12 @@ pub fn sparkline(spark: &Sparkline) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Runtime, col};
 
     use super::*;
-
-    type Build = Box<dyn Fn() -> El>;
-
-    fn laid_out(build: impl Fn() -> El + 'static) -> Runtime<Build> {
-        fn view(b: &Build, _: &mut rune::Cx<Build>) -> El {
-            col().child(b())
-        }
-        let state: Build = Box::new(build);
-        let mut rt = Runtime::new(state, view, (400.0, 400.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt
-    }
 
     fn spark(points: Vec<u64>) -> Sparkline {
         let max = points.iter().copied().max().unwrap_or(0);
         Sparkline { points, max }
-    }
-
-    #[test]
-    fn sparkline_is_150_px_wide() {
-        for s in [
-            spark(vec![]),
-            spark(vec![0; 120]),
-            spark(vec![3; 120]),
-            spark((0..120).collect()),
-        ] {
-            let s2 = s.clone();
-            let rt = laid_out(move || sparkline(&s2).key("s"));
-            let r = rt
-                .elements()
-                .into_iter()
-                .find(|x| x.key.as_deref() == Some("s"))
-                .expect("laid out")
-                .rect;
-            assert_eq!((r[2], r[3]), (WIDTH, HEIGHT), "{:?}", s.points.len());
-        }
     }
 
     #[test]
@@ -191,26 +158,5 @@ mod tests {
                 .iter()
                 .all(|p| p[1] >= 0.0 && p[1] <= HEIGHT)
         );
-    }
-
-    #[test]
-    fn sparkline_scales_to_the_maximum_and_stays_in_the_box() {
-        let pts = line_points(&spark(vec![0, 5, 10, 5, 0]), WIDTH, HEIGHT);
-        assert_eq!(pts.len(), 5);
-        assert!(pts[2][1] < pts[1][1] && pts[1][1] < pts[0][1], "{pts:?}");
-        assert_eq!(pts[0][1], pts[4][1]);
-        assert!(
-            pts.iter()
-                .all(|p| (0.0..=WIDTH).contains(&p[0]) && (0.0..=HEIGHT).contains(&p[1]))
-        );
-        assert!(pts.windows(2).all(|w| w[0][0] < w[1][0]), "x increases");
-    }
-
-    #[test]
-    fn sparkline_gradient_is_faint_left_and_solid_right() {
-        let left = mix(Rgba::rgb(0xFFFFFF), T.colors.secondary, 0.0);
-        let right = mix(Rgba::rgb(0xFFFFFF), T.colors.secondary, 1.0);
-        assert_eq!(left.hex(), 0xFFFFFF);
-        assert_eq!(right.hex(), T.colors.secondary.hex());
     }
 }

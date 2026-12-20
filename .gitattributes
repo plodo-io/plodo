@@ -1,0 +1,3 @@
+# Text files are LF on every platform. Windows checkouts otherwise turn them into CRLF, which changes the size and
+# SHA-256 of the checked-in assets (cargo xtask assets --check) and breaks shell scripts.
+* text=auto eol=lf

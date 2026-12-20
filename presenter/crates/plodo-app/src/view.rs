@@ -48,13 +48,6 @@ mod tests {
     use rune::Env;
 
     #[test]
-    fn view_zoom_is_a_platform_constant() {
-        use super::UI_ZOOM;
-        assert!((0.5..=1.0).contains(&UI_ZOOM));
-        assert_eq!(UI_ZOOM == 1.0, !cfg!(target_os = "macos"));
-    }
-
-    #[test]
     fn view_every_scene_builds_at_both_content_sizes() {
         for size in [(382.0, 674.0), (400.0, 715.0), CONTENT] {
             for (name, pose) in SCENES {

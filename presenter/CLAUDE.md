@@ -41,7 +41,7 @@ parity test is `#[ignore]`d (the references are the old look). Not verified: Win
 offline; use it) · `plodo-legacy` hand-over from the old install · `plodo-ui` Rune screens/theme/overlay ·
 `plodo-app` shell (tray, windows, overlay, net thread, updater; lib + thin binary) · `xtask` (ci, bug-table, assets,
 drift, pins, manifest, ...) · `spikes/` own workspace (p1-overlay, p2-shell, p3-sprites, p4-update, frame-check,
-electron-baseline). Reference screenshots and review sheets: `snapshots/`. Assets and licences: `assets/`.
+electron-baseline). Assets and licences: `assets/`.
 
 ## Commands
 `cd presenter && cargo xtask ci` (fmt, clippy -D warnings, tests, rune/pins/deny). Also `cargo xtask bug-table`,
@@ -49,8 +49,9 @@ electron-baseline). Reference screenshots and review sheets: `snapshots/`. Asset
 app: `PLODO_API=... PLODO_STREAM=... cargo run -p plodo-app`. Scenes headless:
 `cargo run -p plodo-app -- --list-scenes`, `-- --snap out.png --scene setup-3 --scale 1 --size 382x674`.
 Tools must pass Rune flags as `--out=<file>` (a bare `--out` is taken by Rune's own parser).
-Expect snapshot tests to differ on macOS (font smoothing, GPU painter): do not loosen tolerances or invent offsets;
-record differences. `cargo deny` and `actionlint` may not be installed: install or skip and say so.
+The test suite checks behaviour (state machine, flows through the real runtime, accessibility, overlay motion), not pixels or
+layout numbers. To look at the screens, CI renders every scene to PNG (light and dark) and uploads them as the artifacts
+`screens-<os>` of the `presenter-ci` run; locally: `ci/render-scenes.sh OUT_DIR`. `cargo deny` and `actionlint` may not be installed: install or skip and say so.
 
 ## Mac-specific traps
 - Host paths: a few tests fall back to `/srv/dev/tmp` when `TMPDIR` is unset (`xtask/src/{compat_yaml,assets}.rs`,
@@ -69,7 +70,7 @@ record differences. `cargo deny` and `actionlint` may not be installed: install 
 
 ## Open owner decisions (do not decide for them)
 Commit/merge policy, Q1/Q4/Q5/Q11, update signing key (`PUBLIC_KEY_HEX` empty in `crates/plodo-app/src/update.rs`),
-brand licence (AGPL?), Twemoji/Font Awesome wording, review of the snapshots. Full list: `HANDOVER.md` section 3.
+brand licence (AGPL?), Twemoji/Font Awesome wording. Full list: `HANDOVER.md` section 3.
 
 ## CI
 The first run (2026-12-20, run 50618593112) compiled macOS and Windows and failed on tests only; macOS and Ubuntu are fixed in

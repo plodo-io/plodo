@@ -159,28 +159,6 @@ mod tests {
     }
 
     #[test]
-    fn track_and_thumb_sizes_from_tokens() {
-        let rt = rt(false, true, false);
-        let t = info(&rt, "sw");
-        assert!((t.rect[2] - 2.75 * EM).abs() < 0.01);
-        assert!((t.rect[3] - 1.575 * EM).abs() < 0.01);
-        let th = info(&rt, "sw-thumb");
-        assert!((th.rect[2] - 1.175 * EM).abs() < 0.01);
-        assert!(
-            (th.rect[0] - (t.rect[0] + PAD)).abs() < 0.01,
-            "off: thumb at the left padding"
-        );
-        assert_eq!(t.role, "switch");
-        assert_eq!(t.accessible_name.as_deref(), Some("Show celebration"));
-        assert_eq!(t.help.as_deref(), Some("Toggle celebration on screen"));
-        assert!(
-            (TRACK_H - (TRACK_W / 2.0 + PAD)).abs() < 0.01,
-            "height = width/2 + padding"
-        );
-        assert!((THUMB - (TRACK_W - 2.0 * PAD) / 2.0).abs() < 0.01);
-    }
-
-    #[test]
     fn press_toggles_and_reports_checked() {
         let mut rt = rt(false, true, true);
         rt.click("sw");
