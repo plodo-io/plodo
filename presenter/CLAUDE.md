@@ -51,3 +51,9 @@ record differences. `cargo deny` and `actionlint` may not be installed: install 
 ## Open owner decisions (do not decide for them)
 Commit/merge policy, Q1/Q4/Q5/Q11, update signing key (`PUBLIC_KEY_HEX` empty in `crates/plodo-app/src/update.rs`),
 brand licence (AGPL?), Twemoji/Font Awesome wording, review of the snapshots. Full list: `HANDOVER.md` section 3.
+
+## First CI run
+The push of 2026-12-20 started the three workflows (`.github/workflows/presenter-*.yml`) for the first time, including
+Windows and macOS runner jobs. Before anything else run `gh run list -b rust-presenter` and read the results (`gh run view
+<id> --log-failed`): they are the first real compile of the macOS and Windows code. The repo `plodo-io/plodo` was
+archived and was unarchived by the owner on 2026-12-20 to receive this branch; ask before changing that.
