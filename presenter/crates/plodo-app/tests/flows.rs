@@ -13,7 +13,6 @@ use plodo_api::config::Endpoints;
 use plodo_app::effects::{Group, dispatch, register};
 use plodo_app::net;
 use plodo_app::{CONTENT, build_app};
-use plodo_core::app::strings as st;
 use plodo_core::app::{AppEffect, DisplayInfo, Intent, OverlayCmd, Route, State};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::{Event, NOTICE_END_FAILED, NetCmd, Phase, Pill};
