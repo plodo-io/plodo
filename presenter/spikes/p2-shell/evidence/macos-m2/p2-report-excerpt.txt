@@ -1,0 +1,20 @@
+Transcript of the p2-report.txt lines read from the terminal during the first run (target/debug/p2-shell, started from
+/private/tmp/claude-501/gate/p2). The original file was deleted by a later `rm -f` before the bundled run, so this is NOT
+the original file. Times are UTC. The bundled run (`open p2-shell.app`) starts in `/`, where the report is not written
+(no file was found); its status lines were read from the window instead (see p2_5_second_launch_reopen.png).
+
+[13:42:54Z] toggle: hidden
+    last tray event: Activate at 13:42:54Z
+    tray rectangle: none
+    window origin: not computed
+[13:43:04Z] toggle: opening
+    last tray event: Activate at 13:43:04Z
+    tray rectangle: [902, 12, 76, 44]
+    window origin: (540, 66) (work area [0, 66, 2940, 1730], size (800, 1430))
+[13:43:36Z] check for updates (only a line, no network)
+    last tray event: menu update at 13:43:36Z
+[13:43:38Z] close request: window hidden, app keeps running
+    hidden by a close: true
+[13:43:48Z] toggle: opening
+    last tray event: Activate at 13:43:48Z
+Bundled run, window text after the second `open`: last tray event: reopen at 13:48:21Z; reopen events: 1; second-launch events: 0.

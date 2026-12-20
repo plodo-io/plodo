@@ -59,3 +59,20 @@ Sizes: mirror 347 MB; spike target 4.1 GB after check, build and test; /srv/dev 
 | P1.7 | Way to get topmost back | PASS ("not needed", the first way tried once on purpose) | Topmost was never lost. Pressing "1 hide then show" and then "2 macOS level 1000" in the control window each logged a `re-assert` block in `p1-report.txt`, the overlay was visible afterwards and its window number changed (42192 to 42211). Nothing was lost, so nothing was shown to be recovered |
 
 Overlay surface reported by Rune: `Metal on Apple M2 (IntegratedGpu), PostMultiplied, Bgra8Unorm`, window number 42192.
+
+## M0a gate, P2 Tray and shell on macOS (2026-12-20; the Windows half is open)
+
+- Machine: MacBook with Apple M2, macOS 27.0.1, one built-in display. Rune rev `eb4f479589ca25ded8e15c0324ee300c4e393581`. Spike `presenter/spikes/p2-shell`, run as `target/debug/p2-shell` (P2.1 to P2.3) and as the bundle `target/bundle/p2-shell.app` (P2.4, P2.5).
+- Bundle: `cargo install --git ... rune-cli` fails here (`could not find rune-cli ... with version *`, the crate is not found by a git install at that rev). It builds from the checkout: `cargo install --path ~/.cargo/git/checkouts/rune-c9b805e9ed8a3730/eb4f479/crates/rune-cli --root <dir> --target-dir <dir>` (27 s), then `rune bundle` in `presenter/spikes/p2-shell` gives `target/bundle/p2-shell.app` (a 20 MB zip is made too). The runbook's `cargo install --git` line should say this (not edited yet).
+- Evidence: `presenter/spikes/p2-shell/evidence/macos-m2/`. The first run's `p2-report.txt` was deleted by mistake; `p2-report-excerpt.txt` is a transcript of what was read from it and says so.
+
+| # | Criterion | Result | What was seen |
+|---|---|---|---|
+| P2.1 | Icon and menu | RECORDED (the plan sets no pass number on macOS) | The blue disc shows in the menu bar when there is room (the operator's menu bar was full and hid it until an item was closed). Left click: an `Activate` event, the window toggles. Right click: a menu with Toggle plodo, Check for updates, a greyed `plodo v0.0.0`, a separator and Quit. Choosing Check for updates appends one line, no network |
+| P2.2 | Tray rectangle and anchoring | PASS, with one quirk | `Tray::rect()` gave `[902, 12, 76, 44]` (physical pixels, so 38 x 22 pt) and the window opened with its top at the menu bar's bottom (y 66 px) and centred under the icon (x 540 px for an 800 px wide window, icon centre 940 px). Content size 400 x 715 pt. Quirk: on the very first click, which hid the window, the rectangle was `none` and the origin "not computed"; from the second click on it was present |
+| P2.3 | Close hides, Quit exits | PASS | Close button: window hidden, process still there, icon still there; a tray click brought the window back. Quit from the menu: process gone, icon gone, no error dialog |
+| P2.4 | No Dock icon (bundled) | PASS | No Dock icon; the system lists the process as `UIElement` and System Events reports `background only: true`. The OPEN question is answered: the bundle's `Info.plist` has no `LSUIElement` key (keys: CFBundleName, CFBundleIdentifier, CFBundleExecutable, CFBundlePackageType APPL, LSMinimumSystemVersion 13.0, NSHighResolutionCapable and the version keys); Rune sets the accessory policy at run time |
+| P2.5 | Second launch raises the first | PASS | With the window hidden by a close, `open p2-shell.app` a second time brought the window up (`last tray event: reopen`, `reopen events: 1`), and one process remained. `second-launch events` stays 0 on macOS (it counts Windows second starts) |
+
+Not done: the Windows half of every item; P2.1's question to the owner (is "recorded" enough on macOS?) stays open. The bundled run starts in `/`, so `p2-report.txt` is not written there; the window's status lines were the evidence.
+
