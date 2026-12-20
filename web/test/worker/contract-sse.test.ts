@@ -16,10 +16,13 @@ import {
 } from "./helpers";
 import fixture from "../fixtures/session-stream.sse?raw";
 
+/** Opens a stream and reads the comment the server sends at once on connect. */
 async function open(token: string, via: "header" | "query" = "header") {
   const res = await openStream(token, via);
   expect(res.status).toBe(200);
-  return new SseReader(res);
+  const reader = new SseReader(res);
+  expect(await reader.next(2000)).toBe(": connected\n\n");
+  return reader;
 }
 
 describe("authentication of the stream", () => {

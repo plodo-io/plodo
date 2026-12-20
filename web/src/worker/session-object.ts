@@ -22,6 +22,9 @@ const enc = new TextEncoder();
 const VOTE = (text: string) => enc.encode(`event: vote\ndata: ${text}\n\n`);
 const TERMINATE = enc.encode("event: terminate\ndata:\n\n");
 const KEEPALIVE = enc.encode(": keep-alive\n\n");
+// Sent at once on connect: a streaming response may not reach the client (through a dev proxy, or any buffering hop) until
+// its first byte, and the client reads "connected" from the response head. Comments are ignored by every SSE parser.
+const CONNECTED = enc.encode(": connected\n\n");
 
 export class SessionObject extends DurableObject<Env> {
   private streams = new Map<number, Stream>();
@@ -142,6 +145,7 @@ export class SessionObject extends DurableObject<Env> {
     }
     const id = this.nextStream++;
     this.streams.set(id, { writer });
+    writer.write(CONNECTED).catch(() => this.dropStream(id));
     this.startKeepalive();
     const drop = () => this.dropStream(id);
     writer.closed.catch(drop);

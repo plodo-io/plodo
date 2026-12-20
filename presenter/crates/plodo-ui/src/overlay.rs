@@ -16,7 +16,7 @@ use rune::{Cx, El, Live, Tx, el, text};
 use crate::components::emoji::{emoji_pixels, native as native_emoji};
 
 /// Edge of a particle element in points: the largest flight is 1.3 times this (the 144 px Twemoji bitmap is drawn at this size).
-pub const SPRITE_PT: f32 = 56.0;
+pub const SPRITE_PT: f32 = 34.0;
 
 /// Share of a sprite's box that its native emoji font takes (see `components::emoji`).
 const NATIVE_FONT_SHARE: f32 = 1.1;
