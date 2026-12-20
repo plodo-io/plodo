@@ -58,7 +58,7 @@ pub fn status_pill<S: 'static>(
         Pill::Connecting | Pill::Reconnecting { .. } => NOT_CONNECTED_FILL,
     };
     let addon_shown = has_reconnect_button(pill);
-    let r = T.radius.control;
+    let r = T.radius.pill;
     let label = el()
         .key(key.to_string())
         .role("status")
@@ -76,7 +76,7 @@ pub fn status_pill<S: 'static>(
         .child(
             text(pill_text(pill))
                 .font(style)
-                .color(T.colors.surface.color())
+                .color(rune::Color::WHITE)
                 .nowrap(),
         );
     let mut tag = row().key(format!("{key}-group")).child(label);

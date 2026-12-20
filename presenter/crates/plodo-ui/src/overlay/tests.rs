@@ -1,5 +1,6 @@
 use plodo_core::emoji::PALETTE;
-use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP, pose};
+use plodo_core::motion::flight_pose;
+use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
 use rune::{App, AppSpec, Env, Runtime};
 
 use super::*;
@@ -37,7 +38,7 @@ fn overlay_trace_rectangles_equal_pose_every_frame() {
         rt.frame(DT);
         let t = rt.clock();
         for (key, model) in &models {
-            match (pose(model, t), rt.find(key)) {
+            match (flight_pose(model, t), rt.find(key)) {
                 (Some(p), Some((x, y))) => {
                     assert!(
                         (f64::from(x) - p.x).abs() <= 0.5 && (f64::from(y) - p.y).abs() <= 0.5,
@@ -69,7 +70,7 @@ fn overlay_trace_scale_follows_pose() {
     let mut seen = 0;
     rt.update(|c, _| {
         for p in &c.sprites {
-            let want = pose(&p.model, t).expect("alive at 0.5 s").scale as f32;
+            let want = flight_pose(&p.model, t).expect("alive at 0.5 s").scale as f32;
             assert!(
                 (p.scale.get() - want).abs() < 0.02,
                 "{} vs {want}",

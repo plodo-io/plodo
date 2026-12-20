@@ -8,18 +8,23 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use plodo_core::particles::{DEFAULT_CAP, Particle, Rng, pose};
-use rune::{Cx, El, Live, Tx, el};
+use plodo_core::motion::{Flight, RANDOMS, flight_pose};
+use plodo_core::particles::{DEFAULT_CAP, Rng};
+use rune::tok::TextStyle;
+use rune::{Cx, El, Live, Tx, el, text};
 
-use crate::components::emoji::emoji_pixels;
+use crate::components::emoji::{emoji_pixels, native as native_emoji};
 
-/// Edge of a particle element in points (the 144 px bitmap drawn at 72 pt).
-pub const SPRITE_PT: f32 = 72.0;
+/// Edge of a particle element in points: the largest flight is 1.3 times this (the 144 px Twemoji bitmap is drawn at this size).
+pub const SPRITE_PT: f32 = 56.0;
+
+/// Share of a sprite's box that its native emoji font takes (see `components::emoji`).
+const NATIVE_FONT_SHARE: f32 = 1.1;
 
 /// One live particle: the model and the two live values its element is bound to.
 struct Sprite {
     key: String,
-    model: Particle,
+    model: Flight,
     offset: Live<[f32; 2]>,
     scale: Live<f32>,
     opacity: Live<f32>,
@@ -82,32 +87,25 @@ impl Celebration {
             return false;
         }
         let t = tx.clock();
-        let (u1, u2, u3) = (
-            self.rng.next_f64(),
-            self.rng.next_f64(),
-            self.rng.next_f64(),
-        );
-        let model = Particle::spawn(
-            id,
-            t,
-            f64::from(self.size.0),
-            f64::from(self.size.1),
-            u1,
-            u2,
-            u3,
-        );
+        let mut r = [0.0; RANDOMS];
+        for v in &mut r {
+            *v = self.rng.next_f64();
+        }
+        let model = Flight::spawn(id, t, f64::from(self.size.0), f64::from(self.size.1), r);
         let still = self.reduced.get();
-        let (x, y, s) = if still {
-            (model.x0, model.y0, 1.0)
+        let (x, y, s, o) = if still {
+            (model.x0, model.y0, 1.0, 0.0)
         } else {
-            pose(&model, t).map_or((model.x0, model.y0, 1.0), |p| (p.x, p.y, p.scale))
+            flight_pose(&model, t).map_or((model.x0, model.y0, 0.0, 0.0), |p| {
+                (p.x, p.y, p.scale, p.opacity)
+            })
         };
         self.sprites.push(Sprite {
             key: format!("celebration-{}", self.next_id),
             model,
             offset: Live::new(top_left(x, y)),
             scale: Live::new(s as f32),
-            opacity: Live::new(if still { 0.0 } else { 1.0 }),
+            opacity: Live::new(o as f32),
             still,
         });
         self.next_id += 1;
@@ -185,7 +183,14 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
             .live_offset(&p.offset)
             .live_scale(&p.scale)
             .live_opacity(&p.opacity);
-        if let Some(pixels) = emoji_pixels(&p.model.emoji) {
+        if native_emoji() {
+            // The platform's own colour emoji, one large glyph scaled down by the element's live scale.
+            sprite = sprite.items_center().justify_center().child(
+                text(p.model.emoji.clone())
+                    .font(TextStyle::new(SPRITE_PT * NATIVE_FONT_SHARE, 400.0))
+                    .nowrap(),
+            );
+        } else if let Some(pixels) = emoji_pixels(&p.model.emoji) {
             sprite = sprite.pixels(pixels);
         }
         root = root.child(sprite);
@@ -208,10 +213,11 @@ pub fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
                 None => false,
             };
         }
-        match pose(&p.model, t) {
+        match flight_pose(&p.model, t) {
             Some(po) => {
                 p.offset.set(top_left(po.x, po.y));
                 p.scale.set(po.scale as f32);
+                p.opacity.set(po.opacity as f32);
                 true
             }
             None => false,

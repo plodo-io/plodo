@@ -59,6 +59,11 @@ impl HotStats {
     }
 }
 
+/// Experiment: native emoji text (`P3_NATIVE=1`) and animated opacity (`P3_OPACITY=1`).
+fn flag(name: &str) -> bool {
+    std::env::var_os(name).is_some()
+}
+
 /// Experiment only: `P3_SCALE_MULT` multiplies every sprite's scale (pool mode), to tell fill-rate from other costs.
 fn scale_mult() -> f32 {
     static M: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
@@ -93,6 +98,8 @@ pub struct Sprite {
     pub model: Particle,
     pub offset: Live<[f32; 2]>,
     pub scale: Live<f32>,
+    /// Experiment: animated opacity (`P3_OPACITY=1`).
+    pub opacity: Live<f32>,
 }
 
 /// State of the overlay.
@@ -176,6 +183,7 @@ impl Sprites {
             model,
             offset: Live::new([x as f32 - SPRITE_PT / 2.0, y as f32 - SPRITE_PT / 2.0]),
             scale: Live::new(s as f32),
+            opacity: Live::new(1.0),
         };
         self.next_id += 1;
         self.sprites.push(sprite);
@@ -239,7 +247,16 @@ fn view_inner(s: &Sprites) -> El {
             .pin(Some(0.0), Some(0.0), None, None)
             .live_offset(&p.offset)
             .live_scale(&p.scale);
-        if let Some(image) = s.images.get(p.emoji) {
+        if flag("P3_OPACITY") {
+            sprite = sprite.live_opacity(&p.opacity);
+        }
+        if flag("P3_NATIVE") {
+            sprite = sprite.items_center().justify_center().child(
+                rune::text(PALETTE[p.emoji].id.to_string())
+                    .font(rune::tok::TextStyle::new(SPRITE_PT * 1.1, 400.0))
+                    .nowrap(),
+            );
+        } else if let Some(image) = s.images.get(p.emoji) {
             sprite = sprite.pixels(image.pixels());
         }
         root = root.child(sprite);
@@ -289,6 +306,9 @@ fn poll_inner(s: &mut Sprites, t: f64, tx: &mut Tx) -> bool {
                     pose.y as f32 - SPRITE_PT / 2.0,
                 ]);
                 p.scale.set(pose.scale as f32 * scale_mult());
+                if flag("P3_OPACITY") {
+                    p.opacity.set((1.0 - (t * 0.37 + p.model.x0).sin().abs() * 0.5) as f32);
+                }
             }
         }
         if !s.sprites.is_empty() {

@@ -44,7 +44,7 @@ fn theme_colors_match_plan_table() {
         ("text_strong", 0x363636, T.colors.text_strong.hex()),
         ("border", 0xDBDBDB, T.colors.border.hex()),
         ("muted", 0x7A7A7A, T.colors.muted.hex()),
-        ("footnote", 0xB5B5B5, T.colors.footnote.hex()),
+        ("footnote", 0x86868B, T.colors.footnote.hex()), // Apple secondary label grey (was 0xB5B5B5)
     ];
     for (name, want, got) in rows {
         assert_eq!(want, got, "color.{name}");
@@ -78,7 +78,12 @@ fn theme_sizes_space_radius_control() {
     assert!(close(T.space.footer_y, 0.5 * 14.667));
     assert!(close(T.space.footer_x, 14.667));
     assert!(close(T.space.tabs_top, 14.667));
-    assert!(close(T.radius.control, 4.0));
+    // The radius system: concentric, from the card (16) down to the control (10).
+    assert!(close(T.radius.card, 16.0) && close(T.radius.tile, 14.0));
+    assert!(close(T.radius.popover, 16.0) && close(T.radius.control, 10.0));
+    assert!(
+        std::hint::black_box(T.radius.control) < T.radius.tile && T.radius.tile < T.radius.card
+    );
     assert!(std::hint::black_box(T.radius.pill) >= 999.0);
     assert!(close(T.control.height(14.667), 33.0)); // 2.25em
     assert!((T.control.height(1.5 * 14.667) - 49.5).abs() < 0.02); // large button, plan: 49.5
@@ -108,7 +113,7 @@ fn theme_shadows_tabs_motion_window() {
         (c[0].color.r, c[0].color.g, c[0].color.b, c[0].color.a),
         (27, 20, 100, 26)
     ); // .10
-    assert_eq!((c[1].blur, c[1].spread, c[1].color.a), (0.0, 1.0, 5)); // .02
+    assert_eq!((c[1].blur, c[1].spread, c[1].color.a), (0.0, 1.0, 15)); // .06: the card's hairline ring
     assert!(close(T.tab.line, 1.0) && T.tab.line_color.hex() == 0xDBDBDB);
     assert!(close(T.tab.pad_y_em, 0.5) && close(T.tab.pad_x_em, 1.0));
     assert_eq!(T.tab.text.hex(), 0x4A4A4A);

@@ -2,18 +2,22 @@
 
 use std::rc::Rc;
 
-use rune::{Align, El, Shadow, Side, Tx, col, row};
+use rune::{Align, El, Side, Tx, row};
 
+use super::glass;
 use crate::theme::{T, rem};
+
+/// Tiles to a row in the picker grid, and the size of a tile, the gap between tiles and the padding around them.
+const GRID_COLUMNS: usize = 4;
+const TILE: f32 = 48.0;
+const TILE_GAP: f32 = 4.0;
+const GRID_PAD: f32 = 8.0;
 
 /// Gap between the trigger and the menu (plan 9.3: "4 px below trigger").
 pub const GAP: f32 = 4.0;
 /// Menu minimum width in rem (plan 9.3).
 pub const MIN_WIDTH_REM: f32 = 12.0;
 
-/// Bulma 0.7.5 dropdown.sass `.dropdown-item`: `padding: 0.375rem 1rem`.
-const ITEM_PAD_Y_REM: f32 = 0.375;
-const ITEM_PAD_X_REM: f32 = 1.0;
 // OPEN: `0.125em` of the 11 pt body text: the width of the ring of plan 9.7 (the theme has only its colour).
 const RING_WIDTH_REM: f32 = 0.125;
 
@@ -23,29 +27,6 @@ pub struct DropdownRow {
     pub icon: El,
     /// The accessible name of the row, for example "Smile".
     pub name: String,
-}
-
-/// The theme's shadow layers as Rune box shadows.
-pub(crate) fn shadows(layers: &[crate::theme::Shadow]) -> Vec<Shadow> {
-    layers
-        .iter()
-        .map(|s| Shadow {
-            x: s.dx,
-            y: s.dy,
-            blur: s.blur,
-            spread: s.spread,
-            color: s.color.color(),
-            inset: false,
-        })
-        .collect()
-}
-
-/// Applies the theme's menu shadow to `e`.
-pub(crate) fn with_menu_shadow(mut e: El) -> El {
-    for s in shadows(&T.shadows.menu) {
-        e = e.box_shadow(s);
-    }
-    e
 }
 
 /// The keyboard focus ring of plan 9.7 (the same `0 0 0 0.125em` ring for every control).
@@ -85,19 +66,21 @@ pub fn dropdown<S: 'static>(
     }
     let on_choose = Rc::new(on_choose);
     let on_close = Rc::new(on_close);
-    let mut menu = col()
+    // A compact grid of tiles, four to a row: a reaction picker is a palette, not a list.
+    let cols = rows.len().clamp(1, GRID_COLUMNS);
+    let mut menu = row()
         .key(key)
         .role("menu")
         .label(label)
-        .min_w(rem(MIN_WIDTH_REM))
-        .py(rem(0.5))
-        .fill(T.colors.surface.color())
-        .radius(T.radius.control)
+        .w(cols as f32 * TILE + 2.0 * GRID_PAD + (cols as f32 - 1.0) * TILE_GAP)
+        .padding(GRID_PAD)
+        .gaps(TILE_GAP, TILE_GAP)
+        .flex_wrap()
         .anchored(trigger_key, Side::Bottom, Align::Start, GAP)
         .focus_group()
         .focus_return(trigger_key)
         .modal_tx(true, move |s: &mut S, tx: &mut Tx| on_close(s, tx));
-    menu = with_menu_shadow(menu);
+    menu = glass::popover(menu, T.radius.popover, glass::reduced_now());
     for (i, r) in rows.into_iter().enumerate() {
         let choose = Rc::clone(&on_choose);
         let mut item = row()
@@ -105,10 +88,11 @@ pub fn dropdown<S: 'static>(
             .role("menuitem")
             .label(r.name)
             .focusable(true)
-            .px(rem(ITEM_PAD_X_REM))
-            .py(rem(ITEM_PAD_Y_REM))
-            .center_y()
-            .hover(T.colors.footer.color())
+            .size(TILE, TILE)
+            .radius(T.radius.tile - 2.0)
+            .items_center()
+            .justify_center()
+            .hover(glass::ink((46, 49, 146, 26), (255, 255, 255, 24)))
             .on_press(move |s: &mut S, tx: &mut Tx| choose(s, tx, i))
             .child(r.icon.a11y_hidden());
         if i == 0 {
@@ -207,9 +191,11 @@ mod tests {
         let rt = rt(true);
         let t = info(&rt, "trigger").rect;
         let m = info(&rt, "menu");
+        // A grid of tiles: three rows of a test view are one row of three tiles here.
+        let want = 3.0 * TILE + 2.0 * GRID_PAD + 2.0 * TILE_GAP;
         assert!(
-            m.rect[2] >= rem(MIN_WIDTH_REM) - 0.01,
-            "min width 12 rem, got {}",
+            (m.rect[2] - want).abs() < 0.01,
+            "grid width {want} for three tiles, got {}",
             m.rect[2]
         );
         assert!(
@@ -219,7 +205,7 @@ mod tests {
             t[1] + t[3]
         );
         assert_eq!(m.role, "menu");
-        assert!((m.radius - T.radius.control).abs() < 0.01);
+        assert!((m.radius - T.radius.popover).abs() < 0.01);
         let row0 = info(&rt, "menu-row0");
         assert_eq!(row0.role, "menuitem");
         assert_eq!(row0.accessible_name.as_deref(), Some("Emoji 0"));

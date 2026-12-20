@@ -7,7 +7,8 @@ use std::process::Command;
 
 use plodo_app::overlay_wire::DEFAULT_SIZE;
 use plodo_app::scenes::OVERLAY_SCENES;
-use plodo_core::particles::{Particle, Rng, pose};
+use plodo_core::motion::{Flight, RANDOMS, flight_pose};
+use plodo_core::particles::Rng;
 use plodo_ui::overlay::{Celebration, SPRITE_PT};
 
 /// The binary with a folder of its own for preferences: nothing of the user's is touched.
@@ -119,11 +120,14 @@ fn cli_overlay_trace_equals_pose() {
     let count = c.len();
     assert!(count >= 3, "the scene spawns {count}");
     let mut rng = Rng::new(TRACE_SEED);
-    let models: Vec<Particle> = (0..count)
+    let models: Vec<Flight> = (0..count)
         .map(|_| {
-            let (u1, u2, u3) = (rng.next_f64(), rng.next_f64(), rng.next_f64());
+            let mut r = [0.0; RANDOMS];
+            for v in &mut r {
+                *v = rng.next_f64();
+            }
             let (w, h) = (f64::from(DEFAULT_SIZE.0), f64::from(DEFAULT_SIZE.1));
-            Particle::spawn("x", 0.0, w, h, u1, u2, u3)
+            Flight::spawn("x", 0.0, w, h, r)
         })
         .collect();
     let sprite = f64::from(SPRITE_PT);
@@ -160,7 +164,7 @@ fn cli_overlay_trace_equals_pose() {
                 };
                 assert!(n < count, "sprite {n} is not of the scene");
                 // Past its life a sprite has no pose: the last rectangle is the culling's.
-                let Some(p) = pose(&models[n], t) else {
+                let Some(p) = flight_pose(&models[n], t) else {
                     continue;
                 };
                 let (cx, cy) = (r[1] + r[3] / 2.0, r[2] + r[4] / 2.0);

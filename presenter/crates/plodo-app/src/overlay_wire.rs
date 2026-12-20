@@ -87,6 +87,8 @@ fn spec_with_log(log: Option<Arc<Mutex<FrameLog>>>) -> OverlaySpec<Celebration> 
 struct FrameLog {
     t0: Instant,
     frames_ms: Vec<f64>,
+    /// Time of the last drawn frame, kept when the list is pruned.
+    last_ms: Option<f64>,
     refresh_hz: f64,
 }
 
@@ -95,6 +97,7 @@ impl FrameLog {
         Self {
             t0: Instant::now(),
             frames_ms: Vec::new(),
+            last_ms: None,
             refresh_hz: 60.0,
         }
     }
@@ -102,6 +105,7 @@ impl FrameLog {
     fn record(&mut self, at: Instant, refresh_hz: Option<f64>) {
         let ms = at.saturating_duration_since(self.t0).as_secs_f64() * 1000.0;
         self.frames_ms.push(ms);
+        self.last_ms = Some(ms);
         if let Some(hz) = refresh_hz.filter(|h| h.is_finite() && *h > 1.0) {
             self.refresh_hz = hz;
         }
@@ -110,6 +114,13 @@ impl FrameLog {
         if self.frames_ms.first().is_some_and(|f| *f < keep_from) {
             self.frames_ms.retain(|f| *f >= keep_from);
         }
+    }
+
+    /// Seconds since the last drawn frame, or since the log was made when none was drawn yet.
+    fn idle_s(&self) -> f64 {
+        let now = self.t0.elapsed().as_secs_f64() * 1000.0;
+        let last = self.last_ms.unwrap_or(0.0);
+        ((now - last) / 1000.0).max(0.0)
     }
 
     /// Frames drawn in the last second and how many of them were late, then forgets the older ones.
@@ -136,6 +147,16 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .last_second();
+                // Nothing drawn for a while: hide the window; the next spawn shows it again.
+                if log
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .idle_s()
+                    > IDLE_HIDE_S
+                    && !AUTO_HIDDEN.swap(true, Ordering::Relaxed)
+                {
+                    handle.hide();
+                }
                 let before = throttle.limit();
                 let limit = throttle.observe(frames, late);
                 if limit != before {
@@ -145,6 +166,13 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
         })
         .ok();
 }
+
+/// Set while the overlay window is hidden only because nothing has flown for a while (it comes back with the next
+/// spawn). A hidden full-screen overlay holds about 20 MB less than a shown, idle one (measured, P3).
+static AUTO_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Seconds without a drawn frame after which the idle overlay is hidden.
+const IDLE_HIDE_S: f64 = 3.0;
 
 /// Where `attach` keeps the handle, so that the handler finds it.
 struct Slot(Mutex<Option<OverlayHandle<Celebration>>>);
@@ -265,6 +293,7 @@ impl Live {
 
 impl OverlayControl for Live {
     fn show(&self, reported: Reported) {
+        AUTO_HIDDEN.store(false, Ordering::Relaxed);
         self.with(|h| {
             h.show();
             let again = h.clone();
@@ -278,6 +307,7 @@ impl OverlayControl for Live {
         });
     }
     fn hide(&self) {
+        AUTO_HIDDEN.store(false, Ordering::Relaxed);
         self.with(OverlayHandle::hide);
     }
     fn set_display(&self, target: DisplayTarget) {
@@ -292,6 +322,9 @@ impl OverlayControl for Live {
     fn spawn(&self, id: &str) {
         let id = id.to_owned();
         self.with(|h| {
+            if AUTO_HIDDEN.swap(false, Ordering::Relaxed) {
+                h.show();
+            }
             h.update(move |c, tx| {
                 c.spawn(&id, tx);
             });

@@ -2,24 +2,33 @@
 
 use rune::{El, el, row};
 
+use super::glass;
 use crate::theme::T;
 
 /// Logo width in px (`<img width="50px">`).
 const LOGO_W: f32 = 50.0;
+/// Height of the floating footer, and the gap between it and the window's edges, in px.
+pub const FOOTER_HEIGHT: f32 = 40.0;
+pub const FOOTER_MARGIN: f32 = 10.0;
 
-/// The footer band. `key` names it; `logo` is the ready logo element (scaled to 50 px wide by the footer);
-/// `pill` is the status pill element built by `pill::status_pill`.
-pub fn footer(key: &str, logo: El, pill: El) -> El {
-    row()
-        .key(key.to_string())
-        .w_full()
-        .px(T.space.footer_x)
-        .py(T.space.footer_y)
-        .fill(T.colors.footer.color())
-        .items_center()
-        .justify_between()
-        .child(el().key(format!("{key}-logo")).w(LOGO_W).child(logo))
-        .child(el().key(format!("{key}-pill")).child(pill))
+/// The footer: a small glass capsule floating at the bottom, logo at the left and the status pill at the right (HIG:
+/// a bottom bar holds only a little information about the window's content, never a critical action). `key` names the
+/// capsule; `logo` is the ready logo element (scaled to 50 px wide by the footer); `pill` is the status pill element
+/// built by `pill::status_pill`; `reduced` is the system's Reduce Transparency. The caller pins it to the bottom.
+pub fn footer(key: &str, logo: El, pill: El, reduced: bool) -> El {
+    glass::glass(
+        row()
+            .key(key.to_string())
+            .w_full()
+            .h(FOOTER_HEIGHT)
+            .px(T.space.footer_x)
+            .items_center()
+            .justify_between()
+            .child(el().key(format!("{key}-logo")).w(LOGO_W).child(logo))
+            .child(el().key(format!("{key}-pill")).child(pill)),
+        glass::capsule_radius(FOOTER_HEIGHT),
+        reduced,
+    )
 }
 
 #[cfg(test)]
@@ -39,7 +48,7 @@ mod tests {
             .key("pill")
             .size(70.0, 22.0)
             .fill(T.colors.success.color());
-        rune::col().child(footer("footer", logo, pill))
+        rune::col().child(footer("footer", logo, pill, false))
     }
 
     fn rect(rt: &Runtime<()>, key: &str) -> [f32; 4] {
@@ -70,7 +79,7 @@ mod tests {
             (pill[0] + pill[2] - (WIN.0 - T.space.footer_x)).abs() < eps,
             "pill at the right padding"
         );
-        let want_h = 22.0 + 2.0 * T.space.footer_y;
+        let want_h = FOOTER_HEIGHT;
         assert!(
             (band[3] - want_h).abs() < eps,
             "band height {} wants {want_h}",
@@ -79,19 +88,20 @@ mod tests {
     }
 
     #[test]
-    fn footer_has_the_footer_fill() {
+    fn footer_is_a_floating_capsule() {
         let mut rt = Runtime::new((), view, WIN, Env::new(true, 1.0));
         rt.frame(0.0);
-        let want =
-            [T.colors.footer.r, T.colors.footer.g, T.colors.footer.b].map(|v| f32::from(v) / 255.0);
-        let band = rt.instances().iter().find(|i| {
-            (0..3).all(|k| (i.fill[k] - want[k]).abs() < 0.01)
-                && i.fill[3] > 0.99
-                && i.rect[2] == WIN.0
-        });
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        let band = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("footer"))
+            .expect("footer");
         assert!(
-            band.is_some(),
-            "a full-width band painted in the footer colour"
+            (band.radius - FOOTER_HEIGHT / 2.0).abs() < 0.01,
+            "fully rounded: radius {}",
+            band.radius
         );
     }
 
@@ -115,7 +125,7 @@ mod tests {
             el().size(14.667, 14.667).fill(T.colors.primary.color()),
             |_: &mut Real, _: &mut Tx| {},
         );
-        rune::col().child(footer("footer", logo, pill))
+        rune::col().child(footer("footer", logo, pill, false))
     }
 
     fn rect_real(rt: &Runtime<Real>, key: &str) -> [f32; 4] {

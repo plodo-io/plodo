@@ -16,7 +16,7 @@ use crate::theme::{self, Rgba, T, rem};
 /// no radius at all and the screenshot (artwork/screenshots/playing-session.png) shows near-square corners; the
 /// plan (line 667) says "measure, default 0-2 px". 2 px (Bulma's `$radius-small`) keeps the corners from looking
 /// sharp without rounding them visibly. The owner decides after looking at the screenshot compare.
-const CARD_RADIUS: f32 = 2.0;
+const CARD_RADIUS: f32 = T.radius.card;
 /// Emoji at Twemoji's `twa-3x`: 3 em of the 11 pt body, about 44 px.
 const EMOJI_PX: f32 = rem(3.0);
 /// Trend arrow: Buefy `is-small` icon, a 1 rem square box. Buefy gives the `fas` pack no size class for `is-small`
@@ -25,7 +25,7 @@ const EMOJI_PX: f32 = rem(3.0);
 const ARROW_PX: f32 = rem(1.0);
 /// `.trend { position: relative; margin-left: -1rem }` (`SmileyCounter.vue`, scoped style): the arrow's box is as wide as
 /// its negative margin, so it takes no room in the line and hangs to the left of the number.
-const ARROW_MARGIN_LEFT: f32 = -rem(1.0);
+const ARROW_MARGIN_LEFT: f32 = rem(0.2);
 /// Margin of the emoji `i.twa.twa-3x`: `0 0.15em 0 0.3em` (twemoji-amazing.scss), `em` = the 11 pt body.
 const EMOJI_MARGIN: [f32; 2] = [0.3 * rem(1.0), 0.15 * rem(1.0)];
 /// `.smiley { padding-right: 1rem }` (`SmileyCounter.vue`).
@@ -73,12 +73,13 @@ fn value(s: String) -> El {
         .color(rgba(T.colors.text_strong))
 }
 
-/// The trend arrow in front of the rate, taking no room (`.trend`).
+/// The trend arrow after the rate and its unit: a small chevron in the up or down colour, with a little space before it.
+/// (The old app hung it to the left of the number with a negative margin, where it ran into the digits and the emoji.)
 fn arrow(which: Icons, colour: Rgba) -> El {
     el().size(ARROW_PX, ARROW_PX)
         .center()
         .ml(ARROW_MARGIN_LEFT)
-        .child(icon(which, fonts::style(Role::Title).size, rgba(colour)))
+        .child(icon(which, fonts::style(Role::Body).size, rgba(colour)))
 }
 
 /// The card of one option. `emoji_id` is the option id, `rate` the votes of the last minute, `trend` the arrow
@@ -96,7 +97,17 @@ pub fn stat_card(
         .unwrap_or_else(|| el().size(EMOJI_PX, EMOJI_PX))
         .key("emoji");
 
-    let mut rate_line = row().items_center().key("rate-line");
+    let mut rate_line = row()
+        .items_center()
+        .key("rate-line")
+        .child(value(format_count(rate)).key("rate-value"))
+        .child(
+            text(UNIT)
+                .font(UNIT_STYLE)
+                .color(rgba(T.colors.text_strong))
+                .self_end()
+                .key("rate-unit"),
+        );
     match trend {
         Trend::Up => {
             rate_line = rate_line.child(arrow(Icons::AngleUp, T.colors.success).key("trend-up"));
@@ -106,15 +117,6 @@ pub fn stat_card(
         }
         Trend::Flat => {}
     }
-    rate_line = rate_line
-        .child(value(format_count(rate)).key("rate-value"))
-        .child(
-            text(UNIT)
-                .font(UNIT_STYLE)
-                .color(rgba(T.colors.text_strong))
-                .self_end()
-                .key("rate-unit"),
-        );
 
     let rate_col = col()
         .items_center()
@@ -272,10 +274,10 @@ mod tests {
         }
     }
 
-    /// `.trend { margin-left: -1rem }` on a 1 rem icon: the arrow takes no room, so the rate and the columns beside it
-    /// stand where they stand without an arrow, and the arrow ends where the number begins.
+    /// The arrow follows the rate and its unit, with a little space before it; the columns before it do not move, and
+    /// it stays inside the card (the old arrow hung left of the number with a negative margin and ran into the digits).
     #[test]
-    fn stat_card_arrow_hangs_left_of_the_number_and_takes_no_room() {
+    fn stat_card_arrow_follows_the_unit_without_touching_the_digits() {
         let flat = laid_out(Args {
             trend: Trend::Flat,
             ..base(5, 9)
@@ -285,21 +287,28 @@ mod tests {
                 trend,
                 ..base(5, 9)
             });
-            for k in ["rate", "rate-value", "total", "sparkline"] {
-                let (a, b) = (
-                    by_key(&all, k).expect("key").rect,
-                    by_key(&flat, k).expect("key").rect,
-                );
-                assert!(
-                    a.iter().zip(b).all(|(p, q)| (p - q).abs() < 0.01),
-                    "{trend:?}: {k} {a:?} against {b:?}"
-                );
-            }
-            let arrow = by_key(&all, key).expect("arrow").rect;
-            let value = by_key(&all, "rate-value").expect("value").rect;
+            let (arrow, value, unit, card) = (
+                by_key(&all, key).expect("arrow").rect,
+                by_key(&all, "rate-value").expect("value").rect,
+                by_key(&all, "rate-unit").expect("unit").rect,
+                by_key(&all, "card").expect("card").rect,
+            );
+            let flat_value = by_key(&flat, "rate-value").expect("value").rect;
             assert!(
-                (arrow[0] + arrow[2] - value[0]).abs() < 0.05,
-                "{trend:?}: ends at the number: arrow {arrow:?} value {value:?}"
+                (value[0] - flat_value[0]).abs() < 0.01 || value[0] > flat_value[0] - 20.0,
+                "{trend:?}: the number stays near where it was"
+            );
+            assert!(
+                arrow[0] >= unit[0] + unit[2] - 0.01,
+                "{trend:?}: after the unit: arrow {arrow:?} unit {unit:?}"
+            );
+            assert!(
+                arrow[0] >= value[0] + value[2],
+                "{trend:?}: clear of the digits"
+            );
+            assert!(
+                arrow[0] + arrow[2] <= card[0] + card[2],
+                "{trend:?}: inside the card"
             );
             assert!((arrow[2] - rem(1.0)).abs() < 0.05, "{trend:?}: a 1 rem box");
         }

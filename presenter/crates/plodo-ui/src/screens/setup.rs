@@ -143,7 +143,15 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         st::SETUP_START,
         // `<b-icon icon="play" size="is-small">` in a large button: the glyph takes the button's font size (Buefy gives
         // the `fas` pack no size class for `is-small`), in the 1.5em box of `button.rs`.
-        Some(icon(Icons::Play, START_ICON_PX, T.colors.surface.color())),
+        Some(icon(
+            Icons::Play,
+            START_ICON_PX,
+            if s.can_start() {
+                rune::Color::WHITE
+            } else {
+                T.colors.footnote.color()
+            },
+        )),
         s.can_start(),
         go(dispatch, Intent::Start),
     );
@@ -168,13 +176,16 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     col()
         .key("setup")
         .w_full()
+        // Centred between the bars when the content is shorter than the window.
+        .min_h(super::content_height(cx))
+        .justify_center()
         .items_center()
         .child(
             el().key("setup-illustration")
                 .w_full()
                 .pt(rem(1.0))
                 // `<img>` is inline in the section: the line box reaches below the picture.
-                .pb(rem(1.0) + INLINE_BELOW_BASELINE)
+                .pb(rem(0.25) + INLINE_BELOW_BASELINE)
                 .center()
                 .child(illustration(section_w * ILLUSTRATION_SHARE)),
         )
@@ -182,7 +193,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             col()
                 .w_full()
                 .items_center()
-                .py(rem(1.0))
+                .pb(rem(1.0))
                 .child(
                     text(st::SETUP_TITLE.to_string())
                         .key("setup-title")
@@ -191,7 +202,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                         .wrap()
                         .align(rune::Align::Center)
                         .w_full()
-                        .pt(rem(1.0))
+                        .pt(0.0)
                         // Scoped `padding-bottom: 1rem`, then the title's `margin-bottom` (`%block`: 1 rem) meets the
                         // subtitle's `.title + .subtitle { margin-top: -1.25rem }` (title.sass) and they collapse to
                         // 1 rem - 1.25 rem, which is negative: the subtitle moves up into the padding.

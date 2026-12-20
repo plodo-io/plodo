@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use rune::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, col, row, text};
 
-use super::dropdown::{focus_ring, with_menu_shadow};
+use super::dropdown::focus_ring;
+use super::glass;
 use super::icon::SELECT_ARROW_BOX;
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
@@ -176,13 +177,11 @@ fn list<S: 'static>(
         .label(name)
         .min_w(rem(LIST_MIN_WIDTH_REM))
         .py(rem(0.5))
-        .fill(T.colors.surface.color())
-        .radius(T.radius.control)
         .anchored(trigger_key, Side::Bottom, Align::End, GAP)
         .focus_group()
         .focus_return(trigger_key)
         .modal_tx(true, on_close);
-    menu = with_menu_shadow(menu);
+    menu = glass::popover(menu, T.radius.popover, glass::reduced_now());
     let start = chosen.filter(|i| *i < labels.len()).unwrap_or(0);
     for (i, l) in labels.iter().enumerate() {
         let choose = Rc::clone(&on_choose);

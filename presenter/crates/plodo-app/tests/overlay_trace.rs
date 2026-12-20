@@ -1,5 +1,5 @@
 //! The celebration overlay in motion, through the wire: spawn commands go through the handler of
-//! `plodo_app::overlay_wire`, and every sprite's rectangle must equal `pose()` of plodo-core in
+//! `plodo_app::overlay_wire`, and every sprite's rectangle must equal `flight_pose()` of plodo-core in
 //! every frame (plan section 11, "Overlay motion").
 //!
 //! Rune's headless runtime of an overlay belongs to the headless run (`--window`); at this rev
@@ -14,7 +14,8 @@ use std::sync::Arc;
 use plodo_app::overlay_wire::{self, Env, OverlayControl, Reported};
 use plodo_core::app::{AppEffect, OverlayCmd, OverlayReport, State};
 use plodo_core::emoji::PALETTE;
-use plodo_core::particles::{Particle, Rng, pose};
+use plodo_core::motion::{Flight, RANDOMS, flight_pose};
+use plodo_core::particles::Rng;
 use plodo_ui::overlay::Celebration;
 use rune::{AppSpec, DisplayTarget, Env as RuneEnv, Runtime, Tx};
 
@@ -90,12 +91,15 @@ fn overlay_trace_rectangles_equal_pose_in_every_frame() {
     // The expected motion, from the same seed and the same clock, independent of the overlay.
     let t0 = rt.borrow().clock();
     let mut rng = Rng::new(SEED);
-    let models: Vec<(String, Particle)> = ids
+    let models: Vec<(String, Flight)> = ids
         .iter()
         .enumerate()
         .map(|(n, id)| {
-            let (u1, u2, u3) = (rng.next_f64(), rng.next_f64(), rng.next_f64());
-            let model = Particle::spawn(id, t0, f64::from(SIZE.0), f64::from(SIZE.1), u1, u2, u3);
+            let mut r = [0.0; RANDOMS];
+            for v in &mut r {
+                *v = rng.next_f64();
+            }
+            let model = Flight::spawn(id, t0, f64::from(SIZE.0), f64::from(SIZE.1), r);
             (format!("celebration-{n}"), model)
         })
         .collect();
@@ -106,7 +110,7 @@ fn overlay_trace_rectangles_equal_pose_in_every_frame() {
         rt.frame(DT);
         let t = rt.clock();
         for (key, model) in &models {
-            match (pose(model, t), rt.find(key)) {
+            match (flight_pose(model, t), rt.find(key)) {
                 (Some(p), Some((x, y))) => {
                     assert!(
                         (f64::from(x) - p.x).abs() <= 0.5 && (f64::from(y) - p.y).abs() <= 0.5,

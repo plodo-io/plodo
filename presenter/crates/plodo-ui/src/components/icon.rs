@@ -253,7 +253,13 @@ fn wide(svg: &'static Icon, width_px: f32, aspect: f32) -> El {
 
 /// The plodo logo, `width_px` wide (height follows 363.58:119.34), in its own three colours.
 pub fn logo(width_px: f32) -> El {
-    wide(&colour_svgs().0, width_px, LOGO_ASPECT)
+    let logo = wide(&colour_svgs().0, width_px, LOGO_ASPECT);
+    if crate::theme::dark() {
+        // The logo is navy: lifted so it reads on a dark surface.
+        logo.color_matrix(rune::ColorMatrix::brightness(2.8))
+    } else {
+        logo
+    }
 }
 
 /// The set-up illustration, `width_px` wide (height follows 256:145.5), in its own flat colours.

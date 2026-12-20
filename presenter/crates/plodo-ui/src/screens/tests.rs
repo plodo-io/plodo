@@ -713,7 +713,10 @@ fn every_text_a_screen_shows_is_a_constant() {
     );
     let mut states: Vec<(&str, State)> = poses();
     states.push(("two-displays", two));
-    let allowed = allowed_words(&["ZIT-JH7", "Primary", "(2560x1440)", "RATE", "TOTAL", "/m"]);
+    // The option emoji are drawn as text on platforms with a colour-emoji font: their ids are constants too.
+    let mut extra = vec!["ZIT-JH7", "Primary", "(2560x1440)", "RATE", "TOTAL", "/m"];
+    extra.extend(plodo_core::emoji::PALETTE.iter().map(|e| e.id));
+    let allowed = allowed_words(&extra);
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
         for t in texts(&rt) {
@@ -847,11 +850,11 @@ fn scroll_max(rt: &Runtime<State>) -> f32 {
         .expect("a number")
 }
 
-/// At both sizes, in every pose: the tab bar, the content and the footer stack without a gap or an overlap, the content
-/// is the scroll view (`MainLayout.vue`: `.main-section { flex: 1 1 auto; overflow-y: auto; height: 0 }`), and its
+/// At both sizes, in every pose: the content fills the window and is the scroll view, the tab bar floats at the top and
+/// the footer at the bottom (with their margins), both over the content, which keeps clear of them at rest; and its
 /// scrolling range is exactly what the screen is taller than the view: the last line can be scrolled to, and no further.
 #[test]
-fn layout_shell_stacks_and_scrolls_exactly() {
+fn layout_shell_floats_the_bars_and_scrolls_exactly() {
     for (name, state) in poses() {
         for size in SIZES {
             let rt = runtime(state.clone(), size);
@@ -862,16 +865,20 @@ fn layout_shell_stacks_and_scrolls_exactly() {
             let footer = rect_of(&all, "footer");
             let screen = rect_of(&all, "screen");
             assert!(
-                (bottom(tabs) - content[1]).abs() < EPS,
-                "{at}: tabs end where content starts"
+                content[1].abs() < EPS && (bottom(content) - size.1).abs() < EPS,
+                "{at}: the content fills the window"
             );
+            assert!(tabs[1].abs() < EPS, "{at}: the tab bar is at the top");
             assert!(
-                (bottom(content) - footer[1]).abs() < EPS,
-                "{at}: content ends where the footer starts"
+                (bottom(footer) - (size.1 - crate::components::footer::FOOTER_MARGIN)).abs() < EPS,
+                "{at}: the footer floats its margin above the window's end"
             );
+            // The screen's own padding keeps its first and last line clear of the bars at rest.
+            let top_clear = crate::components::tabs::BAR_TOP + crate::components::tabs::BAR_HEIGHT;
+            assert!(screen[1] >= -EPS, "{at}: the screen starts in the window");
             assert!(
-                (bottom(footer) - size.1).abs() < EPS,
-                "{at}: the footer ends at the window's end"
+                (screen[1] + crate::theme::T.space.section + top_clear) >= bottom(tabs) - EPS,
+                "{at}: the screen's top padding clears the tab bar"
             );
             let overflow = (bottom(screen) - bottom(content)).max(0.0);
             assert!(
@@ -898,12 +905,27 @@ fn layout_nothing_overlaps_and_nothing_sticks_out() {
                 .unwrap()
                 .1
                 .clone();
+            // The bars and the veil float over the content by design: they are not compared with what is under them.
+            let floating: Vec<_> = all
+                .iter()
+                .filter(|(k, _, _)| matches!(k.as_str(), "veil" | "bar-top" | "bar-bottom"))
+                .map(|(_, p, _)| p.clone())
+                .collect();
+            let is_floating = |p: &String| floating.iter().any(|f| p == f || below(p, f));
             for (i, (ka, pa, ra)) in all.iter().enumerate() {
                 for (kb, pb, rb) in &all[i + 1..] {
                     if below(pa, pb) || below(pb, pa) || pa == pb {
                         continue;
                     }
                     if below(pa, &content_path) != below(pb, &content_path) {
+                        continue;
+                    }
+                    if ka == "veil" || kb == "veil" || is_floating(pa) != is_floating(pb) {
+                        continue;
+                    }
+                    // The bars and the content are both under the root: only the floating layer is compared inside itself.
+                    if (ka == "content" || kb == "content") && (is_floating(pa) || is_floating(pb))
+                    {
                         continue;
                     }
                     assert!(

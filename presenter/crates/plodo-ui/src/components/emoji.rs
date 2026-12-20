@@ -3,7 +3,8 @@
 use std::sync::OnceLock;
 
 use plodo_core::emoji::{PALETTE, VS16};
-use rune::{El, Icon, Image, ImageCache, Pixels, el, icon};
+use rune::tok::TextStyle;
+use rune::{El, Icon, Image, ImageCache, Pixels, el, icon, text};
 
 /// The eight palette bitmaps (144 px), in `PALETTE` order.
 static PNGS: [&[u8]; 8] = [
@@ -57,15 +58,44 @@ fn index_of(id: &str) -> Option<usize> {
     PALETTE.iter().position(|e| e.id == id)
 }
 
+/// Whether emoji are drawn by the platform's own colour-emoji font (Apple Color Emoji, Segoe UI Emoji) and not as the
+/// bundled Twemoji bitmaps. Linux may have no emoji font installed, so it keeps Twemoji. `PLODO_EMOJI=twemoji` or
+/// `=native` overrides, for comparing the two.
+pub fn native() -> bool {
+    static NATIVE: OnceLock<bool> = OnceLock::new();
+    *NATIVE.get_or_init(|| match std::env::var("PLODO_EMOJI").as_deref() {
+        Ok("twemoji") => false,
+        Ok("native") => true,
+        _ => cfg!(any(target_os = "macos", target_os = "windows")),
+    })
+}
+
+/// Share of the box a native emoji's font size takes: the colour-emoji glyphs are about 1.2 em wide and tall.
+const NATIVE_FONT_SHARE: f32 = 1.1;
+
+/// The emoji `id` as a native glyph centred in a `size_px` square.
+fn native_glyph(id: &str, size_px: f32) -> El {
+    el().size(size_px, size_px)
+        .items_center()
+        .justify_center()
+        .child(
+            text(id.to_string())
+                .font(TextStyle::new(size_px * NATIVE_FONT_SHARE, 400.0))
+                .nowrap()
+                .a11y_hidden(),
+        )
+}
+
 /// The palette emoji `id` (the option id as the vote carries it) drawn `size_px` square; `None` for an unknown id.
 pub fn emoji(id: &str, size_px: f32) -> Option<El> {
     let i = index_of(id)?;
-    Some(
+    let base = if native() {
+        native_glyph(id, size_px)
+    } else {
         el().size(size_px, size_px)
             .pixels(decoded().images[i].pixels())
-            .role("img")
-            .label(PALETTE[i].name),
-    )
+    };
+    Some(base.role("img").label(PALETTE[i].name))
 }
 
 /// The decoded 144 px bitmap of palette emoji `id` (shared, the same object on every call); `None` for an unknown id.

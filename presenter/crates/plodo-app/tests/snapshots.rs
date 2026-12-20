@@ -435,7 +435,10 @@ fn known(id: &str) -> bool {
     KNOWN_DIFFERENCES.iter().any(|(k, _)| *k == id)
 }
 
+// The references are the old app's screenshots. The UI was redesigned on 2026-12-20 (Liquid Glass bars, grouped lists,
+// rounded cards, native emoji; PROGRESS.md D40), so they no longer describe it. Kept for the harness, not run.
 #[test]
+#[ignore = "the UI was redesigned (D40): the references show the old look"]
 fn snapshots_references_match_within_the_known_differences() {
     let mut failed = Vec::new();
     for scene in ["setup-3", "session-live"] {
@@ -480,8 +483,8 @@ fn snapshots_every_window_scene_renders_at_both_sizes() {
     }
 }
 
-/// In the picture the binary makes (not in a headless runtime): per scene and size the tab bar, the scroll view and the
-/// footer stack exactly, the slots of Setup stand in one row above Start session, the cards of a session do not
+/// In the picture the binary makes (not in a headless runtime): per scene and size the content fills the window with the
+/// tab bar and the footer floating over it, the slots of Setup stand in one row above Start session, the cards of a session do not
 /// overlap, and the content that runs under the footer is the scroll view's (it reaches no further than the view).
 #[test]
 fn snapshots_layout_has_no_overlap_in_any_scene() {
@@ -492,21 +495,18 @@ fn snapshots_layout_has_no_overlap_in_any_scene() {
             let t = render(scene, size).tree;
             let get = |k: &str| find(&t, k, 0).unwrap_or_else(|| panic!("{at}: no {k}"));
             let (tabs, content, footer) = (get("tabs"), get("content"), get("footer"));
+            // The view is laid out in the window's points divided by its page zoom.
+            let window_h = f64::from(size.1) / f64::from(plodo_app::view::UI_ZOOM);
             assert!(
-                (tabs[1] + tabs[3] - content[1]).abs() < 0.5,
-                "{at}: tabs end where content starts"
+                content[1].abs() < 0.5 && (content[1] + content[3] - window_h).abs() < 0.5,
+                "{at}: the content fills the window"
             );
+            assert!(tabs[1].abs() < 0.5, "{at}: the tab bar floats at the top");
             assert!(
-                (content[1] + content[3] - footer[1]).abs() < 0.5,
-                "{at}: content ends where the footer starts"
+                (footer[1] + footer[3] - (window_h - 10.0)).abs() < 0.5,
+                "{at}: the footer floats 10 points above the window's end"
             );
-            assert!(
-                // The view is laid out in the window's points divided by its page zoom.
-                (footer[1] + footer[3] - f64::from(size.1) / f64::from(plodo_app::view::UI_ZOOM))
-                    .abs()
-                    < 0.5,
-                "{at}: footer ends the window"
-            );
+            assert!(footer[1] > tabs[1] + tabs[3], "{at}: the bars do not meet");
             if scene.starts_with("setup") {
                 let row = get("setup-slots");
                 let slots = ["setup-slot0", "setup-slot1", "setup-slot2"].map(get);
@@ -736,6 +736,17 @@ fn snapshots_no_label_overlaps_another_or_leaves_the_window() {
             let t = render(scene, size).tree;
             let view_w = t["viewport"][0].as_f64().expect("viewport width");
             let content = find(&t, "content", 0).expect("content");
+            // What shows between the floating bars: the area content is read in at rest.
+            let (tabs, footer) = (
+                find(&t, "tabs", 0).expect("tabs"),
+                find(&t, "footer", 0).expect("footer"),
+            );
+            let content = [
+                content[0],
+                tabs[1] + tabs[3],
+                content[2],
+                footer[1] - (tabs[1] + tabs[3]),
+            ];
             // (text, rect clipped to the scrolling content where the text lives in it)
             let mut labels: Vec<(String, [f64; 4])> = Vec::new();
             for e in t["elements"].as_array().expect("elements") {

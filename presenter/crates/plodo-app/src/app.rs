@@ -193,7 +193,12 @@ pub fn build_app() -> App<State> {
         ..AppSpec::new(view::APP_NAME, CONTENT, State::new, view::view)
     })
     .keep_running() // closing the window does not quit (tray app)
-    .window_options(WindowOptions::default().resizable(false))
+    .window_options(
+        WindowOptions::default()
+            .resizable(false)
+            // macOS: the window is see-through so the system materials (Liquid Glass) can show the desktop behind it.
+            .transparent(cfg!(target_os = "macos")),
+    )
     .on_close_request(on_close_request)
     .on_quit(on_quit)
     .on_reopen(on_reopen);
@@ -373,6 +378,10 @@ pub fn run() {
     let on_ready_flag = ready.clone();
     let app = app.on_ready(move |_| {
         on_ready_flag.store(true, Ordering::Release);
+        // Development and screenshots: open the window at launch instead of waiting for a tray click.
+        if let (Some(_), Some(app)) = (std::env::var_os("PLODO_SHOW_WINDOW"), APP.get()) {
+            app.open();
+        }
         let list = display_infos(&rune::displays());
         if let Some(app) = APP.get() {
             app.update(move |s, tx| dispatch(s, Intent::DisplaysChanged(list), tx));

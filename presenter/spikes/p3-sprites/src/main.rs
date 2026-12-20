@@ -182,10 +182,27 @@ fn main() {
             .clone()
             .map_or(DisplayTarget::Primary, DisplayTarget::Id);
         let rec = recorder.clone();
+        // Experiment: `P3_REGION=0.65` covers only the right 65 % of the display (the area the emoji use).
+        let share = std::env::var("P3_REGION").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(1.0);
+        let full_w = w;
+        let (w, placement) = if share < 1.0 {
+            let rw = full_w * share;
+            (
+                rw,
+                OverlayPlacement::Rect {
+                    x: (full_w - rw) as f32,
+                    y: 0.0,
+                    width: rw as f32,
+                    height: h as f32,
+                },
+            )
+        } else {
+            (w, OverlayPlacement::FullScreen)
+        };
         let spec = OverlaySpec::new("p3-sprites", (w as f32, h as f32), view)
             .options(OverlayOptions {
                 display: target,
-                placement: Some(OverlayPlacement::FullScreen),
+                placement: Some(placement),
                 level: OverlayLevel::AboveStatus,
                 input: OverlayInput::None,
                 keys: KeyPolicy::None,
@@ -224,7 +241,16 @@ fn main() {
             Sprites::new((w as f32, h as f32), args.seed, wake)
         };
         let overlay = app.overlay(spec, state);
-        overlay.show();
+        if std::env::var_os("P3_NOSHOW").is_none() {
+            overlay.show();
+        }
+        if std::env::var_os("P3_HIDE_AFTER").is_some() {
+            let h = overlay.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(4));
+                h.hide();
+            });
+        }
 
         // Feeder: keeps `sprites` particles alive by spawning at the steady rate that holds the count.
         if !args.idle {

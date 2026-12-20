@@ -51,6 +51,22 @@ fn finish<S: 'static>(
     font_px: f32,
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
+    finish_with(base, key, name, tooltip, enabled, true, font_px, on_press)
+}
+
+/// [`finish`], where `dim` says whether a disabled button is dimmed as a whole (a button that draws its own disabled
+/// look is not).
+#[allow(clippy::too_many_arguments)]
+fn finish_with<S: 'static>(
+    base: El,
+    key: &str,
+    name: &str,
+    tooltip: Option<&str>,
+    enabled: bool,
+    dim: bool,
+    font_px: f32,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
     let mut b = base
         .key(key.to_string())
         .role("button")
@@ -62,8 +78,10 @@ fn finish<S: 'static>(
     }
     if enabled {
         b.focusable(true).press_on_return().on_press(on_press)
-    } else {
+    } else if dim {
         b.focusable(false).layer_opacity(T.control.disabled_opacity)
+    } else {
+        b.focusable(false)
     }
 }
 
@@ -106,11 +124,21 @@ pub fn pill_button<S: 'static>(
         PillVariant::Secondary => (Role::Body, T.colors.secondary),
     };
     let font_px = fonts::style(role).size;
+    // A disabled button keeps its shape and loses its colour: Apple's tertiary fill and a secondary label, not a dimmed
+    // brand colour that reads as broken.
+    let (fill, label_color) = if enabled {
+        (fill.color(), rune::Color::WHITE)
+    } else {
+        (
+            rune::Color::srgba_u8(120, 120, 128, 46),
+            T.colors.footnote.color(),
+        )
+    };
     let base = row()
         .h(T.control.height(font_px))
         .px(font_px + T.control.border)
-        .fill(fill.color())
-        .border(T.control.border, fill.color())
+        .fill(fill)
+        .border(T.control.border, fill)
         .border_layout()
         .radius(T.radius.pill)
         .items_center()
@@ -119,10 +147,10 @@ pub fn pill_button<S: 'static>(
             icon.map(|i| (format!("{key}-icon"), i)),
             label,
             role,
-            T.colors.surface.color(),
+            label_color,
             font_px,
         ));
-    finish(base, key, label, None, enabled, font_px, on_press)
+    finish_with(base, key, label, None, enabled, false, font_px, on_press)
 }
 
 /// Outlined secondary button ("Open issue"); `label` is text and accessible name, `icon` the trailing icon.
@@ -154,7 +182,7 @@ pub fn outlined_button<S: 'static>(
         .fill(T.colors.surface.color())
         .border(T.control.border, sec)
         .border_layout()
-        .radius(T.radius.control)
+        .radius(T.radius.pill)
         .items_center()
         .justify_center()
         .child(inner);
@@ -176,7 +204,8 @@ impl Face {
     fn width(self, font_px: f32) -> f32 {
         let pad = 2.0 * (BUTTON_PAD_X_EM * font_px + T.control.border);
         match self {
-            Face::Emoji(side) => pad + side + 0.3 * font_px,
+            // Every option tile is the same square, whether it holds an emoji or a question mark.
+            Face::Emoji(_) => T.control.height(font_px),
             Face::Icon => {
                 pad + BUTTON_ICON_EM * font_px
                     - 2.0 * (BUTTON_ICON_ONLY_MARGIN_EM * font_px + T.control.border)
@@ -198,15 +227,14 @@ pub fn square_button<S: 'static>(
 ) -> El {
     let font_px = fonts::style(Role::ButtonLarge).size;
     let content = match face {
-        Face::Emoji(_) => content.ml(0.2 * font_px).mr(0.1 * font_px),
-        Face::Icon => content,
+        Face::Emoji(_) | Face::Icon => content,
     };
     let base = el()
         .size(face.width(font_px), T.control.height(font_px))
         .fill(T.colors.surface.color())
         .border(T.control.border, T.colors.border.color())
         .hover_border(T.control.hover_border.color())
-        .radius(T.radius.control)
+        .radius(T.radius.tile)
         .items_center()
         .justify_center()
         .child(content);
@@ -333,12 +361,11 @@ mod tests {
             "normal pill height {}",
             normal[3]
         );
-        // `button is-large` holding a 30 px emoji: 2 x (0.75em + 1) + 30 + 0.3em = 71.6 px wide at the old 22 px em (ref. screenshot: 71).
+        // Every option tile is the same square, with an emoji in it or not (the old app's emoji button was wider).
         let em = fonts::style(Role::ButtonLarge).size;
         let sq = rect(&rt, "slot");
         assert!(
-            near(sq[2], 2.0 * (0.75 * em + 1.0) + 30.0 + 0.3 * em, 0.5)
-                && near(sq[3], 2.25 * em, 0.5),
+            near(sq[2], 2.25 * em, 0.5) && near(sq[3], 2.25 * em, 0.5),
             "emoji button {}x{}",
             sq[2],
             sq[3]

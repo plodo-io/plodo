@@ -5,12 +5,13 @@ use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, OverlayStatus, State};
 use plodo_core::emoji;
 use plodo_core::stats::RateHistory;
-use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
+use rune::{Cx, El, LiveRegion, Tx, col, row, text};
 
-use super::{Dispatch, display_select, go, level, level_label};
+use super::{Dispatch, display_select, go, level_label};
 use crate::components::button::{PillVariant, pill_button};
 use crate::components::group::button_group;
 use crate::components::icon::{Icons, icon};
+use crate::components::list::{grouped, list_row};
 use crate::components::stat_card::stat_card;
 use crate::components::switch::switch;
 use crate::fonts::{self, Role};
@@ -34,7 +35,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let secondary = T.colors.secondary.color();
     let copy = go(dispatch, Intent::CopySessionId);
 
-    let id_row = level(
+    let id_row = list_row(
         level_label(
             icon(Icons::Asterisk, ICON_PX, secondary),
             st::SESSION_ID_LABEL,
@@ -52,16 +53,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         ),
     );
 
-    let hairline = el()
-        .key("session-hr")
-        .w_full()
-        .h(2.0)
-        // `hr { margin: 1rem 0 }` (`plodo.scss:68`); its top margin collapses with the `level`'s `margin-bottom: 1rem`
-        // above it (CSS adjoining margins), so only the bottom one adds space.
-        .mb(rem(1.0))
-        .fill(T.colors.footer.color());
-
-    let screen_row = level(
+    let screen_row = list_row(
         level_label(
             icon(Icons::Tv, ICON_PX, T.colors.text.color()),
             st::SESSION_SCREEN_LABEL,
@@ -82,7 +74,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             dispatch(state, Intent::SetCelebrate(on), tx);
         },
     );
-    let celebrate_row = level(
+    let celebrate_row = list_row(
         level_label(
             icon(Icons::Heart, ICON_PX, T.colors.text.color()),
             st::SESSION_CELEBRATE_LABEL,
@@ -115,7 +107,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             "session-end",
             PillVariant::Secondary,
             st::SESSION_END,
-            Some(icon(Icons::SignOutAlt, ICON_PX, T.colors.surface.color())),
+            Some(icon(Icons::SignOutAlt, ICON_PX, rune::Color::WHITE)),
             true,
             move |state: &mut State, tx: &mut Tx| {
                 dispatch(state, Intent::EndSession { now: now() }, tx);
@@ -155,10 +147,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let mut c = col()
         .key("session")
         .w_full()
-        .child(id_row)
-        .child(hairline)
-        .child(screen_row)
-        .child(celebrate_row);
+        .child(grouped("session-form", vec![id_row, screen_row, celebrate_row]).mb(rem(1.0)));
     if let Some(r) = reason {
         c = c.child(r);
     }

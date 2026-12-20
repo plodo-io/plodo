@@ -7,6 +7,7 @@ pub mod emoji;
 pub mod format;
 pub mod jwt;
 pub mod machine;
+pub mod motion;
 pub mod particles;
 pub mod persist;
 pub mod session;

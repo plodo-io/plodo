@@ -7,18 +7,19 @@
 use std::cell::Cell;
 
 use plodo_core::app::{Intent, Route, State, display};
-use rune::tok::{Family, TextStyle};
-use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Tx, col, row, text};
+use rune::tok::TextStyle;
+use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Tx, col, el, row, text};
 
 use crate::components::button::outlined_button;
 use crate::components::emoji::emoji_inline;
-use crate::components::footer::footer;
+use crate::components::footer::{self, footer};
+use crate::components::glass;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
 use crate::components::pill::status_pill;
 use crate::components::select::select_with;
-use crate::components::tabs::{Tab, tab_bar};
+use crate::components::tabs::{self, Tab, tab_bar};
 use crate::fonts::{self, Role};
-use crate::theme::{LINE_HEIGHT_TITLE, T, rem};
+use crate::theme::{T, rem};
 
 pub mod session;
 pub mod settings;
@@ -36,10 +37,6 @@ pub const NOTICE_DISMISS: &str = "Dismiss";
 
 /// Size of the small icons in tabs, rows and buttons (Bulma 0.7.5 icon.sass: `.icon.is-small` is 1 rem square).
 const ICON_PX: f32 = rem(1.0);
-/// Space under the tab bar (Bulma 0.7.5 tabs.sass `.tabs:not(:last-child)` extends `%block`: `margin-bottom:
-/// $block-spacing`, which `plodo.scss:65` sets to 1 rem). The tab bar is not the last child of `#app`. It lives
-/// in the top padding of the scrolling content so that the `content` box starts under the tab bar.
-const TABS_MARGIN: f32 = rem(1.0);
 /// Width of the logo in the footer.
 const LOGO_PX: f32 = 50.0;
 /// Space between the two items of a Bulma `level` side (`$level-item-spacing`).
@@ -77,29 +74,6 @@ pub(crate) fn body(t: impl Into<String>) -> El {
     text(t.into())
         .font(fonts::style(Role::Body))
         .color(T.colors.text.color())
-}
-
-/// A heading: `size_rem` bold in the strong text colour (`title is-5` is 1.25 rem, `title is-6` 1 rem).
-pub(crate) fn heading(t: &str, size_rem: f32) -> El {
-    let px = rem(size_rem);
-    let style = TextStyle::new(px, 700.0)
-        .family(Family::Named(fonts::QUICKSAND))
-        .lh(px * LINE_HEIGHT_TITLE);
-    text(t.to_string())
-        .font(style)
-        .color(T.colors.text_strong.color())
-        .wrap()
-}
-
-/// A Bulma `level is-mobile`: item(s) at the left, item(s) at the right, 1 rem below.
-pub(crate) fn level(left: El, right: El) -> El {
-    row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .mb(rem(1.0))
-        .child(left)
-        .child(right)
 }
 
 /// The left side of a `level`: a small icon and a label.
@@ -263,6 +237,13 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
     live
 }
 
+/// Height of the scrolling content's resting area: the window less the two floating bars and the screen's padding.
+pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
+    let top = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.75);
+    let bottom = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.75);
+    (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
+}
+
 /// The whole window: tab bar, notice line, the scrollable screen of `s.route`, footer.
 ///
 /// `dispatch` is called for every state change, inside a handler.
@@ -285,12 +266,16 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         set_select_open(None);
     }
     let id = s.session().map(|x| x.id.clone());
+    let reduced = cx.system_reduced_transparency();
+    glass::set_reduced(reduced);
+    crate::theme::set_dark(cx.system_dark() || std::env::var_os("PLODO_FORCE_DARK").is_some());
     let tabs = tab_bar(
         "tabs",
         active,
         icon(Icons::Bullhorn, ICON_PX, T.colors.secondary.color()),
         icon(Icons::Cog, ICON_PX, T.colors.secondary.color()),
         id.as_deref(),
+        reduced,
         move |st: &mut State, tx: &mut Tx| {
             set_select_open(None);
             dispatch(st, Intent::GoTab(Route::Session), tx);
@@ -306,17 +291,22 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         Route::Session => session::view(s, cx, dispatch),
         Route::Settings => settings::view(s, cx, dispatch),
     };
+    // The content scrolls under the two floating glass bars, so it keeps clear of them at rest.
+    let top_inset = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.75);
+    let bottom_inset = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.75);
     let content = col()
         .key("content")
         .w_full()
-        .grow(1.0)
+        .h_full()
         .scroll(ScrollSpec::default())
         .child(
             col()
                 .key("screen")
                 .w_full()
                 .padding(T.space.section)
-                .pt(TABS_MARGIN + T.space.section)
+                .pt(top_inset)
+                .pb(bottom_inset)
+                .child(notice(s, dispatch))
                 .child(screen),
         );
     let pill = status_pill(
@@ -326,15 +316,29 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         icon(Icons::Undo, ICON_PX, T.colors.primary.color()),
         go(dispatch, Intent::Reconnect),
     );
-    let mut window = col()
-        .key("root")
-        .w_full()
-        .h_full()
-        .fill(T.colors.bg.color())
-        .child(tabs)
-        .child(notice(s, dispatch))
-        .child(content)
-        .child(footer("footer", logo(LOGO_PX), pill));
+    // The bars come first in the tree, so that the keyboard visits the tabs first and the footer last, and are raised
+    // so that they still paint over the content scrolling under them.
+    let bar_top = el()
+        .key("bar-top")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .raise()
+        .child(tabs);
+    let bar_bottom = el()
+        .key("bar-bottom")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .px(footer::FOOTER_MARGIN)
+        .pb(footer::FOOTER_MARGIN)
+        .raise()
+        .child(footer("footer", logo(LOGO_PX), pill, reduced));
+    let mut window = glass::window_surface(
+        col().key("root").w_full().h_full(),
+        T.colors.bg.color(),
+        reduced,
+    );
+    if let Some(veil) = glass::veil(reduced) {
+        window = window.child(veil);
+    }
+    let mut window = window.child(bar_top).child(content).child(bar_bottom);
     for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
         window = window.child(overlay);
     }

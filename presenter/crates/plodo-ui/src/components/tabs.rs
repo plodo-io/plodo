@@ -1,8 +1,9 @@
 //! Tab bar: "Session" and "Settings", centred, with the optional session-id tag (`TabMenu.vue`, 06 section 6.4).
 
 use plodo_core::app::strings;
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Shadow, Tx, col, el, row, text};
 
+use super::glass;
 use crate::fonts::{self, Role};
 use crate::theme::T;
 
@@ -26,7 +27,14 @@ pub enum Tab {
     Settings,
 }
 
-/// One tab: underline slot, icon, label, optional tag. `Fn` handler wrapped by the caller.
+/// Height of the segmented control and of the bar that holds it, in px.
+pub const BAR_HEIGHT: f32 = 36.0;
+/// Space above the control (the macOS title bar band holds the traffic lights beside it).
+pub const BAR_TOP: f32 = 8.0;
+/// Space between the capsule and a segment.
+const SEGMENT_INSET: f32 = 3.0;
+
+/// One segment of the control: icon, label and the optional tag; the selected one is a white pill.
 fn tab<S: 'static>(
     key: String,
     name: &str,
@@ -36,12 +44,11 @@ fn tab<S: 'static>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let body = fonts::style(Role::Body);
-    let (color, line) = if selected {
-        (T.colors.secondary, T.tab.active_color)
+    let color = if selected {
+        T.colors.primary
     } else {
-        (T.tab.text, T.tab.line_color)
+        T.colors.muted
     };
-    // Icon, then the label with the tag beside it: only the icon has a margin (`.icon:first-child`).
     let mut label = row().items_center().child(
         text(name.to_string())
             .font(body)
@@ -51,36 +58,52 @@ fn tab<S: 'static>(
     if let Some(t) = tag {
         label = label.child(t);
     }
-    let r = row()
+    let seg_h = BAR_HEIGHT - 2.0 * SEGMENT_INSET;
+    let mut r = row()
         .items_center()
+        .justify_center()
         .gap(ICON_GAP_EM * body.size)
+        .h(seg_h)
+        .px(0.9 * body.size)
+        .radius(glass::capsule_radius(seg_h))
         .child(icon)
         .child(label);
+    if selected {
+        r = r
+            .fill(glass::ink((255, 255, 255, 235), (99, 99, 104, 255)))
+            .box_shadow(Shadow {
+                x: 0.0,
+                y: 1.0,
+                blur: 4.0,
+                spread: 0.0,
+                color: glass::ink((20, 20, 60, 38), (0, 0, 0, 90)),
+                inset: false,
+            });
+    }
     r.key(key)
         .role("tab")
         .label(name)
         .a11y_selected(selected)
         .focusable(true)
         .press_on_return()
-        .px(T.tab.pad_x_em * body.size)
-        .py(T.tab.pad_y_em * body.size)
-        .border_sides([0.0, 0.0, T.tab.active_line, 0.0], line.color())
-        .border_layout()
         .focus_ring(RING_EM * body.size, 0.0, T.colors.focus_ring.color())
         .on_press(on_press)
 }
 
-/// The tab bar. `key` names it (tabs get `{key}-session` and `{key}-settings`, the tag `{key}-id`);
-/// `active` is the selected tab; the icons are ready elements; `session_id` is the optional tag beside
-/// "Session"; the handlers run when a tab is pressed or arrow-keyed to.
+/// The tab bar: a glass capsule with two segments, centred under the top edge. `key` names it (segments get
+/// `{key}-session` and `{key}-settings`, the tag `{key}-id`); `active` is the selected one; the icons are ready
+/// elements; `session_id` is the optional tag beside "Session"; the handlers run when a segment is pressed or arrow-keyed
+/// to. `reduced` is the system's Reduce Transparency.
 ///
-/// The whole bar is a window-drag region. Left and right arrows move between the tabs.
+/// The bar around the capsule is a window-drag region. Left and right arrows move between the segments.
+#[allow(clippy::too_many_arguments)]
 pub fn tab_bar<S: 'static>(
     key: &str,
     active: Tab,
     session_icon: El,
     settings_icon: El,
     session_id: Option<&str>,
+    reduced: bool,
     on_session: impl Fn(&mut S, &mut Tx) + 'static,
     on_settings: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
@@ -90,19 +113,19 @@ pub fn tab_bar<S: 'static>(
             .h(TAG_HEIGHT_EM * style.size)
             .px(TAG_PAD_EM * style.size)
             .ml(TAG_MARGIN_EM * style.size)
-            .fill(T.colors.footer.color())
-            .radius(T.radius.control)
+            .fill(glass::ink((46, 49, 146, 22), (147, 150, 255, 40)))
+            .radius(glass::capsule_radius(TAG_HEIGHT_EM * style.size))
             .items_center()
             .justify_center()
             .child(
                 text(id.to_string())
                     .font(style)
-                    .color(T.colors.text.color())
+                    .color(T.colors.secondary.color())
                     .nowrap(),
             )
     });
-    let tabs = row()
-        .justify_center()
+    let segments = row()
+        .items_center()
         .focus_group()
         .focus_follows()
         .child(tab(
@@ -121,19 +144,23 @@ pub fn tab_bar<S: 'static>(
             None,
             on_settings,
         ));
+    let capsule = glass::glass(
+        row()
+            .key(format!("{key}-capsule"))
+            .items_center()
+            .padding(SEGMENT_INSET)
+            .child(segments),
+        glass::capsule_radius(BAR_HEIGHT),
+        reduced,
+    );
     col()
         .key(key.to_string())
         .role("tablist")
         .w_full()
-        .pt(T.space.tabs_top)
+        .pt(BAR_TOP)
+        .items_center()
         .window_drag()
-        .child(
-            // Drawn first, pinned to the bottom: the active tab's underline lies over it, as in Bulma.
-            el().h(T.tab.line)
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                .fill(T.tab.line_color.color()),
-        )
-        .child(tabs)
+        .child(capsule)
 }
 
 #[cfg(test)]
@@ -157,6 +184,7 @@ mod tests {
             stand_in(14.0, 14.0),
             stand_in(14.0, 14.0),
             Some("K7F3QX"),
+            false,
             |s: &mut St, _: &mut Tx| {
                 s.active = Tab::Session;
                 s.presses += 1;
@@ -175,6 +203,7 @@ mod tests {
             stand_in(14.0, 14.0),
             stand_in(14.0, 14.0),
             None,
+            false,
             |s: &mut St, _: &mut Tx| s.active = Tab::Session,
             |s: &mut St, _: &mut Tx| s.active = Tab::Settings,
         )

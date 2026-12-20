@@ -11,6 +11,21 @@ pub const fn rem(n: f32) -> f32 {
     n * ROOT_PX
 }
 
+thread_local! {
+    /// Dark appearance for the view being built (set by `screens::root` from the system, `PLODO_FORCE_DARK` for tests).
+    static DARK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Sets dark appearance for the colours built from now on.
+pub fn set_dark(on: bool) {
+    DARK.with(|d| d.set(on));
+}
+
+/// Whether colours are being built in dark appearance.
+pub fn dark() -> bool {
+    DARK.with(std::cell::Cell::get)
+}
+
 /// An 8-bit sRGB colour with straight alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgba {
@@ -41,9 +56,53 @@ impl Rgba {
         }
     }
 
-    /// The only conversion to Rune's colour type.
+    /// The only conversion to Rune's colour type. In dark appearance the token is mapped to its dark equivalent
+    /// ([`Rgba::in_dark`]); a colour that must stay the same in both (white text on a green button) is `rune::Color`
+    /// itself, not a token.
     pub fn color(self) -> rune::Color {
-        rune::Color::srgba_u8(self.r, self.g, self.b, self.a)
+        let c = if dark() { self.in_dark() } else { self };
+        rune::Color::srgba_u8(c.r, c.g, c.b, c.a)
+    }
+
+    /// The dark-appearance equivalent of this light-theme colour, alpha kept. The tokens map to hand-picked values
+    /// (the system's dark greys and lifted brand blues); a colour that is none of them is a neutral grey turned over, or
+    /// kept when it has a hue.
+    pub fn in_dark(self) -> Self {
+        let mapped = match self.hex() {
+            0xFFFFFF => 0x2C2C2E, // surface
+            0xFAFAFA => 0x1C1C1E, // bg
+            0xF5F5F5 => 0x38383A, // footer band, tag backgrounds
+            0x4A4A4A => 0xE5E5EA, // text
+            0x363636 => 0xF5F5F7, // strong text
+            0x7A7A7A => 0xA1A1A6, // muted
+            0x86868B => 0x98989D, // footnote
+            0xDBDBDB => 0x48484A, // border
+            0xB5B5B5 => 0x636366, // switch off, hover border
+            0x1B1464 => 0x7C7EEA, // primary
+            0x2E3192 => 0x9396FF, // secondary
+            0xE5E3F9 => 0x34344F, // lightblue
+            0xD1CEF5 => 0x5A5A86, // lightblue_darker
+            _ => {
+                let (r, g, b) = (i32::from(self.r), i32::from(self.g), i32::from(self.b));
+                let neutral = (r - g).abs() < 12 && (g - b).abs() < 12;
+                if neutral {
+                    let v = (255 - (r + g + b) / 3) as u8;
+                    return Self {
+                        r: v,
+                        g: v,
+                        b: v,
+                        a: self.a,
+                    };
+                }
+                return self;
+            }
+        };
+        Self {
+            r: (mapped >> 16) as u8,
+            g: (mapped >> 8) as u8,
+            b: mapped as u8,
+            a: self.a,
+        }
     }
 
     /// `0xRRGGBB`, alpha dropped.
@@ -116,8 +175,14 @@ pub struct Space {
 /// Radii; `radius` row. The card radius is OPEN (plan: "measure", default 0–2 px) and left out.
 #[derive(Clone, Copy, Debug)]
 pub struct Radius {
-    /// Controls, tags, dropdown menu.
+    /// Inputs and the grouped buttons: concentric with the card (card 16 minus 6 padding).
     pub control: f32,
+    /// Cards (the content layer).
+    pub card: f32,
+    /// Square option buttons (the emoji slots).
+    pub tile: f32,
+    /// Popovers and menus (glass).
+    pub popover: f32,
     /// Pill buttons and the switch: fully rounded.
     pub pill: f32,
 }
@@ -203,6 +268,8 @@ const PRIMARY: Rgba = Rgba::rgb(0x1B1464);
 const SECONDARY: Rgba = Rgba::rgb(0x2E3192);
 const BORDER: Rgba = Rgba::rgb(0xDBDBDB);
 const GREY_LIGHT: Rgba = Rgba::rgb(0xB5B5B5);
+/// Apple's secondary label grey (light): footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
+const FOOTNOTE: Rgba = Rgba::rgb(0x86868B);
 const TEXT: Rgba = Rgba::rgb(0x4A4A4A);
 
 /// The one theme (light only).
@@ -223,7 +290,7 @@ pub const T: Theme = Theme {
         text_strong: Rgba::rgb(0x363636),
         border: BORDER,
         muted: Rgba::rgb(0x7A7A7A),
-        footnote: GREY_LIGHT,
+        footnote: FOOTNOTE,
         focus_ring: Rgba::with_alpha(46, 49, 146, 0.25),
         switch_glow: Rgba::with_alpha(27, 20, 100, 0.8),
     },
@@ -236,7 +303,10 @@ pub const T: Theme = Theme {
         tabs_top: rem(1.0),
     },
     radius: Radius {
-        control: 4.0,
+        control: 10.0,
+        card: 16.0,
+        tile: 14.0,
+        popover: 16.0,
         pill: 999.0,
     },
     control: Control {
@@ -287,7 +357,7 @@ pub const T: Theme = Theme {
                 dy: 0.0,
                 blur: 0.0,
                 spread: 1.0,
-                color: Rgba::with_alpha(27, 20, 100, 0.02),
+                color: Rgba::with_alpha(27, 20, 100, 0.06),
             },
         ],
     },
