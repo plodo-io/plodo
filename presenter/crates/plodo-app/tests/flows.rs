@@ -331,7 +331,9 @@ fn flow_session_with_fake_net() {
     rt.click("session-group-copy");
     assert_eq!(rt.take_copy_request().as_deref(), Some("ZIT-JH7"));
     rt.click("session-group-open");
-    assert_eq!(rt.take_url_requests(), [st::join_url("ZIT-JH7")]);
+    // The join link opens the site of the backend this build talks to (QA for a debug build).
+    let site = plodo_api::config::Endpoints::from_env().unwrap().site();
+    assert_eq!(rt.take_url_requests(), [format!("{site}/#/start/ZIT-JH7")]);
     // The celebration switch: Show, then Hide, each with a save.
     let saves = |f: &Fakes| {
         f.saving
