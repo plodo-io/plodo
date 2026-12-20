@@ -632,10 +632,6 @@ fn source_constants() -> (BTreeSet<String>, BTreeSet<String>) {
     (all, open)
 }
 
-fn collapse(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 #[test]
 fn constants_list_is_complete() {
     let (all, open) = source_constants();
@@ -645,37 +641,6 @@ fn constants_list_is_complete() {
         "CONSTANTS must list every constant of strings.rs"
     );
     assert!(open.contains("VOTES_MAY_BE_MISSING"));
-}
-
-#[test]
-fn constants_not_marked_open_are_in_the_vue_files_word_for_word() {
-    // plodo-core's own test of strings.rs is a spot check ("a later test compares these with the files"), so this
-    // is the comparison.
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../presenter-app/src");
-    let mut vue = String::new();
-    for dir in ["views", "components"] {
-        let entries = std::fs::read_dir(format!("{root}/{dir}")).expect("the old app's folder");
-        for e in entries.flatten() {
-            if e.path().extension().is_some_and(|x| x == "vue") {
-                vue.push_str(&std::fs::read_to_string(e.path()).expect("a Vue file"));
-                vue.push(' ');
-            }
-        }
-    }
-    let vue = collapse(&vue);
-    let (_, open) = source_constants();
-    let mut checked = 0;
-    for (name, value) in CONSTANTS {
-        if open.contains(*name) {
-            continue;
-        }
-        assert!(
-            vue.contains(&collapse(value)),
-            "{name} = {value:?} is not in the Vue files"
-        );
-        checked += 1;
-    }
-    assert!(checked >= 38, "only {checked} constants were compared");
 }
 
 /// The words a screen may show: those of the constants, of the OPEN texts of the screens and of the pill, and the

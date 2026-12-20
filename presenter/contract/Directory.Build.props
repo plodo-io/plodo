@@ -1,9 +1,0 @@
-<Project>
-  <!-- Build output of the contract projects goes outside the repository (nothing may appear under api/ either). -->
-  <PropertyGroup>
-    <PlodoBuildDir Condition="'$(PLODO_API_BUILD_DIR)' != ''">$(PLODO_API_BUILD_DIR)</PlodoBuildDir>
-    <PlodoBuildDir Condition="'$(PlodoBuildDir)' == ''">/srv/dev/tmp/plodo-api-build</PlodoBuildDir>
-    <BaseIntermediateOutputPath>$(PlodoBuildDir)/test-obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
-    <BaseOutputPath>$(PlodoBuildDir)/test-bin/$(MSBuildProjectName)/</BaseOutputPath>
-  </PropertyGroup>
-</Project>

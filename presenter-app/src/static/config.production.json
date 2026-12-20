@@ -1,5 +1,0 @@
-{
-    "apiEndpoint": "https://api.plodo.io",
-    "apiVersion": "v1",
-    "streamEndpoint": "https://prod-plodo-eus2.azurewebsites.net/session-stream"
-}

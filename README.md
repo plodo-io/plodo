@@ -26,10 +26,11 @@ Nobody needs an account, and the audience needs no app.
 | [`presenter/`](presenter) | The presenter app, written in Rust. It runs on macOS and Windows; Linux is best effort. It draws the floating emoji in a click-through overlay above other apps. |
 | [`web/`](web) | The website, the audience page and the API in one Vite app that runs as a Cloudflare Worker. Each session is one Durable Object. |
 | [`docs/`](docs) | Plans, status and decisions for both ([web](docs/web), [presenter](docs/migration)). |
-| `api/`, `client-app/`, `presenter-app/` | The previous .NET API, Vue 2 client and Electron presenter. They stay until the new versions have replaced them. |
+| [`artwork/`](artwork) | Logos, icons and screenshots. |
 
 The presenter app and the website talk over a small REST and server-sent-events API. The `web/` Worker answers it byte for
-byte like the old .NET API, so presenter apps that are already installed keep working.
+byte like the .NET API it replaced, so presenter apps that are already installed keep working. The old .NET API, Vue 2 client and
+Electron presenter are no longer in the tree; they are in the git history before the merge of the Rust rewrite.
 
 ## Run it locally
 

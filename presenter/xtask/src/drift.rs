@@ -1,8 +1,7 @@
 //! `cargo xtask drift`: the REST half of the contract drift guard (task T17).
 //!
 //! * no arguments: checks the table of routes below (what the Rust client and the stub use) against
-//!   `contract/swagger.snapshot.json`. Needs no .NET.
-//! * `--fresh <file>`: compares a just exported swagger file (`contract/export-swagger.sh <file>`) with the snapshot.
+//!   `contract/swagger.snapshot.json`, the API's swagger file as it was when the .NET API was retired. Needs no .NET.
 //!
 //! Exit codes: 0 no drift, 1 drift found, 2 usage or file problem.
 
@@ -23,7 +22,7 @@ struct Route {
 }
 
 /// Source: `plodo-api/src/rest.rs` (create, end) and `plodo-mock/src/handlers.rs` (all five routes).
-/// `/health` and `/session-stream` are not in swagger; the stream is pinned by `contract/SseContract.Tests`.
+/// `/health` and `/session-stream` are not in swagger; the stream is pinned by the contract tests in `web/test/worker`.
 const ROUTES: &[Route] = &[
     Route {
         method: "post",
@@ -88,21 +87,8 @@ pub fn run(args: &[String]) -> i32 {
             "the client/stub table differs from the snapshot",
             check_table(&snapshot, ROUTES),
         ),
-        [flag, file] if flag == "--fresh" => {
-            let fresh = match load(Path::new(file)) {
-                Ok(v) => v,
-                Err(e) => {
-                    eprintln!("drift: {e}");
-                    return 2;
-                }
-            };
-            report(
-                "the fresh swagger export differs from the snapshot (snapshot -> fresh)",
-                diff_values(&snapshot, &fresh),
-            )
-        }
         _ => {
-            eprintln!("usage: cargo xtask drift [--fresh <swagger-file>]");
+            eprintln!("usage: cargo xtask drift");
             2
         }
     }
@@ -202,38 +188,6 @@ fn escape(path: &str) -> String {
     path.replace('~', "~0").replace('/', "~1")
 }
 
-/// Readable list of the places where two documents differ (objects compared key by key; sorting is irrelevant).
-fn diff_values(old: &Value, new: &Value) -> Vec<String> {
-    const MAX: usize = 60;
-    let mut out = Vec::new();
-    walk("", old, new, &mut out);
-    if out.len() > MAX {
-        let more = out.len() - MAX;
-        out.truncate(MAX);
-        out.push(format!("... and {more} more"));
-    }
-    out
-}
-
-fn walk(path: &str, old: &Value, new: &Value, out: &mut Vec<String>) {
-    match (old, new) {
-        (Value::Object(a), Value::Object(b)) => {
-            for (k, va) in a {
-                let p = format!("{path}/{k}");
-                match b.get(k) {
-                    Some(vb) => walk(&p, va, vb, out),
-                    None => out.push(format!("removed: {p}")),
-                }
-            }
-            for k in b.keys().filter(|k| !a.contains_key(*k)) {
-                out.push(format!("added:   {path}/{k}"));
-            }
-        }
-        _ if old != new => out.push(format!("changed: {path}")),
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,33 +264,6 @@ mod tests {
         assert!(
             p[0].contains("DELETE /v1/sessions/{sessionId}")
                 && p[0].contains("not with this method")
-        );
-    }
-
-    #[test]
-    fn fresh_identical_has_no_difference() {
-        assert!(diff_values(&snapshot(), &snapshot()).is_empty());
-    }
-
-    #[test]
-    fn fresh_changed_lists_the_path() {
-        let mut fresh = snapshot();
-        fresh["components"]["schemas"]["AccessToken"]["properties"]["expires"]["format"] =
-            Value::String("int64".into());
-        fresh["paths"]
-            .as_object_mut()
-            .expect("paths")
-            .remove("/v1/app/{appVersion}");
-        let d = diff_values(&snapshot(), &fresh);
-        assert!(
-            d.iter()
-                .any(|l| l == "changed: /components/schemas/AccessToken/properties/expires/format"),
-            "{d:?}"
-        );
-        assert!(
-            d.iter()
-                .any(|l| l == "removed: /paths//v1/app/{appVersion}"),
-            "{d:?}"
         );
     }
 

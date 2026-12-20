@@ -4,7 +4,9 @@ You have no memory of earlier sessions. Everything you need is in the repo. Read
 `docs/migration/HANDOVER.md` (one page), then `docs/migration/gate-runbook.md` (what to run on this Mac).
 
 ## What this is
-A cross-platform Rust rewrite of the old Electron/Node app (`presenter-app/`, `client-app/`; backend in `api/`).
+A cross-platform Rust rewrite of the old Electron/Node app. The old app, the Vue 2 client and the .NET API were removed from the tree
+after the rewrite went live (2026-12-20); they are in git history (`git show fa21846:presenter-app/...`, `client-app/`, `api/`). The new
+backend is `../web` (Cloudflare Worker).
 UI framework: **Rune** (pinned git rev in `presenter/Cargo.toml`, enforced by `cargo xtask pins`), **GPUI as fallback**
 if the M0a gate fails. Main targets: macOS and Windows; Linux best-effort. Pre-1.0 churn is acceptable.
 Plan: `docs/migration/00-migration-plan.md`. Backlog and decisions: `docs/migration/PROGRESS.md` (rows, D-decisions,
@@ -59,8 +61,9 @@ record differences. `cargo deny` and `actionlint` may not be installed: install 
 - Windows needs `x86_64-w64-mingw32-gcc` only for cross-checking from Linux; not relevant on the Mac.
 
 ## Rules the owner set (keep following them)
-- Do NOT modify `/api`, `/client-app`, `/presenter-app`. The four `/api` defects are recorded (API-F1..F4) for the owner.
-- Do not invent product wording or layout numbers: derive from the old CSS/Vue (`client-app/`, `docs/migration/06-visual-style.md`).
+- The four defects found in the old .NET API are recorded (API-F1..F4) in the docs; the old code itself is gone (see above).
+- Do not invent product wording or layout numbers: derive from the old CSS/Vue (in git history, `client-app/`; summarised in `docs/migration/06-visual-style.md`). The test that compared the
+  strings with the old Vue files was removed with them: it passed at the time of the rewrite.
 - Report honestly what is verified vs not; record anything unverified in `PROGRESS.md`.
 - Commit/push only when the owner asks. Keep this file and `PROGRESS.md` current: they are the only memory.
 
