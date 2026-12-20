@@ -44,6 +44,8 @@ fn still_opacity(age: f64) -> Option<f32> {
 pub struct Celebration {
     sprites: Vec<Sprite>,
     cap: usize,
+    /// Soft limit under the cap (the adaptive throttle moves it): applies to new spawns, never trims by itself.
+    limit: usize,
     next_id: u64,
     rng: Rng,
     size: (f32, f32),
@@ -58,6 +60,7 @@ impl Celebration {
         Self {
             sprites: Vec::new(),
             cap: DEFAULT_CAP,
+            limit: DEFAULT_CAP,
             next_id: 0,
             rng: Rng::new(seed),
             size,
@@ -109,6 +112,8 @@ impl Celebration {
         });
         self.next_id += 1;
         self.trim();
+        let over = self.sprites.len().saturating_sub(self.limit());
+        self.sprites.drain(..over);
         tx.wake_after(Duration::ZERO);
         true
     }
@@ -116,6 +121,17 @@ impl Celebration {
     fn trim(&mut self) {
         let over = self.sprites.len().saturating_sub(self.cap);
         self.sprites.drain(..over);
+    }
+
+    /// Sets the soft limit (at least 1): while particles live the next spawns drop the oldest above it, so a lowered
+    /// limit takes effect as new votes arrive and nothing vanishes at once. Never above the cap.
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit.max(1);
+    }
+
+    /// The soft limit in force (the lower of it and the cap).
+    pub fn limit(&self) -> usize {
+        self.limit.min(self.cap)
     }
 
     /// Sets the size of the surface in points (affects particles spawned from now on).

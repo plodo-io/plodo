@@ -1,0 +1,7 @@
+classic-100    CPU  17.8 % of one core, mem 97 MB
+classic-400    CPU  23.2 % of one core, mem 113 MB
+pool-100       CPU  11.4 % of one core, mem 94 MB
+pool-400       CPU  19.0 % of one core, mem 109 MB
+adaptive-400   CPU  16.1 % of one core, mem 100 MB
+adaptive-150   CPU  12.4 % of one core, mem 95 MB
+idle           CPU   0.0 % of one core, mem 60 MB

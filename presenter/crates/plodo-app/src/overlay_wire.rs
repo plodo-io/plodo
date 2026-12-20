@@ -14,11 +14,13 @@ use plodo_core::app::{
     AppEffect, Capability, DisplayKey, Intent, OverlayCmd, OverlayReport, State,
 };
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
+use plodo_core::throttle::{Throttle, late_frames};
 use plodo_ui::overlay::{Celebration, poll as fly, view};
 use rune::{
     App, Display, DisplayTarget, KeyPolicy, OverlayCapabilities, OverlayHandle, OverlayInput,
     OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, OverlaySupport, Tx,
 };
+use rune::{FrameOutcome, time::Instant};
 
 use crate::app::Install;
 use crate::effects::{self, Group, Handler};
@@ -52,7 +54,12 @@ pub trait OverlayControl {
 /// The overlay: full screen on one display, no input, no keys, above everything Rune offers,
 /// and visible in screen sharing.
 pub fn spec() -> OverlaySpec<Celebration> {
-    OverlaySpec::new(NAME, (1.0, 1.0), view)
+    spec_with_log(None)
+}
+
+/// [`spec`], recording the time of every frame it draws into `log` (the adaptive throttle reads it).
+fn spec_with_log(log: Option<Arc<Mutex<FrameLog>>>) -> OverlaySpec<Celebration> {
+    let spec = OverlaySpec::new(NAME, (1.0, 1.0), view)
         .options(OverlayOptions {
             placement: Some(OverlayPlacement::FullScreen),
             display: DisplayTarget::Primary,
@@ -63,7 +70,80 @@ pub fn spec() -> OverlaySpec<Celebration> {
             ..OverlayOptions::default()
         })
         .poll(poll)
-        .scenes(crate::scenes::OVERLAY_SCENES)
+        .scenes(crate::scenes::OVERLAY_SCENES);
+    match log {
+        Some(log) => spec.on_frame_encoded(move |ev| {
+            if ev.outcome() == FrameOutcome::Drawn {
+                log.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .record(ev.at(), ev.refresh_hz());
+            }
+        }),
+        None => spec,
+    }
+}
+
+/// Times of the frames the overlay drew lately, for the adaptive throttle.
+struct FrameLog {
+    t0: Instant,
+    frames_ms: Vec<f64>,
+    refresh_hz: f64,
+}
+
+impl FrameLog {
+    fn new() -> Self {
+        Self {
+            t0: Instant::now(),
+            frames_ms: Vec::new(),
+            refresh_hz: 60.0,
+        }
+    }
+
+    fn record(&mut self, at: Instant, refresh_hz: Option<f64>) {
+        let ms = at.saturating_duration_since(self.t0).as_secs_f64() * 1000.0;
+        self.frames_ms.push(ms);
+        if let Some(hz) = refresh_hz.filter(|h| h.is_finite() && *h > 1.0) {
+            self.refresh_hz = hz;
+        }
+        // Keep about two seconds: the throttle looks at the last one.
+        let keep_from = ms - 2000.0;
+        if self.frames_ms.first().is_some_and(|f| *f < keep_from) {
+            self.frames_ms.retain(|f| *f >= keep_from);
+        }
+    }
+
+    /// Frames drawn in the last second and how many of them were late, then forgets the older ones.
+    fn last_second(&mut self) -> (u32, u32) {
+        let now = self.t0.elapsed().as_secs_f64() * 1000.0;
+        self.frames_ms.retain(|f| now - *f <= 1000.0);
+        (
+            self.frames_ms.len() as u32,
+            late_frames(&self.frames_ms, self.refresh_hz),
+        )
+    }
+}
+
+/// Once a second: reads the frames of the last second, feeds the throttle and applies its limit to the overlay. The
+/// overlay cannot cap its frame rate, so under load the number of emoji in flight is what gives way (P3).
+fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>) {
+    std::thread::Builder::new()
+        .name("overlay-throttle".into())
+        .spawn(move || {
+            let mut throttle = Throttle::new(20, DEFAULT_CAP);
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let (frames, late) = log
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .last_second();
+                let before = throttle.limit();
+                let limit = throttle.observe(frames, late);
+                if limit != before {
+                    handle.update(move |c, _| c.set_limit(limit));
+                }
+            }
+        })
+        .ok();
 }
 
 /// Where `attach` keeps the handle, so that the handler finds it.
@@ -137,9 +217,20 @@ fn seed() -> u64 {
 /// Adds the overlay to the app and keeps its handle for the handler. A second call adds nothing.
 /// `build_app()` does not call this; `run()` does.
 pub fn attach(app: &mut App<State>) {
-    attach_into(app, &SLOT, seed());
+    let mut held = SLOT.lock();
+    if held.is_some() {
+        return;
+    }
+    let log = Arc::new(Mutex::new(FrameLog::new()));
+    let handle = app.overlay(
+        spec_with_log(Some(Arc::clone(&log))),
+        Celebration::new(DEFAULT_SIZE, seed()),
+    );
+    start_throttle(handle.clone(), log);
+    *held = Some(handle);
 }
 
+#[cfg(test)]
 fn attach_into(app: &mut App<State>, slot: &Slot, seed: u64) {
     let mut held = slot.lock();
     if held.is_some() {

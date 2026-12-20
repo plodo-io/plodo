@@ -76,3 +76,40 @@ Overlay surface reported by Rune: `Metal on Apple M2 (IntegratedGpu), PostMultip
 
 Not done: the Windows half of every item; P2.1's question to the owner (is "recorded" enough on macOS?) stays open. The bundled run starts in `/`, so `p2-report.txt` is not written there; the window's status lines were the evidence.
 
+## M0a gate, P3 Sprites on macOS, and the overlay optimization (2026-12-20; the Windows half is open)
+
+- Machine: MacBook with Apple M2 (integrated GPU, Metal), macOS 27.0.1, one built-in display, 2940x1912 px at scale 2 (1470x956 pt), 60 Hz as Rune reports it (`pacing: display link`, 60 presents per second). Rune rev `eb4f479`, toolchain 1.99.1, release build of `presenter/spikes/p3-sprites`. Evidence: `presenter/spikes/p3-sprites/evidence/macos-m2/`.
+- **Not run, by the owner's decision (2026-12-20): the Electron baseline** (P3.1's second cell, `N_base`, and so trigger T2's comparison). The x64 build of Electron 8.2.5 installed, but the run was dropped to put the effort into the Rust version. The runs were made while the operator's terminal (a streaming Claude Code session) and the menu bar were drawing, which the runbook asks to avoid.
+
+| # | Criterion | Result |
+|---|---|---|
+| P3.2 | Zero presents when idle | PASS: `P3.2 presents in the last 10 s: 0` (the run printed it for seconds 11 to 15; `rune-frames-idle.txt`) |
+| P3.1 | 300 sprites at the display rate, rule: every 1 s window has at least refresh minus 1 frames and no interval over 1.5 periods | FAIL at every count as built (seven runs, 100 to 400, 40 s each). The median interval is 16.68 ms (60 Hz) in all of them; the worst 1 s window is 55 to 59 frames; the longest interval 35 to 42 ms. `frame-check`: "no passing count". Late frames (over 25 ms) in 40 s: 100: 4, 150: 7, 200: 17, 250: 32, 300: 61, 350: 100, 400: 111. So the strict rule fails because of occasional single missed frames, and they grow with the count |
+| P3.3 | Twemoji looks right | Not compared with a reference screenshot. Seen by eye on the live overlay: eight Twemoji bitmaps at 72 pt, sharp at scale 2. The owner judges |
+| P3.4 | Windows VM without GPU | Not run (Windows) |
+
+### What the late frames are (measured)
+
+- **Not the animation code.** `poll` takes 0.05 ms and a view rebuild 0.4 ms (max about 1 ms) at 400 sprites.
+- **A rebuild on nearly every frame, though.** With a steady count, sprites die about as often as frames are drawn, so the 400-child view was rebuilt about 57 times a second. A fixed pool (the elements built once; a finished sprite restarts in place with a new flight, so the view is never rebuilt) cut the encode time at 400 sprites from median 3.7 ms and maximum 11.4 ms to median 3.0 ms and maximum 4.3 ms, and late frames from 66 to 30 (25 s windows, same run length).
+- **What is left is the GPU or compositor, not the CPU.** Late frames have normal encode times (3.3 ms against 3.0 ms). Halving the sprite size (a quarter of the pixels) took late frames at 400 sprites from about 30 to 4. So it is fill-rate: full-screen transparent window, 400 blended 72 pt bitmaps at scale 2.
+- **Rune cannot cap an overlay's frame rate** (`ambient_fps` is ignored for overlays; a 33 ms wake still presented about 58 frames a second). The levers are the number and size of the sprites.
+
+### Adaptive limit (built, `--adaptive` in the spike; `plodo_core::throttle`, wired into the product overlay)
+
+Every second: if more than 1 % of the frames were late, the limit falls by 20 % (floor 20); after 5 clean seconds it rises by 10 % up to the cap. Spike, cap 400, 60 s: the limit settled at about 150 to 215 sprites, nearly every second had 60 frames and 0 late, and 4 late frames in the whole run (a fixed 400 has about 30 in 25 s). The product overlay applies the limit as a soft limit on new spawns (nothing vanishes at once).
+
+### CPU and memory of the spike (top, samples 2 to 5 of 3 s, percent of one core; this Mac has 8 cores)
+
+| mode | CPU | memory |
+|---|---|---|
+| overlay shown, nothing drawn | 0.0 % | 60 MB |
+| original design, 100 sprites | 17.8 % | 97 MB |
+| original design, 400 sprites | 23.2 % | 113 MB |
+| pool, 100 sprites | 11.4 % | 94 MB |
+| pool, 400 sprites | 19.0 % | 109 MB |
+| adaptive, cap 400 (about 150 to 215 in flight) | 16.1 % | 100 MB |
+| adaptive, cap 150 | 12.4 % | 95 MB |
+
+About 60 MB of the memory is the bare full-screen overlay (its surface at scale 2 is 2940x1912 px). A smaller overlay window (`OverlayPlacement::Rect`) or a lower backing scale would cut it, but the particles' start positions are relative to the full screen, so that is a larger change; not done. Decision for the owner: the default cap (400, plan B7) is above what this Mac holds at 60 frames per second; with the throttle it settles by itself.
+

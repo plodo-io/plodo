@@ -244,3 +244,42 @@ fn reduced_motion_off_keeps_full_opacity_and_motion() {
     assert_ne!(rt.find("celebration-0").unwrap(), start);
     rt.update(|c, _| assert_eq!(c.sprites[0].opacity.get(), 1.0));
 }
+
+#[test]
+fn soft_limit_applies_to_new_spawns_and_never_trims_by_itself() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        for _ in 0..50 {
+            c.spawn(PALETTE[0].id, tx);
+        }
+        assert_eq!(c.len(), 50);
+        // Lowering the limit removes nothing at once: the emoji in flight finish their flight.
+        c.set_limit(20);
+        assert_eq!(c.len(), 50);
+        assert_eq!(c.limit(), 20);
+        // The next spawn drops the oldest down to the limit.
+        c.spawn(PALETTE[1].id, tx);
+        assert_eq!(c.len(), 20);
+        assert_eq!(
+            c.sprites.last().map(|p| p.model.emoji.as_str()),
+            Some(PALETTE[1].id)
+        );
+        // Raising it lets the count grow again.
+        c.set_limit(DEFAULT_CAP);
+        for _ in 0..30 {
+            c.spawn(PALETTE[2].id, tx);
+        }
+        assert_eq!(c.len(), 50);
+    });
+}
+
+#[test]
+fn soft_limit_is_at_least_one_and_never_above_the_cap() {
+    let mut c = Celebration::new(SIZE, 1);
+    c.set_limit(0);
+    assert_eq!(c.limit(), 1);
+    c.set_limit(DEFAULT_CAP * 10);
+    assert_eq!(c.limit(), DEFAULT_CAP);
+    c.set_cap(CPU_PAINTER_CAP);
+    assert_eq!(c.limit(), CPU_PAINTER_CAP);
+}

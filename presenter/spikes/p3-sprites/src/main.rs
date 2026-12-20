@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 // `--out` must be written `--out=<file>`: Rune reads a bare `--out` as its own headless-render flag.
 const USAGE: &str = "usage: p3-sprites [--sprites=<1..400>] [--seconds=<n>] [--display=<index>] [--out=<file>]\n\
-                     \x20                 [--idle] [--refresh=<hz>] [--wake-ms=<n>] [--seed=<n>]\n\
+                     \x20                 [--idle] [--pool] [--adaptive] [--refresh=<hz>] [--wake-ms=<n>] [--seed=<n>]\n\
                      (every option also takes its value as the next argument, except --out)";
 
 struct Args {
@@ -23,6 +23,8 @@ struct Args {
     refresh_hz: f64,
     wake_ms: u64,
     seed: u64,
+    pool: bool,
+    adaptive: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -35,6 +37,8 @@ fn parse_args() -> Result<Args, String> {
         refresh_hz: 60.0,
         wake_ms: 0,
         seed: 1,
+        pool: false,
+        adaptive: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(raw) = it.next() {
@@ -79,6 +83,11 @@ fn parse_args() -> Result<Args, String> {
                 }
                 a.out = Some(value("--out")?);
             }
+            "--pool" => a.pool = true,
+            "--adaptive" => {
+                a.adaptive = true;
+                a.pool = true;
+            }
             "--idle" => a.idle = true,
             "--refresh" => {
                 let v = value("--refresh")?;
@@ -107,6 +116,8 @@ fn parse_args() -> Result<Args, String> {
 struct Recorder {
     t0: rune::time::Instant,
     frames_ms: Vec<f64>,
+    /// Per drawn frame: update ms, encode ms, ms from encoded to present returned, GPU us, draw calls, damage %.
+    detail: Vec<String>,
 }
 
 fn main() {
@@ -123,6 +134,7 @@ fn main() {
     let recorder = Arc::new(Mutex::new(Recorder {
         t0: rune::time::now(),
         frames_ms: Vec::new(),
+        detail: Vec::new(),
     }));
     let out_path = args.out.clone().unwrap_or_else(|| {
         if args.idle {
@@ -189,30 +201,57 @@ fn main() {
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let ms = ev.at().saturating_duration_since(r.t0).as_secs_f64() * 1000.0;
                     r.frames_ms.push(ms);
+                    let present_ms = ev.present_returned().map_or(f64::NAN, |p| {
+                        p.saturating_duration_since(ev.at()).as_secs_f64() * 1000.0
+                    });
+                    let (gpu_us, draws, dmg, whole) =
+                        ev.gpu_stats().map_or((None, 0, 0, None), |g| {
+                            (g.gpu_us, g.draw_calls, g.damage_pct, g.whole_why)
+                        });
+                    r.detail.push(format!(
+                        "{ms:.3},{:.3},{:.3},{present_ms:.3},{},{draws},{dmg},{}",
+                        ev.update_ms().unwrap_or(f64::NAN),
+                        ev.encode_ms().unwrap_or(f64::NAN),
+                        gpu_us.map_or(String::from("nan"), |u| u.to_string()),
+                        whole.unwrap_or("-")
+                    ));
                 }
             });
         let wake = Duration::from_millis(args.wake_ms);
-        let overlay = app.overlay(spec, Sprites::new((w as f32, h as f32), args.seed, wake));
+        let state = if args.pool {
+            Sprites::new_pooled((w as f32, h as f32), args.seed, wake)
+        } else {
+            Sprites::new((w as f32, h as f32), args.seed, wake)
+        };
+        let overlay = app.overlay(spec, state);
         overlay.show();
 
         // Feeder: keeps `sprites` particles alive by spawning at the steady rate that holds the count.
         if !args.idle {
             let handle = overlay.clone();
             let target = args.sprites as usize;
+            let mut return_after_fill = false;
             let rate = f64::from(args.sprites) / mean_lifetime_s(h as f32);
-            std::thread::spawn(move || {
-                let start = Instant::now();
-                let mut spawned = 0u64;
-                loop {
-                    std::thread::sleep(Duration::from_millis(4));
-                    let due = (rate * start.elapsed().as_secs_f64()) as u64;
-                    if due > spawned {
-                        let n = (due - spawned) as usize;
-                        spawned = due;
-                        handle.update(move |s, tx| s.feed(n, target, tx));
+            if args.pool {
+                // Pool mode: one update fills the pool, sprites then restart on their own in `poll`.
+                handle.update(move |s, tx| s.feed(0, target, tx));
+                return_after_fill = true;
+            }
+            if !return_after_fill {
+                std::thread::spawn(move || {
+                    let start = Instant::now();
+                    let mut spawned = 0u64;
+                    loop {
+                        std::thread::sleep(Duration::from_millis(4));
+                        let due = (rate * start.elapsed().as_secs_f64()) as u64;
+                        if due > spawned {
+                            let n = (due - spawned) as usize;
+                            spawned = due;
+                            handle.update(move |s, tx| s.feed(n, target, tx));
+                        }
                     }
-                }
-            });
+                });
+            }
         }
 
         // Reporter: once a second the diagnostics and the P3.2 / P3.4 lines; at the end the file.
@@ -228,6 +267,8 @@ fn main() {
         );
         let (seconds, idle, refresh_hz, out_path) =
             (args.seconds, args.idle, args.refresh_hz, out_path.clone());
+        let adaptive = args.adaptive;
+        let mut throttle = plodo_core::throttle::Throttle::new(20, args.sprites as usize);
         std::thread::spawn(move || {
             let start = Instant::now();
             let mut presents: Vec<u64> = Vec::new();
@@ -236,6 +277,33 @@ fn main() {
                 std::thread::sleep(due.saturating_duration_since(Instant::now()));
                 let stats = stats_handle.surface_stats();
                 println!("[{sec:>3}s] {}", stats.summary());
+                println!("[{sec:>3}s] hot: {}", p3_sprites::HOT.take_summary());
+                if adaptive && !idle {
+                    let (frames, late) = {
+                        let r = rec
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let now_ms = r.t0.elapsed().as_secs_f64() * 1000.0;
+                        let recent: Vec<f64> = r
+                            .frames_ms
+                            .iter()
+                            .copied()
+                            .filter(|t| now_ms - t <= 1000.0)
+                            .collect();
+                        (
+                            recent.len() as u32,
+                            plodo_core::throttle::late_frames(&recent, refresh_hz),
+                        )
+                    };
+                    let before = throttle.limit();
+                    let now_limit = throttle.observe(frames, late);
+                    println!(
+                        "[{sec:>3}s] adaptive: {frames} frames, {late} late, limit {now_limit}"
+                    );
+                    if now_limit != before {
+                        stats_handle.update(move |s, _| s.set_target(now_limit));
+                    }
+                }
                 presents.push(stats.totals.presents);
                 if idle && presents.len() > 10 {
                     let delta = stats.totals.presents - presents[presents.len() - 11];
@@ -272,6 +340,18 @@ fn main() {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 r.frames_ms.clone()
             };
+            let detail = {
+                let r = rec
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                r.detail.join("\n")
+            };
+            let _ = std::fs::write(
+                format!("{out_path}.detail.csv"),
+                format!(
+                    "ms,update_ms,encode_ms,present_ms,gpu_us,draws,damage_pct,whole_why\n{detail}\n"
+                ),
+            );
             let text = file_text(&header, &frames);
             match std::fs::write(&out_path, text) {
                 Ok(()) => println!("wrote {} frames to {out_path}", frames.len()),

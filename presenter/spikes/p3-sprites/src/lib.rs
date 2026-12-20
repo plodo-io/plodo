@@ -8,7 +8,67 @@
 use plodo_core::emoji::PALETTE;
 use plodo_core::particles::{Particle, Rng, pose};
 use rune::{Cx, El, Image, ImageCache, Live, Tx, Waker, el};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+/// Timing of the two hot functions, read and reset once a second by the reporter (diagnostic only).
+pub struct HotStats {
+    pub view_count: AtomicU64,
+    pub view_total_ns: AtomicU64,
+    pub view_max_ns: AtomicU64,
+    pub poll_count: AtomicU64,
+    pub poll_total_ns: AtomicU64,
+    pub poll_max_ns: AtomicU64,
+}
+pub static HOT: HotStats = HotStats {
+    view_count: AtomicU64::new(0),
+    view_total_ns: AtomicU64::new(0),
+    view_max_ns: AtomicU64::new(0),
+    poll_count: AtomicU64::new(0),
+    poll_total_ns: AtomicU64::new(0),
+    poll_max_ns: AtomicU64::new(0),
+};
+
+impl HotStats {
+    fn add(count: &AtomicU64, total: &AtomicU64, max: &AtomicU64, ns: u64) {
+        count.fetch_add(1, Ordering::Relaxed);
+        total.fetch_add(ns, Ordering::Relaxed);
+        max.fetch_max(ns, Ordering::Relaxed);
+    }
+    /// One line for the last second, then reset.
+    pub fn take_summary(&self) -> String {
+        let g = |a: &AtomicU64| a.swap(0, Ordering::Relaxed);
+        let (vc, vt, vm) = (
+            g(&self.view_count),
+            g(&self.view_total_ns),
+            g(&self.view_max_ns),
+        );
+        let (pc, pt, pm) = (
+            g(&self.poll_count),
+            g(&self.poll_total_ns),
+            g(&self.poll_max_ns),
+        );
+        let ms = |ns: u64| ns as f64 / 1e6;
+        format!(
+            "view {vc}x mean {:.2} max {:.2} ms; poll {pc}x mean {:.3} max {:.2} ms",
+            if vc > 0 { ms(vt) / vc as f64 } else { 0.0 },
+            ms(vm),
+            if pc > 0 { ms(pt) / pc as f64 } else { 0.0 },
+            ms(pm)
+        )
+    }
+}
+
+/// Experiment only: `P3_SCALE_MULT` multiplies every sprite's scale (pool mode), to tell fill-rate from other costs.
+fn scale_mult() -> f32 {
+    static M: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *M.get_or_init(|| {
+        std::env::var("P3_SCALE_MULT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0)
+    })
+}
 
 /// Edge of a sprite element in points (the 144 px Twemoji bitmap is drawn at 72 pt).
 pub const SPRITE_PT: f32 = 72.0;
@@ -46,6 +106,11 @@ pub struct Sprites {
     pub wake: Duration,
     cache: Option<ImageCache>,
     images: Vec<Image>,
+    /// Pool mode: the elements are built once and a finished sprite restarts in place, so the view never changes after the
+    /// first frame (no per-frame rebuild and commit of hundreds of nodes).
+    pub pool: bool,
+    /// Pool mode: how many sprites the pool holds (the adaptive throttle moves it).
+    pub target: usize,
 }
 
 impl Sprites {
@@ -58,6 +123,21 @@ impl Sprites {
             wake,
             cache: None,
             images: Vec::new(),
+            pool: false,
+            target: 0,
+        }
+    }
+
+    /// Pool mode: sets the number of sprites; `poll` adds or drops sprites to match (the view re-runs once).
+    pub fn set_target(&mut self, target: usize) {
+        self.target = target;
+    }
+
+    /// `new` in pool mode.
+    pub fn new_pooled(size: (f32, f32), seed: u64, wake: Duration) -> Self {
+        Self {
+            pool: true,
+            ..Self::new(size, seed, wake)
         }
     }
 
@@ -104,6 +184,20 @@ impl Sprites {
     /// The feeder's job: tops the overlay up to `target` sprites with `n` new ones at most, and
     /// starts the frame loop. Runs inside `OverlayHandle::update`.
     pub fn feed(&mut self, n: usize, target: usize, tx: &mut Tx) {
+        if self.pool {
+            self.target = target;
+            if self.sprites.is_empty() {
+                // Fill the pool once, each sprite a random way through its flight, so they do not die in one wave.
+                let life = mean_lifetime_s(self.size.1);
+                let t = tx.clock();
+                for _ in 0..target {
+                    let back = self.rng.next_f64() * life;
+                    self.spawn(t - back);
+                }
+            }
+            tx.wake_after(Duration::ZERO);
+            return;
+        }
         let room = target.saturating_sub(self.sprites.len());
         let t = tx.clock();
         for _ in 0..n.min(room) {
@@ -125,6 +219,18 @@ pub fn setup(s: &mut Sprites, waker: Waker) {
 
 /// The view of plan 7.3: no fill on the root (stays transparent), one element per particle.
 pub fn view(s: &Sprites, _: &mut Cx<Sprites>) -> El {
+    let started = Instant::now();
+    let el = view_inner(s);
+    HotStats::add(
+        &HOT.view_count,
+        &HOT.view_total_ns,
+        &HOT.view_max_ns,
+        started.elapsed().as_nanos() as u64,
+    );
+    el
+}
+
+fn view_inner(s: &Sprites) -> El {
     let mut root = el().w_full().h_full();
     for p in &s.sprites {
         let mut sprite = el()
@@ -144,6 +250,52 @@ pub fn view(s: &Sprites, _: &mut Cx<Sprites>) -> El {
 /// `poll`: moves every sprite to its pose at `t`, drops the ones past their end, and arms the next
 /// wake only while some are left. Returns true when the list changed (the view must re-run).
 pub fn poll(s: &mut Sprites, t: f64, tx: &mut Tx) -> bool {
+    let started = Instant::now();
+    let changed = poll_inner(s, t, tx);
+    HotStats::add(
+        &HOT.poll_count,
+        &HOT.poll_total_ns,
+        &HOT.poll_max_ns,
+        started.elapsed().as_nanos() as u64,
+    );
+    changed
+}
+
+fn poll_inner(s: &mut Sprites, t: f64, tx: &mut Tx) -> bool {
+    if s.pool {
+        let (w, h) = (f64::from(s.size.0), f64::from(s.size.1));
+        let before = s.sprites.len();
+        if s.target > 0 && s.sprites.len() > s.target {
+            s.sprites.truncate(s.target);
+        }
+        while s.target > 0 && s.sprites.len() < s.target && !s.sprites.is_empty() {
+            let back = s.rng.next_f64() * mean_lifetime_s(s.size.1);
+            s.spawn(t - back);
+        }
+        let changed = s.sprites.len() != before;
+        for p in &mut s.sprites {
+            let pose_now = match pose(&p.model, t) {
+                Some(pose) => Some(pose),
+                None => {
+                    // Finished: restart in place with a new flight.
+                    let (u1, u2, u3) = (s.rng.next_f64(), s.rng.next_f64(), s.rng.next_f64());
+                    p.model = Particle::spawn(PALETTE[p.emoji].id, t, w, h, u1, u2, u3);
+                    pose(&p.model, t)
+                }
+            };
+            if let Some(pose) = pose_now {
+                p.offset.set([
+                    pose.x as f32 - SPRITE_PT / 2.0,
+                    pose.y as f32 - SPRITE_PT / 2.0,
+                ]);
+                p.scale.set(pose.scale as f32 * scale_mult());
+            }
+        }
+        if !s.sprites.is_empty() {
+            tx.wake_after(s.wake);
+        }
+        return changed;
+    }
     let before = s.sprites.len();
     s.sprites.retain(|p| match pose(&p.model, t) {
         Some(pose) => {
