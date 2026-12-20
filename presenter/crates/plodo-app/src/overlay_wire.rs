@@ -1,0 +1,638 @@
+//! The wire to the celebration overlay: the overlay itself (`spec`, `attach`) and the handler that
+//! carries out `AppEffect::Overlay` (`handler`, `install`).
+//!
+//! The handler talks to the overlay through the small trait `OverlayControl`, so that tests use a
+//! recording fake or an in-process runtime, never a window.
+
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use plodo_core::app::display::{self, DisplayInfo};
+use plodo_core::app::{
+    AppEffect, Capability, DisplayKey, Intent, OverlayCmd, OverlayReport, State,
+};
+use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
+use plodo_ui::overlay::{Celebration, poll as fly, view};
+use rune::{
+    App, Display, DisplayTarget, KeyPolicy, OverlayCapabilities, OverlayHandle, OverlayInput,
+    OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, OverlaySupport, Tx,
+};
+
+use crate::app::Install;
+use crate::effects::{self, Group, Handler};
+use crate::log;
+
+/// Name of the overlay: its window title, and the name `--window` selects in a headless run.
+pub const NAME: &str = "plodo-celebration";
+/// The size, in points, the overlay state starts with, until a display tells its own.
+pub const DEFAULT_SIZE: (f32, f32) = (1280.0, 720.0);
+
+/// What the wire hears back after a show: the three capabilities, as the app model wants them.
+pub type Reported = Box<dyn FnOnce(OverlayReport) + Send>;
+
+/// What the wire does with an overlay.
+pub trait OverlayControl {
+    /// Shows the overlay; once its surface exists and a frame is out, calls `reported` exactly
+    /// once with its capabilities (never, when the show was overtaken by a hide).
+    fn show(&self, reported: Reported);
+    /// Hides the overlay.
+    fn hide(&self);
+    /// Moves the overlay to a display.
+    fn set_display(&self, target: DisplayTarget);
+    /// Tells the overlay state how big its surface is, in points.
+    fn set_size(&self, size: (f32, f32));
+    /// Sets the cap of live particles.
+    fn set_cap(&self, cap: usize);
+    /// Starts a particle for the emoji `id`.
+    fn spawn(&self, id: &str);
+}
+
+/// The overlay: full screen on one display, no input, no keys, above everything Rune offers,
+/// and visible in screen sharing.
+pub fn spec() -> OverlaySpec<Celebration> {
+    OverlaySpec::new(NAME, (1.0, 1.0), view)
+        .options(OverlayOptions {
+            placement: Some(OverlayPlacement::FullScreen),
+            display: DisplayTarget::Primary,
+            input: OverlayInput::None,
+            keys: KeyPolicy::None,
+            level: OverlayLevel::AboveOverlays,
+            exclude_from_capture: false,
+            ..OverlayOptions::default()
+        })
+        .poll(poll)
+        .scenes(crate::scenes::OVERLAY_SCENES)
+}
+
+/// Where `attach` keeps the handle, so that the handler finds it.
+struct Slot(Mutex<Option<OverlayHandle<Celebration>>>);
+
+impl Slot {
+    fn lock(&self) -> MutexGuard<'_, Option<OverlayHandle<Celebration>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+static SLOT: Slot = Slot(Mutex::new(None));
+
+/// True when the arguments ask Rune for a headless tooling run.
+fn tooling_run() -> bool {
+    const FLAGS: [&str; 7] = [
+        "--window",
+        "--trace",
+        "--strip",
+        "--snap",
+        "--desktop",
+        "--script",
+        "--video",
+    ];
+    std::env::args().any(|a| FLAGS.contains(&a.as_str()))
+}
+
+/// The frame rate of a tooling run, from its `--fps` (Rune's default is 60). None for a live run.
+fn tooling_fps() -> Option<f64> {
+    static FPS: OnceLock<Option<f64>> = OnceLock::new();
+    *FPS.get_or_init(|| {
+        let args: Vec<String> = std::env::args().collect();
+        tooling_run().then(|| fps_of(&args))
+    })
+}
+
+/// `--fps N` of the arguments: a positive, finite N, else 60.
+fn fps_of(args: &[String]) -> f64 {
+    args.windows(2)
+        .find(|w| w[0] == "--fps")
+        .and_then(|w| w[1].parse::<f64>().ok())
+        .filter(|f| f.is_finite() && *f > 0.0)
+        .unwrap_or(60.0)
+}
+
+/// The overlay's time at frame `frame_id` (1 for the first frame) of a run at `fps`: frame k is
+/// at k / fps, as the `t` of a trace line is.
+fn virtual_t(frame_id: u64, fps: f64) -> f64 {
+    frame_id.saturating_sub(1) as f64 / fps
+}
+
+/// Rune's poll hook of the overlay. In a tooling run the clock Rune hands the overlay follows the
+/// wall time of the process (a trace of the same scene then differs from run to run), so the
+/// time comes from the frame number and `--fps`, the virtual clock of the trace. Live, it is
+/// Rune's clock.
+fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
+    let t = tooling_fps().map_or(t, |fps| virtual_t(tx.frame_id(), fps));
+    fly(c, t, tx)
+}
+
+/// The seed of the random source: fixed in a tooling run (a trace must repeat), else the clock.
+fn seed() -> u64 {
+    if tooling_run() {
+        return 1;
+    }
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+}
+
+/// Adds the overlay to the app and keeps its handle for the handler. A second call adds nothing.
+/// `build_app()` does not call this; `run()` does.
+pub fn attach(app: &mut App<State>) {
+    attach_into(app, &SLOT, seed());
+}
+
+fn attach_into(app: &mut App<State>, slot: &Slot, seed: u64) {
+    let mut held = slot.lock();
+    if held.is_some() {
+        return;
+    }
+    *held = Some(app.overlay(spec(), Celebration::new(DEFAULT_SIZE, seed)));
+}
+
+// ---- the real overlay -------------------------------------------------------------------------
+
+/// `OverlayControl` over the handle `attach` stored. A command before `attach` is logged once and
+/// dropped.
+struct Live {
+    slot: &'static Slot,
+}
+
+static WARNED: AtomicBool = AtomicBool::new(false);
+
+impl Live {
+    fn with(&self, f: impl FnOnce(&OverlayHandle<Celebration>)) {
+        let handle = self.slot.lock().clone();
+        match handle {
+            Some(h) => f(&h),
+            None => {
+                if !WARNED.swap(true, Ordering::Relaxed) {
+                    log::warn("overlay command before the overlay was attached: dropped");
+                }
+            }
+        }
+    }
+}
+
+impl OverlayControl for Live {
+    fn show(&self, reported: Reported) {
+        self.with(|h| {
+            h.show();
+            let again = h.clone();
+            h.after_presented(move |_, outcome, _| {
+                if !outcome.is_presented() {
+                    return;
+                }
+                // The surface exists now: before it does, every capability reads `Unknown`.
+                reported(report_of(&again.capabilities()));
+            });
+        });
+    }
+    fn hide(&self) {
+        self.with(OverlayHandle::hide);
+    }
+    fn set_display(&self, target: DisplayTarget) {
+        self.with(|h| h.set_display(target));
+    }
+    fn set_size(&self, size: (f32, f32)) {
+        self.with(|h| h.update(move |c, _| c.set_size(size)));
+    }
+    fn set_cap(&self, cap: usize) {
+        self.with(|h| h.update(move |c, _| c.set_cap(cap)));
+    }
+    fn spawn(&self, id: &str) {
+        let id = id.to_owned();
+        self.with(|h| {
+            h.update(move |c, tx| {
+                c.spawn(&id, tx);
+            });
+        });
+    }
+}
+
+/// The cap for the painter in use. OPEN: Rune offers no way to ask an overlay whether it draws on
+/// the CPU (`surface_description` is free text, meant for logs), so nothing calls this with
+/// `Some(true)` yet and every overlay keeps the GPU cap.
+pub fn cap_for(cpu_painter: Option<bool>) -> usize {
+    if cpu_painter == Some(true) {
+        CPU_PAINTER_CAP
+    } else {
+        DEFAULT_CAP
+    }
+}
+
+/// The app model's view of what Rune reports.
+///
+/// `Unknown` (no surface yet) counts as failed: the overlay is not shown on a guess.
+pub fn report_of(caps: &OverlayCapabilities) -> OverlayReport {
+    let one = |s: OverlaySupport| match s {
+        OverlaySupport::Supported | OverlaySupport::Requested => Capability::Supported,
+        OverlaySupport::Unsupported => Capability::Unsupported,
+        _ => Capability::Failed,
+    };
+    OverlayReport {
+        click_through: one(caps.click_through),
+        always_on_top: one(caps.always_on_top),
+        placement: one(caps.placement),
+    }
+}
+
+// ---- the handler ------------------------------------------------------------------------------
+
+/// What the handler needs besides the overlay.
+pub struct Env {
+    /// Rune's displays (UI thread only; the real one is `rune::displays`).
+    pub displays: Box<dyn Fn() -> Vec<Display>>,
+    /// Takes a report to the app model: the real one brings it to the UI thread and dispatches
+    /// `Intent::OverlayReported`.
+    pub report: Arc<dyn Fn(OverlayReport) + Send + Sync>,
+}
+
+/// The model's display list from Rune's (the same conversion as the app's).
+fn infos(displays: &[Display]) -> Vec<DisplayInfo> {
+    displays
+        .iter()
+        .map(|d| DisplayInfo {
+            name: d.name.clone().unwrap_or_default(),
+            position: d.position,
+            size: d.size,
+            scale: d.scale,
+            primary: d.primary,
+        })
+        .collect()
+}
+
+/// The display a key stands for; a display that is gone means the primary one.
+pub fn find_display<'a>(key: Option<&DisplayKey>, displays: &'a [Display]) -> Option<&'a Display> {
+    let list = infos(displays);
+    let index = key
+        .and_then(|k| display::resolve(k, &list))
+        .or_else(|| display::primary_index(&list))?;
+    displays.get(index)
+}
+
+/// Points of a display's surface: its physical size over its scale.
+// OPEN: Display.size is physical pixels (plan 4.4); on macOS Rune may report points, then this
+// shrinks the surface by the scale. Not checkable on this box.
+fn points(d: &Display) -> (f32, f32) {
+    let scale = if d.scale.is_finite() && d.scale > 0.0 {
+        d.scale
+    } else {
+        1.0
+    };
+    (
+        (f64::from(d.size.0) / scale) as f32,
+        (f64::from(d.size.1) / scale) as f32,
+    )
+}
+
+fn move_to(key: Option<&DisplayKey>, ctl: &dyn OverlayControl, env: &Env) {
+    let all = (env.displays)();
+    match find_display(key, &all) {
+        Some(d) => {
+            ctl.set_display(
+                d.id.clone()
+                    .map_or(DisplayTarget::Primary, DisplayTarget::Id),
+            );
+            ctl.set_size(points(d));
+        }
+        None => ctl.set_display(DisplayTarget::Primary),
+    }
+}
+
+/// Carries out one overlay command.
+pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env: &Env) {
+    match cmd {
+        OverlayCmd::Show => {
+            // The overlay appears on the chosen display, at that display's size.
+            move_to(state.chosen_display(), ctl, env);
+            let report = Arc::clone(&env.report);
+            ctl.show(Box::new(move |r| report(r)));
+        }
+        OverlayCmd::Hide => ctl.hide(),
+        OverlayCmd::Spawn(id) => ctl.spawn(id),
+        OverlayCmd::MoveTo(key) => move_to(Some(key), ctl, env),
+    }
+}
+
+/// The handler of `Group::Overlay` for an overlay and its environment.
+pub fn handler(ctl: Rc<dyn OverlayControl>, env: Env) -> Handler {
+    Box::new(move |effect, state, _| {
+        if let AppEffect::Overlay(cmd) = effect {
+            carry_out(cmd, state, ctl.as_ref(), &env);
+        }
+    })
+}
+
+/// Registers the handler. A tooling run (`--window plodo-celebration --trace`, `--strip`) gets the
+/// same handler as a real one: it reads no files and opens no network, so nothing differs except
+/// the fixed seed `attach` takes.
+pub fn install(ctx: &Install) {
+    let app = ctx.app.clone();
+    // The registry is thread-local: register on the UI thread (the way persist does).
+    ctx.app.update(move |_, _| {
+        let report_app = app.clone();
+        let env = Env {
+            displays: Box::new(rune::displays),
+            report: Arc::new(move |r| {
+                report_app.update(move |s, tx| {
+                    effects::dispatch(s, Intent::OverlayReported(r), tx);
+                });
+            }),
+        };
+        effects::register(Group::Overlay, handler(Rc::new(Live { slot: &SLOT }), env));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use plodo_core::app::OverlayStatus;
+    use plodo_core::emoji::PALETTE;
+    use rune::DisplayId;
+
+    use super::*;
+    use crate::app::build_app;
+
+    #[test]
+    fn tooling_time_is_the_frame_over_the_fps() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(fps_of(&args(&["plodo", "--trace", "t"])), 60.0);
+        assert_eq!(fps_of(&args(&["plodo", "--fps", "10"])), 10.0);
+        for bad in ["0", "-5", "x", "inf"] {
+            assert_eq!(fps_of(&args(&["plodo", "--fps", bad])), 60.0, "{bad}");
+        }
+        assert_eq!(virtual_t(0, 10.0), 0.0);
+        assert_eq!(virtual_t(1, 10.0), 0.0);
+        assert!((virtual_t(7, 10.0) - 0.6).abs() < 1e-12);
+    }
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Call {
+        Show,
+        Hide,
+        Display(DisplayTarget),
+        Size((f32, f32)),
+        Spawn(String),
+    }
+
+    /// Records every call; a show reports the caps it was given at once.
+    struct Fake {
+        calls: RefCell<Vec<Call>>,
+        caps: OverlayCapabilities,
+    }
+
+    impl Fake {
+        fn new(caps: OverlayCapabilities) -> Rc<Self> {
+            Rc::new(Self {
+                calls: RefCell::default(),
+                caps,
+            })
+        }
+        fn calls(&self) -> Vec<Call> {
+            self.calls.borrow().clone()
+        }
+    }
+
+    impl OverlayControl for Fake {
+        fn show(&self, reported: Reported) {
+            self.calls.borrow_mut().push(Call::Show);
+            reported(report_of(&self.caps));
+        }
+        fn hide(&self) {
+            self.calls.borrow_mut().push(Call::Hide);
+        }
+        fn set_display(&self, t: DisplayTarget) {
+            self.calls.borrow_mut().push(Call::Display(t));
+        }
+        fn set_size(&self, s: (f32, f32)) {
+            self.calls.borrow_mut().push(Call::Size(s));
+        }
+        fn set_cap(&self, _: usize) {}
+        fn spawn(&self, id: &str) {
+            self.calls.borrow_mut().push(Call::Spawn(id.to_owned()));
+        }
+    }
+
+    fn good() -> OverlayCapabilities {
+        OverlayCapabilities::placed(
+            OverlaySupport::Unsupported,
+            OverlaySupport::Unsupported,
+            OverlaySupport::Unsupported,
+        )
+    }
+
+    fn display(raw: u64, name: &str, x: i32, primary: bool, scale: f64) -> Display {
+        Display {
+            id: Some(DisplayId::from_raw(raw)),
+            name: Some(name.into()),
+            position: (x, 0),
+            size: (1920, 1080),
+            scale,
+            primary,
+        }
+    }
+
+    struct Rig {
+        fake: Rc<Fake>,
+        reports: Arc<Mutex<Vec<OverlayReport>>>,
+        displays: Rc<RefCell<Vec<Display>>>,
+        state: State,
+    }
+
+    /// The fake behind the real handler, registered on this test's own thread.
+    fn rig(caps: OverlayCapabilities) -> Rig {
+        let fake = Fake::new(caps);
+        let reports: Arc<Mutex<Vec<OverlayReport>>> = Arc::default();
+        let displays = Rc::new(RefCell::new(vec![
+            display(1, "A", 0, true, 1.0),
+            display(2, "B", 1920, false, 2.0),
+        ]));
+        let (sink, shown) = (reports.clone(), displays.clone());
+        let env = Env {
+            displays: Box::new(move || shown.borrow().clone()),
+            report: Arc::new(move |r| sink.lock().unwrap().push(r)),
+        };
+        effects::register(Group::Overlay, handler(fake.clone(), env));
+        let mut state = State::new();
+        let list = infos(&displays.borrow());
+        effects::dispatch(
+            &mut state,
+            Intent::DisplaysChanged(list),
+            &mut Tx::default(),
+        );
+        Rig {
+            fake,
+            reports,
+            displays,
+            state,
+        }
+    }
+
+    impl Rig {
+        fn send(&mut self, intent: Intent) {
+            effects::dispatch(&mut self.state, intent, &mut Tx::default());
+        }
+        fn key(&self, i: usize) -> DisplayKey {
+            infos(&self.displays.borrow())[i].key()
+        }
+        /// Brings the reports the fake produced back to the model, as the real sink does.
+        fn deliver(&mut self) {
+            let all: Vec<_> = self.reports.lock().unwrap().drain(..).collect();
+            for r in all {
+                self.send(Intent::OverlayReported(r));
+            }
+        }
+    }
+
+    #[test]
+    fn overlay_wire_each_command_reaches_the_overlay() {
+        let r = rig(good());
+        let id = PALETTE[0].id.to_string();
+        let env = Env {
+            displays: Box::new(Vec::new),
+            report: Arc::new(|_| {}),
+        };
+        let st = State::new();
+        let ctl = r.fake.clone();
+        carry_out(&OverlayCmd::Spawn(id.clone()), &st, ctl.as_ref(), &env);
+        carry_out(&OverlayCmd::Hide, &st, ctl.as_ref(), &env);
+        carry_out(&OverlayCmd::Show, &st, ctl.as_ref(), &env);
+        carry_out(&OverlayCmd::MoveTo(r.key(1)), &st, ctl.as_ref(), &env);
+        let calls = r.fake.calls();
+        assert!(calls.contains(&Call::Spawn(id)));
+        assert!(calls.contains(&Call::Hide));
+        assert!(calls.contains(&Call::Show));
+        assert!(calls.contains(&Call::Display(DisplayTarget::Primary)));
+    }
+
+    #[test]
+    fn overlay_wire_show_reports_exactly_once_on_the_chosen_display() {
+        let mut r = rig(good());
+        let b = r.key(1);
+        r.send(Intent::ChooseDisplay(b));
+        r.send(Intent::SetCelebrate(true));
+        let calls = r.fake.calls();
+        assert_eq!(calls.iter().filter(|c| **c == Call::Show).count(), 1);
+        assert_eq!(r.reports.lock().unwrap().len(), 1);
+        let id2 = DisplayTarget::Id(DisplayId::from_raw(2));
+        assert!(calls.contains(&Call::Display(id2)), "{calls:?}");
+        // display B: 1920x1080 physical at scale 2 is 960x540 points
+        assert!(calls.contains(&Call::Size((960.0, 540.0))));
+        r.deliver();
+        assert_eq!(r.state.overlay_status, OverlayStatus::Ok);
+        assert_eq!(
+            r.fake.calls().iter().filter(|c| **c == Call::Hide).count(),
+            0
+        );
+    }
+
+    #[test]
+    fn overlay_wire_degraded_report_makes_the_model_hide() {
+        let mut caps = good();
+        caps.click_through = OverlaySupport::Unsupported;
+        let mut r = rig(caps);
+        r.send(Intent::SetCelebrate(true));
+        assert!(!r.fake.calls().contains(&Call::Hide));
+        r.deliver();
+        assert!(r.fake.calls().contains(&Call::Hide));
+        assert_ne!(r.state.overlay_status, OverlayStatus::Ok);
+    }
+
+    #[test]
+    fn overlay_wire_capabilities_map_to_the_report() {
+        assert_eq!(report_of(&good()), OverlayReport::ALL_SUPPORTED);
+        let unknown = report_of(&OverlayCapabilities::default());
+        assert_eq!(unknown.placement, Capability::Failed);
+        let mut c = good();
+        c.always_on_top = OverlaySupport::Unsupported;
+        assert_eq!(report_of(&c).always_on_top, Capability::Unsupported);
+        c.always_on_top = OverlaySupport::Requested;
+        assert_eq!(report_of(&c).always_on_top, Capability::Supported);
+    }
+
+    #[test]
+    fn overlay_wire_removed_display_moves_to_the_primary_one() {
+        let mut r = rig(good());
+        let b = r.key(1);
+        r.send(Intent::ChooseDisplay(b));
+        r.fake.calls.borrow_mut().clear();
+        // B is unplugged: app.rs sends the new list, the model answers with MoveTo(primary)
+        r.displays.borrow_mut().truncate(1);
+        let list = infos(&r.displays.borrow());
+        r.send(Intent::DisplaysChanged(list));
+        let calls = r.fake.calls();
+        let id1 = DisplayTarget::Id(DisplayId::from_raw(1));
+        assert!(calls.contains(&Call::Display(id1)), "{calls:?}");
+        // a key that stands for nothing at all also lands on the primary one
+        let gone = DisplayKey {
+            name: "Z".into(),
+            position: (9, 9),
+            size: (1, 1),
+        };
+        let all = r.displays.borrow().clone();
+        assert_eq!(
+            find_display(Some(&gone), &all).map(|d| d.primary),
+            Some(true)
+        );
+        assert!(find_display(None, &[]).is_none());
+    }
+
+    #[test]
+    fn overlay_wire_command_before_attach_does_not_panic() {
+        static EMPTY: Slot = Slot(Mutex::new(None));
+        let env = Env {
+            displays: Box::new(Vec::new),
+            report: Arc::new(|_| {}),
+        };
+        effects::register(Group::Overlay, handler(Rc::new(Live { slot: &EMPTY }), env));
+        let mut s = State::new();
+        let mut tx = Tx::default();
+        let key = DisplayKey {
+            name: "A".into(),
+            position: (0, 0),
+            size: (1, 1),
+        };
+        for intent in [
+            Intent::SetCelebrate(true),
+            Intent::SetCelebrate(false),
+            Intent::ChooseDisplay(key),
+        ] {
+            effects::dispatch(&mut s, intent, &mut tx);
+        }
+        let live = Live { slot: &EMPTY };
+        live.spawn("x");
+        live.set_cap(1);
+        live.set_size((1.0, 1.0));
+        live.show(Box::new(|_| panic!("no overlay, no report")));
+    }
+
+    #[test]
+    fn overlay_wire_attach_twice_adds_one_overlay() {
+        static LOCAL: Slot = Slot(Mutex::new(None));
+        let mut app = build_app();
+        assert_eq!(app.overlays.len(), 0);
+        attach_into(&mut app, &LOCAL, 3);
+        attach_into(&mut app, &LOCAL, 4);
+        assert_eq!(app.overlays.len(), 1);
+        assert!(LOCAL.lock().is_some());
+    }
+
+    #[test]
+    fn overlay_wire_spec_is_click_through_and_topmost() {
+        let spec = spec();
+        let o = &spec.options;
+        assert_eq!(o.input, OverlayInput::None);
+        assert_eq!(o.keys, KeyPolicy::None);
+        assert_eq!(o.level, OverlayLevel::AboveOverlays);
+        assert_eq!(o.placement, Some(OverlayPlacement::FullScreen));
+        assert!(!o.exclude_from_capture);
+        assert_eq!(spec.name, NAME);
+    }
+
+    #[test]
+    fn overlay_wire_cap_follows_the_painter() {
+        assert_eq!(cap_for(Some(true)), CPU_PAINTER_CAP);
+        assert_eq!(cap_for(Some(false)), DEFAULT_CAP);
+        assert_eq!(cap_for(None), DEFAULT_CAP);
+    }
+}

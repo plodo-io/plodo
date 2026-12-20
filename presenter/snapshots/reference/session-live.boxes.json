@@ -1,0 +1,397 @@
+{
+ "scene": "session-live",
+ "reference": "session-live.png",
+ "size": [
+  381,
+  674
+ ],
+ "boxes": [
+  {
+   "key": "tabs",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    0,
+    0,
+    381,
+    51
+   ],
+   "measured": "edge",
+   "note": "bottom edge = the 1 px separator row 50"
+  },
+  {
+   "key": "tabs-session",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    55,
+    14,
+    165,
+    37
+   ],
+   "measured": "estimate",
+   "note": "x from the underline (edge), top estimated"
+  },
+  {
+   "key": "tabs-id",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    147,
+    22,
+    59,
+    20
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "tabs-settings",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    220,
+    14,
+    106,
+    37
+   ],
+   "measured": "estimate",
+   "note": "ink of the label plus 1 em padding"
+  },
+  {
+   "key": "content",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    0,
+    51,
+    381,
+    587
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-group",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    218,
+    81,
+    149,
+    33
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-group-id",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    218,
+    81,
+    85,
+    33
+   ],
+   "measured": "edge",
+   "note": "from the divider rows at x 218 and 302"
+  },
+  {
+   "key": "session-group-copy",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    302,
+    81,
+    33,
+    33
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-group-open",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    334,
+    81,
+    33,
+    33
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-hr",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    13,
+    128,
+    354,
+    2
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-select-trigger",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    171,
+    145,
+    196,
+    33
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-select-text",
+   "nth": 0,
+   "kind": "ink",
+   "rect": [
+    180,
+    156,
+    138,
+    14
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "session-select-arrow",
+   "nth": 0,
+   "kind": "ink",
+   "rect": [
+    340,
+    158,
+    12,
+    8
+   ],
+   "measured": "estimate",
+   "note": "ink of Bulma's CSS arrow (a rotated left and bottom border), by the test's own rule"
+  },
+  {
+   "key": "session-switch",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    332,
+    195,
+    30,
+    17
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-end",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    126,
+    229,
+    128,
+    33
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "session-card0",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    13,
+    284,
+    354,
+    105
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "emoji",
+   "nth": 0,
+   "kind": "ink",
+   "rect": [
+    32,
+    316,
+    44,
+    40
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "sparkline",
+   "nth": 0,
+   "kind": "ink",
+   "rect": [
+    216,
+    306,
+    129,
+    61
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "session-card1",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    13,
+    400,
+    354,
+    105
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "emoji",
+   "nth": 1,
+   "kind": "ink",
+   "rect": [
+    35,
+    430,
+    40,
+    44
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "sparkline",
+   "nth": 1,
+   "kind": "ink",
+   "rect": [
+    216,
+    422,
+    129,
+    61
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "session-card2",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    13,
+    516,
+    354,
+    105
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "emoji",
+   "nth": 2,
+   "kind": "ink",
+   "rect": [
+    32,
+    546,
+    44,
+    44
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "sparkline",
+   "nth": 2,
+   "kind": "ink",
+   "rect": [
+    216,
+    538,
+    129,
+    61
+   ],
+   "measured": "estimate"
+  },
+  {
+   "key": "footer",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    0,
+    638,
+    381,
+    36
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "pill",
+   "nth": 0,
+   "kind": "rect",
+   "rect": [
+    273,
+    646,
+    71,
+    22
+   ],
+   "measured": "edge"
+  },
+  {
+   "key": "footer-logo",
+   "nth": 0,
+   "kind": "ink",
+   "rect": [
+    13,
+    648,
+    50,
+    17
+   ],
+   "measured": "estimate"
+  }
+ ],
+ "colours": [
+  {
+   "name": "page",
+   "key": "root",
+   "nth": 0,
+   "token": "bg",
+   "reference": "#fafafa"
+  },
+  {
+   "name": "footer",
+   "key": "footer",
+   "nth": 0,
+   "token": "footer",
+   "reference": "#f5f5f5"
+  },
+  {
+   "name": "id-tag",
+   "key": "tabs-id",
+   "nth": 0,
+   "token": "footer",
+   "reference": "#f5f5f5"
+  },
+  {
+   "name": "switch-on",
+   "key": "session-switch",
+   "nth": 0,
+   "token": "primary",
+   "reference": "#240062"
+  },
+  {
+   "name": "end-button",
+   "key": "session-end",
+   "nth": 0,
+   "token": "secondary",
+   "reference": "#39218f"
+  },
+  {
+   "name": "card",
+   "key": "session-card0",
+   "nth": 0,
+   "token": "surface",
+   "reference": "#ffffff"
+  },
+  {
+   "name": "select",
+   "key": "session-select-trigger",
+   "nth": 0,
+   "token": "surface",
+   "reference": "#ffffff"
+  },
+  {
+   "name": "pill",
+   "key": "pill",
+   "nth": 0,
+   "token": "success",
+   "reference": "#00d972"
+  }
+ ]
+}

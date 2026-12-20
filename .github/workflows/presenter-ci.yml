@@ -1,0 +1,137 @@
+# presenter-ci.yml: checks for the Rust presenter (plan section 12).
+#
+# Jobs:
+#   ubuntu         REQUIRED, live today. cargo xtask ci (fmt, clippy -D warnings, tests, Rune check, cargo deny
+#                  licenses), then cargo xtask assets --check and cargo xtask drift. Builds no GUI crate.
+#   desktop-tests  REQUIRED, live today. cargo test --workspace on windows-2025 and macos-15. On macOS it also runs
+#                  the steps below that are guarded on presenter/crates/plodo-app/Cargo.toml: they are skipped until
+#                  that file exists and then run by themselves (`cargo xtask pins`, headless snapshot/tree/trace tests,
+#                  upload of diff images on failure).
+#   linux-build    NOT required (continue-on-error). cargo build --workspace on Ubuntu, so a broken Linux build is
+#                  noticed without blocking.
+# The guarded steps run by themselves because presenter/crates/plodo-app/Cargo.toml exists. Nothing has run on a
+# GitHub runner yet. The snapshot test compares boxes and flat colours, which hold on any painter; pixel goldens do
+# not exist yet (they are made on macos-15 after a human has accepted the pictures).
+# After the first push the owner marks "ubuntu" and "desktop-tests" (both matrix legs) as required checks.
+
+name: presenter-ci
+
+on:
+  pull_request:
+    paths:
+      - 'presenter/**'
+      - '.github/workflows/presenter-ci.yml'
+  push:
+    paths:
+      - 'presenter/**'
+      - '.github/workflows/presenter-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ubuntu:
+    name: ubuntu (xtask ci, assets, drift)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: presenter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: presenter
+          # A new Rune rev in presenter/Cargo.toml gives a new cache.
+          key: rune-${{ hashFiles('presenter/Cargo.toml') }}
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+        with:
+          tool: cargo-deny
+      - run: cargo xtask ci
+      - run: cargo xtask pins
+      - run: cargo xtask assets --check
+      - run: cargo xtask drift
+
+  desktop-tests:
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    defaults:
+      run:
+        working-directory: presenter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: presenter
+          key: rune-${{ hashFiles('presenter/Cargo.toml') }}
+      - run: cargo test --workspace
+      # Steps below are skipped until the app crate exists.
+      - name: Rune pin check
+        if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
+        # `cargo xtask pins` needs no `rune` CLI: it compares the rev in every manifest and lock file
+        # (presenter/ and presenter/spikes/) with the pinned rev in xtask/src/pins.rs.
+        run: cargo xtask pins
+      - name: Headless snapshot tests
+        if: ${{ matrix.os == 'macos-15' && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
+        # TMPDIR is a folder of the runner that the upload step below can name: the test writes its
+        # renders into <temp dir>/plodo-snapshots.
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: cargo test -p plodo-app --test snapshots
+      - name: Headless tree and trace tests
+        if: ${{ matrix.os == 'macos-15' && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
+        run: cargo test -p plodo-app --test tree --test flows --test overlay_trace --test cli
+      - name: Upload diff images
+        if: ${{ failure() && matrix.os == 'macos-15' && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-diffs
+          # The renders of the failed run (PNG and tree JSON per scene and size), as the snapshot test
+          # wrote them under TMPDIR above.
+          path: ${{ runner.temp }}/plodo-snapshots/
+          if-no-files-found: ignore
+
+  linux-build:
+    name: linux build (not required)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: presenter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System packages
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon0 libwayland-client0
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: presenter
+          key: rune-${{ hashFiles('presenter/Cargo.toml') }}
+      - run: cargo build --workspace

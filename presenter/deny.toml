@@ -1,0 +1,38 @@
+# cargo-deny configuration for the plodo presenter workspace.
+# Run: cargo deny check   (advisories, licences, bans, sources)
+
+# Only the four shipped targets are checked. webpki-root-certs (CDLA-Permissive-2.0) is pulled in
+# only for platforms the app is not built for, so its licence is deliberately not on the allow list.
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+
+[advisories]
+# Unmaintained/unsound/yanked advisories are reported; known vulnerabilities always fail.
+yanked = "deny"
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "MPL-2.0",
+    "CC0-1.0",
+    "OFL-1.1",
+]
+# Workspace crates are publish = false and carry the project's own licence; they are not third-party.
+private = { ignore = true }
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/anomalyco/rune"]

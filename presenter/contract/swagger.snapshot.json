@@ -1,0 +1,373 @@
+{
+  "components": {
+    "schemas": {
+      "AccessToken": {
+        "additionalProperties": false,
+        "properties": {
+          "expires": {
+            "description": "A JWT token expiry time in seconds",
+            "format": "int32",
+            "type": "integer"
+          },
+          "token": {
+            "description": "A JWT token for authentication. Must be presented in the Authorization header on all requests in the session",
+            "nullable": true,
+            "type": "string"
+          },
+          "type": {
+            "description": "Type of token",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Asset": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "nullable": true,
+            "type": "string"
+          },
+          "releaseDate": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CastVoteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "vote": {
+            "description": "A vote in a session. Votes must be valid Unicode emojis",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "CreateSessionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "votingOptions": {
+            "description": "A list of valid votes. Votes must be valid Unicode emojis",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "CreateSessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": {
+            "$ref": "#/components/schemas/AccessToken"
+          },
+          "sessionId": {
+            "description": "The ID of the created session",
+            "nullable": true,
+            "type": "string"
+          },
+          "userId": {
+            "description": "The provided ID of the user hosting the session",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "GetAppVersionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "macOS": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "version": {
+            "description": "The version requested",
+            "nullable": true,
+            "type": "string"
+          },
+          "windows": {
+            "$ref": "#/components/schemas/Asset"
+          }
+        },
+        "type": "object"
+      },
+      "JoinSessionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": {
+            "$ref": "#/components/schemas/AccessToken"
+          },
+          "userId": {
+            "description": "The provided ID of the user connected",
+            "format": "uuid",
+            "type": "string"
+          },
+          "votingOptions": {
+            "description": "The options allowed in this session.\r\nOptions are represented as Unicode emoji characters",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "oauth2": {
+        "bearerFormat": "JWT",
+        "description": "JWT Authorization header using the Bearer scheme. \r\n\r\n Enter 'Bearer' [space] and then your token in the text input below.\r\n\r\nExample: \"Bearer 12345abcdef\"",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "contact": {
+      "email": "larslb@plodo.io",
+      "name": "Lars Baunwall"
+    },
+    "description": "Backend API for the plodo.io realtime audience feedback",
+    "license": {
+      "name": "Commercial"
+    },
+    "title": "plodo API",
+    "version": "1"
+  },
+  "openapi": "3.0.1",
+  "paths": {
+    "/v1/app/{appVersion}": {
+      "get": {
+        "parameters": [
+          {
+            "description": "The app version, defaults to latest",
+            "in": "path",
+            "name": "appVersion",
+            "required": true,
+            "schema": {
+              "default": "latest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAppVersionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAppVersionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetAppVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Get app configuration",
+        "tags": [
+          "App"
+        ]
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSessionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSessionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Create a new feedback session",
+        "tags": [
+          "Session"
+        ]
+      }
+    },
+    "/v1/sessions/{sessionId}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "oauth2": []
+          }
+        ],
+        "summary": "Close a feedback session (Auth roles: Host)",
+        "tags": [
+          "Session"
+        ]
+      }
+    },
+    "/v1/sessions/{sessionId}/audience": {
+      "post": {
+        "parameters": [
+          {
+            "description": "",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinSessionResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinSessionResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinSessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Add respondent to the session audience",
+        "tags": [
+          "Session"
+        ]
+      }
+    },
+    "/v1/sessions/{sessionId}/votes": {
+      "post": {
+        "parameters": [
+          {
+            "description": "",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastVoteRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastVoteRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastVoteRequest"
+              }
+            }
+          },
+          "description": ""
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "oauth2": []
+          }
+        ],
+        "summary": "Cast a vote in the feedback session (Auth roles: Audience)",
+        "tags": [
+          "Session"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "Bearer": []
+    }
+  ]
+}

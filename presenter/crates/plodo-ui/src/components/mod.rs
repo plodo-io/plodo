@@ -1,0 +1,14 @@
+//! Reusable components; each file is filled by one later task.
+
+pub mod button;
+pub mod dropdown;
+pub mod emoji;
+pub mod footer;
+pub mod group;
+pub mod icon;
+pub mod pill;
+pub mod select;
+pub mod sparkline;
+pub mod stat_card;
+pub mod switch;
+pub mod tabs;

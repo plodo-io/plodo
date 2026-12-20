@@ -1,0 +1,15 @@
+[package]
+name = "plodo-ui"
+description = "Design tokens, fonts and components of the plodo presenter UI"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+plodo-core.workspace = true
+rune.workspace = true
+
+[lints]
+workspace = true

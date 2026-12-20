@@ -1,0 +1,27 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Developer task runner for the plodo presenter workspace (`cargo xtask --help`)."
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek = "3.0.0"
+plodo-api.workspace = true
+reqwest = { workspace = true, default-features = true, features = ["json"] }
+resvg = { version = "0.51.0", default-features = false }
+semver = "1.0.28"
+serde_json.workspace = true
+sha2 = "0.11.3"
+tokio = { workspace = true, features = ["rt", "time"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+plodo-mock.workspace = true
+serde_norway = "0.9.42"
+tokio = { workspace = true, features = ["macros", "rt", "time"] }

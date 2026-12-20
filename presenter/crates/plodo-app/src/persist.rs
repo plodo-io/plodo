@@ -1,0 +1,788 @@
+//! Saved preferences and session (plan 4.5): Rune's preferences file and credential store behind
+//! plodo-core's pure persistence code.
+//!
+//! * The preferences go through `rune::prefs::Prefs` (app id `io.plodo.presenter`). plodo-core's
+//!   `write_prefs` text is the one source of truth: its top-level members are stored one by one
+//!   as Rune prefs keys, and read back into the same text for `parse_prefs`.
+//! * The session token lives in the credential store ([`RuneStore`]), never in the file. Where
+//!   the OS has no store, [`FallbackStore`] keeps it in memory and the session is not resumed
+//!   after a restart (plan line 322).
+//! * Every write happens on a worker thread ([`Saver`]): the newest state wins, and a session
+//!   write happens at most once a second. [`flush`] writes what is pending (the app calls it at quit).
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use plodo_core::app::display::DisplayKey;
+use plodo_core::app::{AppEffect, Intent, Restored, State};
+use plodo_core::persist::{
+    CredentialStore, MemoryStore, Prefs, StoreError, clear_session, parse_prefs, restore_session,
+    save_session, write_prefs,
+};
+use plodo_core::session::Session;
+use rune::credentials::{CredentialError, Credentials};
+use rune::rune_json::{self, Value};
+
+use crate::app::Install;
+use crate::effects::{Group, register};
+use crate::log;
+
+/// The id of the preferences folder (and of the update and single-instance names).
+pub const APP_ID: &str = "io.plodo.presenter";
+/// The credential service name; the account is the session id.
+const SERVICE: &str = "io.plodo.presenter.session";
+/// The members of the preferences text that plodo-core knows.
+const KEYS: [&str; 4] = ["celebrate", "display", "session", "window"];
+/// The members this module writes. `window` belongs to a later task and is left alone.
+const OWNED: [&str; 3] = ["celebrate", "display", "session"];
+/// At most one write of a session per this long.
+const MIN_INTERVAL: Duration = Duration::from_secs(1);
+/// `flush` gives up after this long, so that quitting never hangs.
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// ---------------------------------------------------------------------------------------------
+// The credential store
+
+/// plodo-core's [`CredentialStore`] over Rune's credentials; the account name is the session id.
+/// Calls block: use it off the UI thread only.
+pub struct RuneStore {
+    creds: Credentials,
+}
+
+impl RuneStore {
+    /// The platform's store (Keychain, Credential Manager, Secret Service).
+    #[must_use]
+    pub fn system() -> Self {
+        Self::over(Credentials::system())
+    }
+
+    /// Over a given Rune store (a test passes `Credentials::memory()`).
+    #[must_use]
+    pub fn over(creds: Credentials) -> Self {
+        Self { creds }
+    }
+}
+
+fn map_err(e: CredentialError) -> StoreError {
+    match e {
+        CredentialError::Unsupported | CredentialError::Denied => StoreError::Unavailable,
+        other => StoreError::Failed(other.to_string()),
+    }
+}
+
+impl CredentialStore for RuneStore {
+    fn get(&self, id: &str) -> Result<Option<String>, StoreError> {
+        match self.creds.read_account(SERVICE, id).map_err(map_err)? {
+            Some(c) => Ok(String::from_utf8(c.secret().to_vec()).ok()),
+            None => Ok(None),
+        }
+    }
+    fn set(&self, id: &str, token: &str) -> Result<(), StoreError> {
+        self.creds
+            .write_account(SERVICE, id, token.as_bytes())
+            .map_err(map_err)
+    }
+    fn delete(&self, id: &str) -> Result<(), StoreError> {
+        self.creds
+            .delete_account(SERVICE, id)
+            .map(|_| ())
+            .map_err(map_err)
+    }
+}
+
+/// A durable store with memory behind it. When the durable store refuses a `set`, the token is
+/// kept in memory for this run and `Err(Unavailable)` is returned, so plodo-core's
+/// `save_session` keeps no session in the file (it could not be resumed). Nothing reaches the
+/// user: the failure is logged once.
+pub struct FallbackStore {
+    primary: Box<dyn CredentialStore + Send + Sync>,
+    memory: MemoryStore,
+    warned: AtomicBool,
+}
+
+impl FallbackStore {
+    /// Wraps `primary`.
+    #[must_use]
+    pub fn new(primary: Box<dyn CredentialStore + Send + Sync>) -> Self {
+        Self {
+            primary,
+            memory: MemoryStore::new(),
+            warned: AtomicBool::new(false),
+        }
+    }
+
+    fn warn_once(&self, what: &str, why: &StoreError) {
+        if !self.warned.swap(true, Ordering::Relaxed) {
+            log::warn(&format!(
+                "credential store not usable ({what}: {why}); the session will not be resumed after a restart"
+            ));
+        }
+    }
+}
+
+impl CredentialStore for FallbackStore {
+    fn get(&self, id: &str) -> Result<Option<String>, StoreError> {
+        match self.primary.get(id) {
+            Ok(Some(t)) => Ok(Some(t)),
+            Ok(None) => self.memory.get(id),
+            Err(e) => {
+                self.warn_once("read", &e);
+                self.memory.get(id)
+            }
+        }
+    }
+    fn set(&self, id: &str, token: &str) -> Result<(), StoreError> {
+        match self.primary.set(id, token) {
+            Ok(()) => self.memory.delete(id),
+            Err(e) => {
+                self.warn_once("write", &e);
+                self.memory.set(id, token)?;
+                Err(StoreError::Unavailable)
+            }
+        }
+    }
+    fn delete(&self, id: &str) -> Result<(), StoreError> {
+        let _ = self.memory.delete(id);
+        match self.primary.delete(id) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                self.warn_once("delete", &e);
+                Ok(())
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The preferences file
+
+/// Where the preferences file is.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    /// A fixed file (tests); `None`: Rune's place for `APP_ID` (`RUNE_PREFS_DIR` redirects it).
+    pub prefs_file: Option<PathBuf>,
+}
+
+impl Files {
+    fn open(&self) -> rune::prefs::Prefs {
+        match &self.prefs_file {
+            Some(p) => rune::prefs::Prefs::at(p.clone()),
+            None => rune::prefs::Prefs::open(APP_ID),
+        }
+    }
+}
+
+/// The saved preferences as plodo-core's type. A file that does not parse gives the defaults and
+/// one log line.
+fn read_prefs(rp: &rune::prefs::Prefs) -> (Prefs, bool) {
+    let members: Vec<(String, Value)> = KEYS
+        .iter()
+        .filter_map(|k| rp.get::<Value>(k).map(|v| ((*k).to_owned(), v)))
+        .collect();
+    let text = rune_json::to_string(&Value::Object(members)).unwrap_or_else(|_| "{}".into());
+    let (prefs, err) = parse_prefs(&text);
+    let ok = err.is_none();
+    if let Some(e) = err {
+        log::warn(&e.to_string());
+    }
+    (prefs, ok)
+}
+
+/// Writes the owned members that differ between `old` and `new`; the others are not touched.
+/// With no `old` (the file did not parse) every owned member is written or removed, which also
+/// replaces a member of the wrong type.
+fn write_changes(rp: &mut rune::prefs::Prefs, old: Option<&Prefs>, new: &Prefs) {
+    let members = |p: &Prefs| -> Vec<(String, Value)> {
+        let text = write_prefs(&Prefs {
+            window: None,
+            ..p.clone()
+        });
+        match rune_json::parse_owned(&text) {
+            Ok(v) => v.as_object().map(<[_]>::to_vec).unwrap_or_default(),
+            Err(_) => Vec::new(),
+        }
+    };
+    let (old, new) = (old.map(members), members(new));
+    for key in OWNED {
+        let a = old
+            .as_ref()
+            .map(|o| o.iter().find(|(k, _)| k == key).map(|(_, v)| v));
+        let b = new.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if a == Some(b) {
+            continue;
+        }
+        let res = match b {
+            Some(v) => rp.set(key, v),
+            None => rp.remove(key),
+        };
+        if let Err(e) = res {
+            log::warn(&format!("could not save the preference {key}: {e}"));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The writer thread
+
+/// A session with its token, or none.
+type SessionWithToken = Option<(Session, String)>;
+
+#[derive(Default)]
+struct Pending {
+    /// Set by `SavePrefs`: the celebrate switch and the display choice.
+    prefs: Option<(bool, Option<DisplayKey>)>,
+    /// Set by `SaveSession`: `Some(None)` clears the saved session.
+    session: Option<SessionWithToken>,
+}
+
+impl Pending {
+    fn any(&self) -> bool {
+        self.prefs.is_some() || self.session.is_some()
+    }
+}
+
+#[derive(Default)]
+struct Inner {
+    pending: Pending,
+    /// A `SavePrefs` is waiting: no throttle.
+    urgent: bool,
+    flushing: u32,
+    busy: bool,
+    writes: usize,
+    stop: bool,
+    last: Option<Instant>,
+}
+
+type Shared = (Mutex<Inner>, Condvar);
+
+/// Hands saves to a worker thread. The newest pending state wins.
+pub struct Saver {
+    shared: Arc<Shared>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Saver {
+    /// Starts the worker. `min_interval` is the least time between two writes of a session.
+    ///
+    /// # Panics
+    /// If the OS gives no thread.
+    #[must_use]
+    pub fn new(
+        files: Files,
+        store: Arc<dyn CredentialStore + Send + Sync>,
+        min_interval: Duration,
+    ) -> Self {
+        let shared: Arc<Shared> = Arc::default();
+        let worker = {
+            let shared = shared.clone();
+            std::thread::Builder::new()
+                .name("plodo-persist".into())
+                .spawn(move || worker_loop(&shared, &files, store.as_ref(), min_interval))
+                .expect("a thread for saving")
+        };
+        Self {
+            shared,
+            worker: Some(worker),
+        }
+    }
+
+    /// Takes what an effect needs from the state, at once, and hands it to the worker.
+    pub fn on_effect(&self, effect: &AppEffect, state: &State) {
+        match effect {
+            AppEffect::SavePrefs => {
+                self.submit_prefs(state.celebrate, state.preferred_display().cloned());
+            }
+            AppEffect::SaveSession => {
+                let m = &state.machine;
+                let with_token = m.session().cloned().zip(m.token().map(str::to_owned));
+                self.submit_session(with_token);
+            }
+            _ => {}
+        }
+    }
+
+    /// Queues the celebrate switch and the display choice.
+    pub fn submit_prefs(&self, celebrate: bool, display: Option<DisplayKey>) {
+        let (m, cv) = &*self.shared;
+        let mut g = lock(m);
+        g.pending.prefs = Some((celebrate, display));
+        g.urgent = true;
+        cv.notify_all();
+    }
+
+    /// Queues the session and its token, or the clearing of both.
+    pub fn submit_session(&self, session: SessionWithToken) {
+        let (m, cv) = &*self.shared;
+        lock(m).pending.session = Some(session);
+        cv.notify_all();
+    }
+
+    /// Writes what is pending now and returns when it is on disk (at most `FLUSH_TIMEOUT`).
+    pub fn flush(&self) {
+        let (m, cv) = &*self.shared;
+        let mut g = lock(m);
+        g.flushing += 1;
+        cv.notify_all();
+        let end = Instant::now() + FLUSH_TIMEOUT;
+        while g.pending.any() || g.busy {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            g = cv
+                .wait_timeout(g, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        g.flushing -= 1;
+    }
+
+    /// How many write rounds the worker has done.
+    #[must_use]
+    pub fn writes(&self) -> usize {
+        lock(&self.shared.0).writes
+    }
+}
+
+impl Drop for Saver {
+    fn drop(&mut self) {
+        {
+            let (m, cv) = &*self.shared;
+            lock(m).stop = true;
+            cv.notify_all();
+        }
+        if let Some(w) = self.worker.take() {
+            let _ = w.join();
+        }
+    }
+}
+
+fn worker_loop(
+    shared: &Shared,
+    files: &Files,
+    store: &dyn CredentialStore,
+    min_interval: Duration,
+) {
+    let (m, cv) = shared;
+    let mut g = lock(m);
+    loop {
+        while !g.pending.any() {
+            if g.stop {
+                return;
+            }
+            g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+        if !g.urgent
+            && g.flushing == 0
+            && !g.stop
+            && let Some(last) = g.last
+            && last.elapsed() < min_interval
+        {
+            let left = min_interval - last.elapsed().min(min_interval);
+            g = cv
+                .wait_timeout(g, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+            continue;
+        }
+        let job = std::mem::take(&mut g.pending);
+        g.urgent = false;
+        g.busy = true;
+        drop(g);
+        write_job(files, store, job);
+        g = lock(m);
+        g.busy = false;
+        g.writes += 1;
+        g.last = Some(Instant::now());
+        cv.notify_all();
+    }
+}
+
+fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
+    let mut rp = files.open();
+    let (old, parsed) = read_prefs(&rp);
+    let mut new = old.clone();
+    if let Some((celebrate, display)) = job.prefs {
+        new.celebrate = celebrate;
+        new.display = display;
+    }
+    match job.session {
+        Some(Some((session, token))) => {
+            if let Err(e) = save_session(&mut new, store, &session, &token) {
+                log::warn(&format!("session not saved: {e}"));
+            }
+        }
+        Some(None) => {
+            if let Err(e) = clear_session(&mut new, store) {
+                log::warn(&format!("saved session token not removed: {e}"));
+            }
+        }
+        None => {}
+    }
+    write_changes(&mut rp, parsed.then_some(&old), &new);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start-up
+
+static SAVER: OnceLock<Saver> = OnceLock::new();
+
+/// Writes what is pending, for the app to call at quit. Does nothing before `install` or in a
+/// headless run.
+pub fn flush() {
+    if let Some(s) = SAVER.get() {
+        s.flush();
+    }
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// What is saved, as one `Restored`; `None` when nothing is saved. An expired token is not
+/// judged here: plodo-core's machine drops it and asks for the clearing.
+fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Option<Restored> {
+    let rp = files.open();
+    let (mut prefs, _) = read_prefs(&rp);
+    let session = restore_session(&mut prefs, store);
+    if prefs == Prefs::default() && session.is_none() {
+        return None;
+    }
+    Some(Restored {
+        celebrate: prefs.celebrate,
+        display: prefs.display,
+        session,
+        now,
+        // Not a finite number: the clock of the app model is left as it is.
+        t: f64::NAN,
+    })
+}
+
+/// Starts saving and restoring. A headless tooling run reads and writes nothing.
+pub fn install(ctx: &Install) {
+    if ctx.headless {
+        return;
+    }
+    let store: Arc<dyn CredentialStore + Send + Sync> =
+        Arc::new(FallbackStore::new(Box::new(RuneStore::system())));
+    let files = Files::default();
+    SAVER.get_or_init(|| Saver::new(files.clone(), store.clone(), MIN_INTERVAL));
+    // The handler is registered on the UI thread (the registry is thread-local): `update` runs
+    // there, in call order, so it is in place before the restore below lands.
+    ctx.app.update(|_, _| {
+        register(
+            Group::Saving,
+            Box::new(|effect, state, _| {
+                if let Some(s) = SAVER.get() {
+                    s.on_effect(effect, state);
+                }
+            }),
+        );
+    });
+    let app = ctx.app.clone();
+    let started = rune::task::spawn("plodo-restore", move || {
+        // Reading blocks (file, credential store): not on the UI thread.
+        if let Some(restored) = read_restored(&files, store.as_ref(), unix_now()) {
+            app.update(move |s, tx| crate::effects::dispatch(s, Intent::Restore(restored), tx));
+        }
+    });
+    if let Err(e) = started {
+        log::warn(&format!("could not start the restore: {e}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plodo_core::persist::FileStoreFake;
+    use plodo_core::session::VoteOption;
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let base = std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+            let n = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let p = base.join(format!(
+                "plodo-app-persist-{tag}-{}-{n}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+        fn files(&self) -> Files {
+            Files {
+                prefs_file: Some(self.0.join("prefs.json")),
+            }
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn b64url(s: &str) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut out = String::new();
+        for chunk in s.as_bytes().chunks(3) {
+            let n =
+                chunk.iter().fold(0u32, |a, b| (a << 8) | u32::from(*b)) << (8 * (3 - chunk.len()));
+            for i in 0..=chunk.len() {
+                out.push(char::from(A[((n >> (18 - 6 * i)) & 63) as usize]));
+            }
+        }
+        out
+    }
+
+    fn jwt(exp: i64) -> String {
+        format!("e30.{}.sigsecret", b64url(&format!(r#"{{"exp":{exp}}}"#)))
+    }
+
+    fn session(count: u64) -> Session {
+        Session {
+            id: "sess-1".into(),
+            options: vec![VoteOption {
+                emoji: "\u{1F44D}".into(),
+                count,
+            }],
+        }
+    }
+
+    fn display() -> DisplayKey {
+        DisplayKey {
+            name: "DP-1".into(),
+            position: (-1920, 0),
+            size: (1920, 1080),
+        }
+    }
+
+    fn saver(
+        dir: &TempDir,
+        store: Arc<dyn CredentialStore + Send + Sync>,
+        every: Duration,
+    ) -> Saver {
+        Saver::new(dir.files(), store, every)
+    }
+
+    fn file_text(dir: &TempDir) -> String {
+        std::fs::read_to_string(dir.0.join("prefs.json")).unwrap_or_default()
+    }
+
+    #[test]
+    fn persist_test_jwt_helper_is_decodable() {
+        assert!(!plodo_core::jwt::is_expired(
+            &jwt(2_000_000_000),
+            1_700_000_000
+        ));
+        assert!(plodo_core::jwt::is_expired(&jwt(1_000), 1_700_000_000));
+    }
+
+    #[test]
+    fn f8_celebrate_and_display_round_trip() {
+        let dir = TempDir::new("f8");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        {
+            let s = saver(&dir, store.clone(), Duration::ZERO);
+            s.submit_prefs(true, Some(display()));
+            s.flush();
+        }
+        let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
+        assert!(got.celebrate);
+        assert_eq!(got.display, Some(display()));
+        assert!(got.session.is_none());
+        // and back to off, display forgotten
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        s.submit_prefs(false, None);
+        s.flush();
+        assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
+    }
+
+    #[test]
+    fn f14_session_with_token_survives_a_restart_and_an_expired_one_is_dropped() {
+        let dir = TempDir::new("f14");
+        let creds = TempDir::new("f14c");
+        let live = jwt(2_000_000_000);
+        {
+            let store: Arc<dyn CredentialStore + Send + Sync> =
+                Arc::new(FileStoreFake::new(&creds.0));
+            let s = saver(&dir, store, Duration::ZERO);
+            s.submit_session(Some((session(3), live.clone())));
+            s.flush();
+        }
+        // "restart": new objects over the same folders
+        let store = FileStoreFake::new(&creds.0);
+        let got = read_restored(&dir.files(), &store, 1_700_000_000).expect("a session");
+        assert_eq!(got.session, Some((session(3), live)));
+
+        // The app model drops an expired token and asks for the clearing.
+        let mut state = State::new();
+        let mut r = read_restored(&dir.files(), &store, 1_700_000_000).unwrap();
+        r.session = Some((session(3), jwt(1_000)));
+        let fx = plodo_core::app::apply(&mut state, Intent::Restore(r));
+        assert!(state.session().is_none());
+        assert!(fx.contains(&AppEffect::SaveSession));
+        // the clearing removes the file part and the token
+        let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
+        s.on_effect(&AppEffect::SaveSession, &state);
+        s.flush();
+        assert!(read_restored(&dir.files(), &store, 0).is_none());
+        assert_eq!(store.get("sess-1").unwrap(), None);
+    }
+
+    #[test]
+    fn b13_token_is_not_in_the_preferences_file() {
+        let dir = TempDir::new("b13");
+        let creds = TempDir::new("b13c");
+        let token = jwt(2_000_000_000);
+        let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
+        s.submit_prefs(true, Some(display()));
+        s.submit_session(Some((session(1), token.clone())));
+        s.flush();
+        let text = file_text(&dir);
+        assert!(
+            text.contains("sess-1"),
+            "the session itself is saved: {text}"
+        );
+        assert!(
+            !text.contains(&token) && !text.contains("sigsecret"),
+            "{text}"
+        );
+        assert!(!text.to_lowercase().contains("token"), "{text}");
+    }
+
+    #[test]
+    fn persist_corrupt_file_gives_defaults() {
+        let dir = TempDir::new("bad");
+        std::fs::write(dir.0.join("prefs.json"), "{ this is not json").unwrap();
+        let store = MemoryStore::new();
+        assert!(read_restored(&dir.files(), &store, 0).is_none());
+        // a wrong type in a key is defaults too, not an error
+        std::fs::write(
+            dir.0.join("prefs.json"),
+            r#"{"celebrate":"yes","session":5}"#,
+        )
+        .unwrap();
+        assert!(read_restored(&dir.files(), &store, 0).is_none());
+        // and saving afterwards works
+        let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
+        s.submit_prefs(true, None);
+        s.flush();
+        assert!(read_restored(&dir.files(), &store, 0).unwrap().celebrate);
+    }
+
+    #[test]
+    fn persist_window_key_is_left_alone() {
+        let dir = TempDir::new("win");
+        std::fs::write(
+            dir.0.join("prefs.json"),
+            r#"{"window":{"position":[1,2],"size":[3,4]}}"#,
+        )
+        .unwrap();
+        let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
+        s.submit_prefs(true, None);
+        s.flush();
+        assert!(file_text(&dir).contains("window"));
+    }
+
+    #[test]
+    fn persist_ten_quick_session_saves_give_one_or_two_writes() {
+        let dir = TempDir::new("burst");
+        let creds = TempDir::new("burstc");
+        let store = Arc::new(FileStoreFake::new(&creds.0));
+        let s = saver(&dir, store.clone(), Duration::from_millis(400));
+        let token = jwt(2_000_000_000);
+        for n in 0..10 {
+            s.submit_session(Some((session(n), token.clone())));
+        }
+        s.flush();
+        assert!(s.writes() <= 2, "writes: {}", s.writes());
+        let got = read_restored(&dir.files(), store.as_ref(), 0).unwrap();
+        assert_eq!(got.session.unwrap().0, session(9), "the newest state wins");
+    }
+
+    #[test]
+    fn persist_save_effects_take_the_state_at_once() {
+        let dir = TempDir::new("fx");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        let mut state = State::new();
+        let _ = plodo_core::app::apply(&mut state, Intent::SetCelebrate(true));
+        s.on_effect(&AppEffect::SavePrefs, &state);
+        s.flush();
+        assert!(
+            read_restored(&dir.files(), store.as_ref(), 0)
+                .unwrap()
+                .celebrate
+        );
+    }
+
+    struct Down;
+    impl CredentialStore for Down {
+        fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+            Err(StoreError::Unavailable)
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable)
+        }
+        fn delete(&self, _: &str) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable)
+        }
+    }
+
+    #[test]
+    fn persist_unavailable_store_falls_back_to_memory_and_keeps_no_session_in_the_file() {
+        let dir = TempDir::new("down");
+        let store = Arc::new(FallbackStore::new(Box::new(Down)));
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        s.submit_prefs(true, None);
+        s.submit_session(Some((session(2), jwt(2_000_000_000))));
+        s.flush();
+        // this run still has the token in memory
+        assert!(store.get("sess-1").unwrap().is_some());
+        // but the file holds no session: after a restart there is nothing stale to clear
+        let text = file_text(&dir);
+        assert!(!text.contains("sess-1"), "{text}");
+        let fresh = FallbackStore::new(Box::new(Down));
+        let got = read_restored(&dir.files(), &fresh, 0).unwrap();
+        assert!(got.celebrate && got.session.is_none());
+    }
+
+    #[test]
+    fn persist_rune_store_round_trip_over_a_memory_credential_store() {
+        let store = RuneStore::over(Credentials::memory());
+        assert_eq!(store.get("a").unwrap(), None);
+        store.set("a", "tok").unwrap();
+        assert_eq!(store.get("a").unwrap().as_deref(), Some("tok"));
+        store.delete("a").unwrap();
+        store.delete("a").unwrap();
+        assert_eq!(store.get("a").unwrap(), None);
+    }
+
+    #[test]
+    fn persist_system_store_on_this_box_answers_or_is_unavailable() {
+        // Building a headless runtime makes `Credentials::system()` hand out Rune's in-process
+        // memory store for the rest of the process, so this never reaches the user's real
+        // Keychain, Credential Manager or Secret Service.
+        let _rt = crate::build_app().headless_runtime(crate::CONTENT, rune::Env::new(true, 1.0));
+        let store = FallbackStore::new(Box::new(RuneStore::system()));
+        let set = store.set("sys-test", "tok");
+        assert!(
+            set.is_ok() || set == Err(StoreError::Unavailable),
+            "{set:?}"
+        );
+        assert_eq!(store.get("sys-test").unwrap().as_deref(), Some("tok"));
+        store.delete("sys-test").unwrap();
+    }
+}

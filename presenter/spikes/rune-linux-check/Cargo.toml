@@ -1,0 +1,8 @@
+[package]
+name = "rune-linux-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+rune.workspace = true

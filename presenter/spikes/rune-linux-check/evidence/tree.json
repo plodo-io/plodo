@@ -1,0 +1,150 @@
+{
+  "t": 0.0,
+  "anim_t": 0.0,
+  "viewport": [
+    382.0,
+    674.0
+  ],
+  "scale": 2.0,
+  "dark_system": true,
+  "reduced_motion": false,
+  "time_scale": 1.0,
+  "animating": false,
+  "elements": [
+    {
+      "path": "#0",
+      "role": "group",
+      "rect": [
+        0.0,
+        0.0,
+        382.0,
+        674.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#121314ff",
+      "baseline": 360.88
+    },
+    {
+      "path": "#0/swatch",
+      "role": "group",
+      "rect": [
+        131.0,
+        280.88,
+        120.0,
+        80.0
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 12.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#4392f7ff",
+      "key": "swatch"
+    },
+    {
+      "path": "#0/#1",
+      "role": "text",
+      "rect": [
+        136.52,
+        376.88,
+        108.97,
+        16.25
+      ],
+      "opacity": 1.0,
+      "layerOpacity": 1.0,
+      "scale": 1.0,
+      "blur": 0.0,
+      "backdropBlur": 0.0,
+      "radius": 0.0,
+      "focusable": false,
+      "focused": false,
+      "focusVisible": false,
+      "inert": false,
+      "loopPhase": null,
+      "fill": "#00000000",
+      "text": "plodo rune check",
+      "color": "#eff0f2ff",
+      "textStyle": {
+        "size": 13.0,
+        "weight": 600.0,
+        "lineHeight": 16.25,
+        "tracking": 0.0,
+        "italic": false,
+        "family": "Inter"
+      },
+      "textSize": [
+        108.97,
+        16.25
+      ],
+      "baseline": 389.38,
+      "inkBounds": [
+        136.52,
+        376.88,
+        108.96,
+        16.25
+      ]
+    }
+  ],
+  "warnings": [],
+  "title": "rune-linux-check",
+  "accessibility": {
+    "bounds": [
+      0.0,
+      0.0,
+      382.0,
+      674.0
+    ],
+    "children": [
+      {
+        "bounds": [
+          131.0,
+          280.9,
+          120.0,
+          80.0
+        ],
+        "key": "swatch",
+        "role": "group"
+      },
+      {
+        "bounds": [
+          136.5,
+          376.9,
+          109.0,
+          16.3
+        ],
+        "name": "plodo rune check",
+        "role": "label"
+      },
+      {
+        "bounds": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "role": "status",
+        "states": [
+          "live-polite"
+        ]
+      }
+    ],
+    "name": "rune-linux-check",
+    "role": "window"
+  }
+}

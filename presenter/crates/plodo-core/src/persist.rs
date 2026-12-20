@@ -1,0 +1,437 @@
+//! Prefs and credentials persistence (plan 4.5, B13, F14, R11), framework-free.
+//!
+//! Data shapes, the credential-store trait with two fakes, the save/restore rules and the
+//! import of the old app's `celebrate` flag. Reading and writing the real files is not done here.
+//!
+//! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
+
+use crate::app::display::DisplayKey;
+use crate::session::Session;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Window placement.
+// OPEN: the plan gives no fields for `window: placement`; position and size are the minimum.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowPlacement {
+    /// Top-left corner, physical pixels.
+    pub position: (i32, i32),
+    /// Size, physical pixels.
+    pub size: (u32, u32),
+}
+
+/// What is saved in the settings file. Keys: `celebrate`, `display`, `session`, `window`.
+// OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
+// that is what is written. No schema version, by design.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    /// Celebration on or off.
+    pub celebrate: bool,
+    /// The chosen display.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display: Option<DisplayKey>,
+    /// The running session (without its token).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<Session>,
+    /// Window placement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPlacement>,
+}
+
+/// Prefs text that could not be read.
+#[derive(Debug, thiserror::Error)]
+#[error("prefs not readable, defaults used: {0}")]
+pub struct PrefsError(#[from] serde_json::Error);
+
+/// Parses prefs text. Missing keys take defaults, unknown keys are ignored. Text that is not
+/// valid prefs gives the defaults and the error for the caller to log.
+pub fn parse_prefs(text: &str) -> (Prefs, Option<PrefsError>) {
+    match serde_json::from_str::<Prefs>(text) {
+        Ok(p) => (p, None),
+        Err(e) => (Prefs::default(), Some(PrefsError(e))),
+    }
+}
+
+/// Writes prefs as JSON text.
+pub fn write_prefs(prefs: &Prefs) -> String {
+    serde_json::to_string_pretty(prefs).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Credential store failures.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StoreError {
+    /// There is no usable store (for example Linux without Secret Service).
+    #[error("credential store unavailable")]
+    Unavailable,
+    /// The store failed for another reason.
+    #[error("credential store failed: {0}")]
+    Failed(String),
+}
+
+/// Keeps one token per session id.
+pub trait CredentialStore {
+    /// The token of a session, if stored.
+    fn get(&self, session_id: &str) -> Result<Option<String>, StoreError>;
+    /// Stores or replaces the token.
+    fn set(&self, session_id: &str, token: &str) -> Result<(), StoreError>;
+    /// Removes the token; removing a missing one is fine.
+    fn delete(&self, session_id: &str) -> Result<(), StoreError>;
+}
+
+/// Tokens in memory only: the fallback where the OS has no store (R11). The session cannot be
+/// resumed after a restart.
+#[derive(Debug, Default)]
+pub struct MemoryStore(Mutex<BTreeMap<String, String>>);
+
+impl MemoryStore {
+    /// An empty store.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl CredentialStore for MemoryStore {
+    fn get(&self, id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.0.lock().unwrap().get(id).cloned())
+    }
+    fn set(&self, id: &str, token: &str) -> Result<(), StoreError> {
+        self.0.lock().unwrap().insert(id.into(), token.into());
+        Ok(())
+    }
+    fn delete(&self, id: &str) -> Result<(), StoreError> {
+        self.0.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+
+/// TEST FAKE, not a secure store: keeps the tokens as plain text in `credentials.json` inside a
+/// folder given by the caller, so a test can simulate a restart with a second object.
+#[derive(Debug)]
+pub struct FileStoreFake {
+    file: PathBuf,
+}
+
+impl FileStoreFake {
+    /// A store whose file lies in `dir` (created on the first write).
+    pub fn new(dir: &Path) -> Self {
+        Self {
+            file: dir.join("credentials.json"),
+        }
+    }
+
+    fn load(&self) -> Result<BTreeMap<String, String>, StoreError> {
+        match std::fs::read_to_string(&self.file) {
+            Ok(t) => serde_json::from_str(&t).map_err(|e| StoreError::Failed(e.to_string())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(_) => Err(StoreError::Unavailable),
+        }
+    }
+
+    fn save(&self, map: &BTreeMap<String, String>) -> Result<(), StoreError> {
+        if let Some(dir) = self.file.parent() {
+            std::fs::create_dir_all(dir).map_err(|_| StoreError::Unavailable)?;
+        }
+        let text = serde_json::to_string(map).map_err(|e| StoreError::Failed(e.to_string()))?;
+        std::fs::write(&self.file, text).map_err(|_| StoreError::Unavailable)
+    }
+}
+
+impl CredentialStore for FileStoreFake {
+    fn get(&self, id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.load()?.get(id).cloned())
+    }
+    fn set(&self, id: &str, token: &str) -> Result<(), StoreError> {
+        let mut map = self.load()?;
+        map.insert(id.into(), token.into());
+        self.save(&map)
+    }
+    fn delete(&self, id: &str) -> Result<(), StoreError> {
+        let mut map = self.load()?;
+        if map.remove(id).is_some() {
+            self.save(&map)?;
+        }
+        Ok(())
+    }
+}
+
+/// Saves the session into the prefs and its token into the store. If the store refuses, the
+/// prefs keep no session (it could not be resumed) and the error is returned for logging.
+pub fn save_session(
+    prefs: &mut Prefs,
+    store: &dyn CredentialStore,
+    session: &Session,
+    token: &str,
+) -> Result<(), StoreError> {
+    let old = prefs.session.take();
+    if let Some(old) = old.filter(|o| o.id != session.id) {
+        let _ = store.delete(&old.id);
+    }
+    store.set(&session.id, token)?;
+    prefs.session = Some(session.clone());
+    Ok(())
+}
+
+/// Forgets the saved session and its token. The prefs are cleared even if the store fails.
+pub fn clear_session(prefs: &mut Prefs, store: &dyn CredentialStore) -> Result<(), StoreError> {
+    match prefs.session.take() {
+        Some(s) => store.delete(&s.id),
+        None => Ok(()),
+    }
+}
+
+/// The saved session with its token, or nothing. If the prefs have a session but the store has
+/// no token for it (or is unavailable), the saved session is cleared. Expiry is not checked
+/// here: the state machine does that at `Event::AppStart`.
+pub fn restore_session(
+    prefs: &mut Prefs,
+    store: &dyn CredentialStore,
+) -> Option<(Session, String)> {
+    let session = prefs.session.clone()?;
+    match store.get(&session.id) {
+        Ok(Some(token)) => Some((session, token)),
+        _ => {
+            prefs.session = None;
+            None
+        }
+    }
+}
+
+/// The `celebrate` value of the old app's saved JSON; anything unexpected gives `None`.
+///
+/// INFERRED: vuex-electron keeps the store state in electron-store; the state either is the
+/// top-level object or sits under a `vuex` key. Both are accepted.
+pub fn import_old_celebrate(text: &str) -> Option<bool> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let obj = v.as_object()?;
+    let state = match obj.get("celebrate") {
+        Some(_) => obj,
+        None => obj.get("vuex")?.as_object()?,
+    };
+    state.get("celebrate")?.as_bool()
+}
+
+#[cfg(test)]
+mod persist_tests {
+    use super::*;
+    use crate::machine::{Event, SessionMachine, step};
+    use crate::session::VoteOption;
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
+    struct TempDir(PathBuf);
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let n = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let p = std::env::temp_dir()
+                .join(format!("plodo-persist-{tag}-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&p).unwrap();
+            Self(p)
+        }
+    }
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct Unavailable;
+    impl CredentialStore for Unavailable {
+        fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+            Err(StoreError::Unavailable)
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable)
+        }
+        fn delete(&self, _: &str) -> Result<(), StoreError> {
+            Err(StoreError::Unavailable)
+        }
+    }
+
+    fn jwt(exp: i64) -> String {
+        format!(
+            "e30.{}.sig",
+            URL_SAFE_NO_PAD.encode(format!(r#"{{"exp":{exp}}}"#))
+        )
+    }
+
+    fn session() -> Session {
+        Session {
+            id: "sess-1".into(),
+            options: vec![
+                VoteOption {
+                    emoji: "\u{1F44D}".into(),
+                    count: 3,
+                },
+                VoteOption {
+                    emoji: "\u{2764}\u{FE0F}".into(),
+                    count: 0,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn persist_defaults_and_bad_input() {
+        let want = Prefs::default();
+        assert!(!want.celebrate);
+        for t in ["{}", r#"{"unknown": [1,2], "celebrate": false}"#] {
+            let (p, e) = parse_prefs(t);
+            assert_eq!(p, want);
+            assert!(e.is_none());
+        }
+        let (p, e) = parse_prefs(r#"{"celebrate": true}"#);
+        assert!(p.celebrate && p.session.is_none() && e.is_none());
+        for t in [
+            "",
+            "not json",
+            "[1]",
+            r#"{"celebrate": "yes"}"#,
+            r#"{"session": 5}"#,
+        ] {
+            let (p, e) = parse_prefs(t);
+            assert_eq!(p, want, "{t}");
+            assert!(e.is_some(), "{t}");
+        }
+    }
+
+    #[test]
+    fn persist_keys_and_display_round_trip() {
+        let prefs = Prefs {
+            celebrate: true,
+            display: Some(DisplayKey {
+                name: "DP-1".into(),
+                position: (-1920, 0),
+                size: (1920, 1080),
+            }),
+            session: Some(session()),
+            window: Some(WindowPlacement {
+                position: (10, 20),
+                size: (300, 200),
+            }),
+        };
+        let text = write_prefs(&prefs);
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["celebrate", "display", "session", "window"]);
+        assert_eq!(v["display"]["name"], "DP-1");
+        assert_eq!(v["session"]["id"], "sess-1");
+        let (back, e) = parse_prefs(&text);
+        assert!(e.is_none());
+        assert_eq!(back, prefs);
+    }
+
+    #[test]
+    fn b13_token_not_in_prefs() {
+        let token = jwt(2_000_000_000);
+        let store = MemoryStore::new();
+        let mut prefs = Prefs::default();
+        save_session(&mut prefs, &store, &session(), &token).unwrap();
+        assert!(prefs.session.is_some());
+        let text = write_prefs(&prefs);
+        assert!(!text.contains(&token));
+        assert!(!text.contains("sig"));
+        assert_eq!(
+            store.get("sess-1").unwrap().as_deref(),
+            Some(token.as_str())
+        );
+    }
+
+    #[test]
+    fn f14_session_round_trip_file_store() {
+        let dir = TempDir::new("f14");
+        let token = jwt(2_000_000_000);
+        let mut prefs = Prefs::default();
+        save_session(&mut prefs, &FileStoreFake::new(&dir.0), &session(), &token).unwrap();
+        let (mut prefs, _) = parse_prefs(&write_prefs(&prefs));
+        let (s, t) = restore_session(&mut prefs, &FileStoreFake::new(&dir.0)).unwrap();
+        assert_eq!(s, session());
+        assert_eq!(s.options[0].count, 3);
+        assert_eq!(t, token);
+        // clearing removes both halves
+        let store = FileStoreFake::new(&dir.0);
+        clear_session(&mut prefs, &store).unwrap();
+        assert!(prefs.session.is_none());
+        assert_eq!(store.get("sess-1").unwrap(), None);
+        assert!(restore_session(&mut prefs, &store).is_none());
+    }
+
+    #[test]
+    fn f14_expired_token_dropped_at_app_start() {
+        let dir = TempDir::new("f14x");
+        let now = 1_700_000_000;
+        let store = FileStoreFake::new(&dir.0);
+        let mut prefs = Prefs::default();
+        save_session(&mut prefs, &store, &session(), &jwt(now - 1)).unwrap();
+        let (session, token) = restore_session(&mut prefs, &store).unwrap();
+        let mut m = SessionMachine::new();
+        step(
+            &mut m,
+            Event::AppStart {
+                session,
+                token,
+                now,
+            },
+        );
+        assert!(m.session().is_none());
+        assert!(m.notice().is_some());
+    }
+
+    #[test]
+    fn r11_memory_store_does_not_survive_restart() {
+        let mut prefs = Prefs::default();
+        save_session(
+            &mut prefs,
+            &MemoryStore::new(),
+            &session(),
+            &jwt(2_000_000_000),
+        )
+        .unwrap();
+        let (mut prefs, _) = parse_prefs(&write_prefs(&prefs));
+        assert!(prefs.session.is_some());
+        assert!(restore_session(&mut prefs, &MemoryStore::new()).is_none());
+        assert!(prefs.session.is_none(), "stale saved session is cleared");
+    }
+
+    #[test]
+    fn persist_unavailable_store() {
+        let mut prefs = Prefs::default();
+        let r = save_session(&mut prefs, &Unavailable, &session(), "t");
+        assert_eq!(r, Err(StoreError::Unavailable));
+        assert!(prefs.session.is_none());
+        prefs.session = Some(session());
+        assert!(restore_session(&mut prefs, &Unavailable).is_none());
+        assert!(prefs.session.is_none());
+        let none = restore_session(&mut Prefs::default(), &MemoryStore::new());
+        assert!(none.is_none());
+    }
+
+    #[test]
+    fn persist_import_old_celebrate() {
+        // INFERRED: shapes from presenter-app/src/store/index.js state; no real file available.
+        let flat = r#"{"celebrate":true,"audience":0,"accessToken":"x","session":{"id":"","options":[]},
+            "screens":[],"celebrationScreen":0,"stream":{"connected":false}}"#;
+        assert_eq!(import_old_celebrate(flat), Some(true));
+        assert_eq!(
+            import_old_celebrate(r#"{"vuex":{"celebrate":false}}"#),
+            Some(false)
+        );
+        for t in [
+            "",
+            "nope",
+            "[]",
+            "{}",
+            r#"{"celebrate":"yes"}"#,
+            r#"{"vuex":5}"#,
+            r#"{"celebrate":1}"#,
+        ] {
+            assert_eq!(import_old_celebrate(t), None, "{t}");
+        }
+    }
+}

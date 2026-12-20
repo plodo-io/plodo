@@ -1,0 +1,211 @@
+//! The celebration overlay: one element per live emoji particle, moved every frame through `Live`
+//! values, so the view is rebuilt only when a particle is added or removed.
+//!
+//! The motion is the pure model of `plodo_core::particles` (`pose`); this module is the Rune side.
+//! While nothing is alive no frame is asked for (bug B5: the old app looped for ever).
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use plodo_core::particles::{DEFAULT_CAP, Particle, Rng, pose};
+use rune::{Cx, El, Live, Tx, el};
+
+use crate::components::emoji::emoji_pixels;
+
+/// Edge of a particle element in points (the 144 px bitmap drawn at 72 pt).
+pub const SPRITE_PT: f32 = 72.0;
+
+/// One live particle: the model and the two live values its element is bound to.
+struct Sprite {
+    key: String,
+    model: Particle,
+    offset: Live<[f32; 2]>,
+    scale: Live<f32>,
+    opacity: Live<f32>,
+    /// Reduced motion when it spawned: the particle stays at its spawn point and only fades.
+    still: bool,
+}
+
+/// Seconds a reduced-motion emoji lives (fade in to half, fade out to the end).
+// OPEN: the plan gives only the cap of 600 ms; the linear in-and-out curve is chosen here.
+pub const REDUCED_LIFE_S: f64 = 0.6;
+
+/// Opacity of a still emoji `age` seconds after spawn; `None` once it is gone.
+fn still_opacity(age: f64) -> Option<f32> {
+    if !(0.0..REDUCED_LIFE_S).contains(&age) {
+        return None;
+    }
+    let half = REDUCED_LIFE_S / 2.0;
+    Some((1.0 - (age - half).abs() / half) as f32)
+}
+
+/// State of the overlay.
+pub struct Celebration {
+    sprites: Vec<Sprite>,
+    cap: usize,
+    next_id: u64,
+    rng: Rng,
+    size: (f32, f32),
+    builds: Rc<Cell<u32>>,
+    /// The reduced-motion setting as `view` last saw it (or `set_reduced_motion` set it).
+    reduced: Cell<bool>,
+}
+
+impl Celebration {
+    /// An empty overlay of `size` points; `seed` fixes the random source.
+    pub fn new(size: (f32, f32), seed: u64) -> Self {
+        Self {
+            sprites: Vec::new(),
+            cap: DEFAULT_CAP,
+            next_id: 0,
+            rng: Rng::new(seed),
+            size,
+            builds: Rc::new(Cell::new(0)),
+            reduced: Cell::new(false),
+        }
+    }
+
+    /// Sets reduced motion by hand. Not needed in the app: `view` reads `Cx::is_reduced_motion()`
+    /// on every build, and the first build comes before the first vote.
+    pub fn set_reduced_motion(&mut self, on: bool) {
+        self.reduced.set(on);
+    }
+
+    /// Spawns one particle for emoji `id` at the clock of `tx` and arms the first frame.
+    /// An unknown id does nothing and returns false. Above the cap the oldest particle goes (B7).
+    pub fn spawn(&mut self, id: &str, tx: &mut Tx) -> bool {
+        if emoji_pixels(id).is_none() {
+            return false;
+        }
+        let t = tx.clock();
+        let (u1, u2, u3) = (
+            self.rng.next_f64(),
+            self.rng.next_f64(),
+            self.rng.next_f64(),
+        );
+        let model = Particle::spawn(
+            id,
+            t,
+            f64::from(self.size.0),
+            f64::from(self.size.1),
+            u1,
+            u2,
+            u3,
+        );
+        let still = self.reduced.get();
+        let (x, y, s) = if still {
+            (model.x0, model.y0, 1.0)
+        } else {
+            pose(&model, t).map_or((model.x0, model.y0, 1.0), |p| (p.x, p.y, p.scale))
+        };
+        self.sprites.push(Sprite {
+            key: format!("celebration-{}", self.next_id),
+            model,
+            offset: Live::new(top_left(x, y)),
+            scale: Live::new(s as f32),
+            opacity: Live::new(if still { 0.0 } else { 1.0 }),
+            still,
+        });
+        self.next_id += 1;
+        self.trim();
+        tx.wake_after(Duration::ZERO);
+        true
+    }
+
+    fn trim(&mut self) {
+        let over = self.sprites.len().saturating_sub(self.cap);
+        self.sprites.drain(..over);
+    }
+
+    /// Sets the size of the surface in points (affects particles spawned from now on).
+    pub fn set_size(&mut self, size: (f32, f32)) {
+        self.size = size;
+    }
+
+    /// Sets the cap (`DEFAULT_CAP`, or `CPU_PAINTER_CAP` without a GPU); the oldest go if over it.
+    pub fn set_cap(&mut self, cap: usize) {
+        self.cap = cap;
+        self.trim();
+    }
+
+    /// Removes every particle.
+    pub fn clear(&mut self) {
+        self.sprites.clear();
+    }
+
+    /// Number of live particles.
+    pub fn len(&self) -> usize {
+        self.sprites.len()
+    }
+
+    /// True when no particle is alive.
+    pub fn is_empty(&self) -> bool {
+        self.sprites.is_empty()
+    }
+
+    /// A shared counter of how many times `view` ran; reading it does not disturb the runtime
+    /// (tests count rebuilds with it).
+    pub fn view_build_counter(&self) -> Rc<Cell<u32>> {
+        Rc::clone(&self.builds)
+    }
+}
+
+fn top_left(x: f64, y: f64) -> [f32; 2] {
+    [x as f32 - SPRITE_PT / 2.0, y as f32 - SPRITE_PT / 2.0]
+}
+
+/// The view: a transparent root filling the surface and one pinned 72 pt element per particle,
+/// bound to its `Live` offset and scale. Nothing in it is focusable, hit-testable or accessible.
+pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
+    c.builds.set(c.builds.get() + 1);
+    c.reduced.set(cx.is_reduced_motion());
+    let mut root = el().w_full().h_full().inert().a11y_hidden();
+    for p in &c.sprites {
+        let mut sprite = el()
+            .key(p.key.as_str())
+            .size(SPRITE_PT, SPRITE_PT)
+            .pin(Some(0.0), Some(0.0), None, None)
+            .live_offset(&p.offset)
+            .live_scale(&p.scale)
+            .live_opacity(&p.opacity);
+        if let Some(pixels) = emoji_pixels(&p.model.emoji) {
+            sprite = sprite.pixels(pixels);
+        }
+        root = root.child(sprite);
+    }
+    root
+}
+
+/// Frame poll: culls the particles past their end, moves the others to their pose at `t`, and asks
+/// for the next frame only while some are alive. Returns true only when a particle was removed
+/// (the view must be rebuilt); additions are the caller's: `spawn` runs inside an update.
+pub fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
+    let before = c.sprites.len();
+    c.sprites.retain(|p| {
+        if p.still {
+            return match still_opacity(t - p.model.t_spawn) {
+                Some(o) => {
+                    p.opacity.set(o);
+                    true
+                }
+                None => false,
+            };
+        }
+        match pose(&p.model, t) {
+            Some(po) => {
+                p.offset.set(top_left(po.x, po.y));
+                p.scale.set(po.scale as f32);
+                true
+            }
+            None => false,
+        }
+    });
+    if !c.sprites.is_empty() {
+        tx.wake_after(Duration::ZERO);
+    }
+    c.sprites.len() != before
+}
+
+#[cfg(test)]
+mod tests;

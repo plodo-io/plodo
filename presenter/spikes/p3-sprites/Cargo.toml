@@ -1,0 +1,17 @@
+[package]
+name = "p3-sprites"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+plodo-core = { version = "2.0.0-dev.0", path = "../../crates/plodo-core" }
+rune.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dev-dependencies]
+frame-check = { path = "../frame-check" }
