@@ -15,9 +15,15 @@ screen on top of the slides, and the presenter's window keeps a running count fo
 Nobody needs an account, and the audience needs no app.
 
 <p align="center">
-  <img src="web/public/app-setup.png" width="300" alt="The presenter app, setting up a session" />
-  <img src="web/public/app-session.png" width="300" alt="The presenter app during a session" />
+  <img src="web/src/client/assets/app-setup.png" width="300" alt="The presenter app, setting up a session" />
+  <img src="web/src/client/assets/app-session.png" width="300" alt="The presenter app during a session" />
 </p>
+
+## Get the presenter app
+
+The download buttons on [plodo.io](https://www.plodo.io) link to the latest release under
+[Releases](https://github.com/plodo-io/plodo/releases), which is still the Electron presenter 1.0.1 for macOS and Windows.
+Installers of the Rust presenter are not published yet; until they are, build it from `presenter/` (see below).
 
 ## What is in this repository
 
