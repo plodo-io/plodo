@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn pill_tag_height_and_addon_whenever_a_session_exists() {
-        let h = 2.0 * crate::theme::rem(0.75);
+        let h = 2.0 * crate::fonts::style(Role::Tag).size;
         for (pill, ..) in STATES {
             let rt = rt_with(pill);
             let t = info(&rt, "pill").unwrap().rect;

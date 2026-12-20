@@ -62,12 +62,46 @@ pub fn select<S: 'static>(
     on_close: impl Fn(&mut S, &mut Tx) + 'static,
     on_choose: impl Fn(&mut S, &mut Tx, usize) + 'static,
 ) -> El {
+    let mut open_list = None;
+    let root = select_with(
+        key,
+        name,
+        labels,
+        chosen,
+        chevron,
+        open,
+        on_toggle,
+        on_close,
+        on_choose,
+        |list| open_list = Some(list),
+    );
+    match open_list {
+        Some(list) => root.child(list),
+        None => root,
+    }
+}
+
+/// [`select`], but the open list is handed to `place` instead of being a child of the returned trigger row: the
+/// caller mounts it where it draws above its siblings and is not clipped (an anchored overlay draws in tree order).
+#[allow(clippy::too_many_arguments)]
+pub fn select_with<S: 'static>(
+    key: &str,
+    name: &str,
+    labels: &[String],
+    chosen: Option<usize>,
+    chevron: El,
+    open: bool,
+    on_toggle: impl Fn(&mut S, &mut Tx) + 'static,
+    on_close: impl Fn(&mut S, &mut Tx) + 'static,
+    on_choose: impl Fn(&mut S, &mut Tx, usize) + 'static,
+    place: impl FnOnce(El),
+) -> El {
     let trigger_key = format!("{key}-trigger");
     let shown = chosen.and_then(|i| labels.get(i)).map(String::as_str);
     let on_toggle = Rc::new(on_toggle);
     let toggle_key = Rc::clone(&on_toggle);
 
-    let font_px = rem(1.0);
+    let font_px = fonts::style(Role::Body).size;
     let label = text(shown.unwrap_or(strings::SCREEN_PLACEHOLDER))
         .key(format!("{key}-text"))
         .font(fonts::style(Role::Body))
@@ -112,9 +146,8 @@ pub fn select<S: 'static>(
         );
     let trigger = focus_ring(trigger);
 
-    let mut root = row().key(key).child(trigger);
     if open {
-        root = root.child(list(
+        place(list(
             key,
             &trigger_key,
             name,
@@ -124,7 +157,7 @@ pub fn select<S: 'static>(
             on_choose,
         ));
     }
-    root
+    row().key(key).child(trigger)
 }
 
 fn list<S: 'static>(
@@ -261,7 +294,7 @@ mod tests {
         );
         let trig = info(&rt, "sel-trigger");
         assert!(
-            (trig.rect[3] - T.control.height(rem(1.0))).abs() < 0.01,
+            (trig.rect[3] - T.control.height(fonts::style(Role::Body).size)).abs() < 0.01,
             "height {}",
             trig.rect[3]
         );

@@ -413,7 +413,13 @@ fn known(id: &str) -> bool {
     KNOWN_DIFFERENCES.iter().any(|(k, _)| *k == id)
 }
 
+// The references are the old app's screenshots at its 11 pt body. macOS draws text at its own 13 pt body
+// (`plodo_ui::theme::TYPE_SCALE`, owner decision 2026-12-20), so the boxes differ there by design: run it elsewhere.
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS text is scaled to a 13 pt body, the references are the old 11 pt app"
+)]
 fn snapshots_references_match_within_the_known_differences() {
     let mut failed = Vec::new();
     for scene in ["setup-3", "session-live"] {

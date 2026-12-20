@@ -15,7 +15,7 @@ use crate::components::emoji::emoji_inline;
 use crate::components::footer::footer;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
 use crate::components::pill::status_pill;
-use crate::components::select::select;
+use crate::components::select::select_with;
 use crate::components::tabs::{Tab, tab_bar};
 use crate::fonts::{self, Role};
 use crate::theme::{LINE_HEIGHT_TITLE, T, rem};
@@ -52,6 +52,18 @@ thread_local! {
     static OPEN_SELECT: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
+thread_local! {
+    /// Overlays (menus) built by the screen during this `root` call, to be mounted at the window root.
+    // An anchored overlay draws in tree order, so inside the screen later siblings and the footer would paint over it,
+    // and the scroll box around the screen would clip it: `root` mounts these last, outside both.
+    static LIFTED: std::cell::RefCell<Vec<El>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Hands an anchored overlay built inside a screen to `root`, which mounts it above the whole window.
+pub(crate) fn lift(overlay: El) {
+    LIFTED.with(|l| l.borrow_mut().push(overlay));
+}
+
 fn select_is_open(key: &'static str) -> bool {
     OPEN_SELECT.with(|c| c.get() == Some(key))
 }
@@ -69,9 +81,10 @@ pub(crate) fn body(t: impl Into<String>) -> El {
 
 /// A heading: `size_rem` bold in the strong text colour (`title is-5` is 1.25 rem, `title is-6` 1 rem).
 pub(crate) fn heading(t: &str, size_rem: f32) -> El {
-    let style = TextStyle::new(rem(size_rem), 700.0)
+    let px = crate::theme::type_px(rem(size_rem), 0.0);
+    let style = TextStyle::new(px, 700.0)
         .family(Family::Named(fonts::QUICKSAND))
-        .lh(rem(size_rem) * LINE_HEIGHT_TITLE);
+        .lh(px * LINE_HEIGHT_TITLE);
     text(t.to_string())
         .font(style)
         .color(T.colors.text_strong.color())
@@ -117,7 +130,7 @@ pub(crate) fn display_select(s: &State, key: &'static str, name: &str, dispatch:
     let chosen = s
         .chosen_display()
         .and_then(|c| keys.iter().position(|k| k == c));
-    select(
+    select_with(
         key,
         name,
         &labels,
@@ -134,6 +147,7 @@ pub(crate) fn display_select(s: &State, key: &'static str, name: &str, dispatch:
             }
             set_select_open(None);
         },
+        lift,
     )
 }
 
@@ -286,6 +300,7 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             dispatch(st, Intent::GoTab(Route::Settings), tx);
         },
     );
+    LIFTED.with(|l| l.borrow_mut().clear());
     let screen = match s.route {
         Route::Setup => setup::view(s, cx, dispatch),
         Route::Session => session::view(s, cx, dispatch),
@@ -311,7 +326,7 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         icon(Icons::Undo, ICON_PX, T.colors.primary.color()),
         go(dispatch, Intent::Reconnect),
     );
-    col()
+    let mut window = col()
         .key("root")
         .w_full()
         .h_full()
@@ -319,5 +334,9 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .child(tabs)
         .child(notice(s, dispatch))
         .child(content)
-        .child(footer("footer", logo(LOGO_PX), pill))
+        .child(footer("footer", logo(LOGO_PX), pill));
+    for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
+        window = window.child(overlay);
+    }
+    window
 }

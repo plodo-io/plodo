@@ -120,7 +120,20 @@ fn theme_shadows_tabs_motion_window() {
 
 #[test]
 fn theme_type_scale() {
-    // (role, size px, weight)
+    // (role, size px, weight): the old app's sizes; macOS scales text to its 13 pt body, with a floor for small text.
+    #[cfg(target_os = "macos")]
+    let rows = [
+        (Role::Body, 13.0, 400.0),
+        (Role::Title, 26.0, 700.0),
+        (Role::Subtitle, 16.25, 400.0),
+        (Role::Title5, 16.25, 700.0),
+        (Role::Heading, 10.5, 400.0),
+        (Role::Tag, 10.5, 400.0),
+        (Role::SessionTag, 10.2669, 400.0),
+        (Role::ButtonLarge, 19.5, 400.0),
+        (Role::MonoId, 13.0, 700.0),
+    ];
+    #[cfg(not(target_os = "macos"))]
     let rows = [
         (Role::Body, 14.667, 400.0),
         (Role::Title, 29.334, 700.0),
@@ -138,8 +151,9 @@ fn theme_type_scale() {
         assert!(close(s.weight, weight), "{role:?} weight");
         assert!(matches!(s.family, Family::Named(_)), "{role:?} family");
     }
-    assert!(close(fonts::style(Role::Body).line_height, 22.0005));
-    assert!(close(fonts::style(Role::Title).line_height, 33.00075));
+    let (body, title) = (fonts::style(Role::Body), fonts::style(Role::Title));
+    assert!(close(body.line_height, body.size * 1.5));
+    assert!(close(title.line_height, title.size * 1.125));
     assert!(close(fonts::style(Role::Heading).tracking, 1.0));
     assert_eq!(fonts::style(Role::Body).family, Family::Named("Quicksand"));
     assert_eq!(

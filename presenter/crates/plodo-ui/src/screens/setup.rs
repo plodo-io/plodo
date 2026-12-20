@@ -104,7 +104,10 @@ fn slot(s: &State, i: usize, dispatch: Dispatch) -> El {
         },
         go(dispatch, Intent::CloseDropdown),
     );
-    el().child(button).child(menu)
+    if open {
+        super::lift(menu);
+    }
+    el().child(button)
 }
 
 /// The setup screen.

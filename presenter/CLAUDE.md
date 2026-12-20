@@ -10,13 +10,21 @@ if the M0a gate fails. Main targets: macOS and Windows; Linux best-effort. Pre-1
 Plan: `docs/migration/00-migration-plan.md`. Backlog and decisions: `docs/migration/PROGRESS.md` (rows, D-decisions,
 "Owner review" list). Task briefs that were used: `docs/migration/tasks/`.
 
-## State on 2026-12-20
-Written and verified on **Linux, headless, CPU painter, against a stub backend only** (`cargo xtask ci` green).
-**Never run on macOS or Windows.** No macOS code path has ever been compiled. The first job on this Mac is the
-**M0a gate** (spikes P1 to P4: overlay above a slideshow/click-through, shell/tray, sprites frame rate, update):
-follow `docs/migration/gate-runbook.md`, write results into `docs/migration/09-spike-results.md`.
-If a spike fails, the decision rule in the plan and runbook decides Rune vs GPUI; the owner (Lars) decides Q1 (may a
-failed gate switch to GPUI without a new review round).
+## State on 2026-12-20 (after the first Mac session)
+Written on Linux (headless, CPU painter, stub backend), then **run live on macOS (Apple Silicon) against the stub**:
+`cargo xtask ci` is green on the Mac except `cargo deny` (not installed). Tray, window, setup, session, settings, the
+celebration overlay (above other apps, click-through) and reconnect all work; details and what was NOT tested are in
+`PROGRESS.md` Owner review 87 to 91 and D39. **Never run on Windows**; CI's Windows job fails to start the `plodo-app` test
+binary (`STATUS_ENTRYPOINT_NOT_FOUND`, cause unknown). The **M0a gate** (spikes P1 to P4: overlay above Keynote/PowerPoint,
+shell/tray, sprites frame rate, update) is still to do: `docs/migration/gate-runbook.md`, results into
+`docs/migration/09-spike-results.md`. If a spike fails, the plan's rule decides Rune vs GPUI; Lars decides Q1.
+macOS text sizes are scaled to a 13 pt body (D39); the reference-screenshot parity test is `#[ignore]`d on macOS.
+Open layout items for the owner: trend arrow touches the digits (emoji-to-rate gap 7 px vs 25 px in the old screenshot),
+see Owner review 90.
+
+Driving the live app from the shell (what worked): `screencapture -x f.png` needs Screen Recording for the terminal;
+synthesized clicks via a small Swift `CGEvent` helper need Accessibility (`osascript` System Events hangs). The tray
+icon cannot be found in a crowded menu bar: ask the owner to click it. There is no flag to show the window at launch.
 
 ## Layout (`presenter/`)
 `plodo-core` pure logic (no Rune/tokio) · `plodo-api` REST+SSE client · `plodo-mock` stub backend (the real API is
@@ -52,8 +60,8 @@ record differences. `cargo deny` and `actionlint` may not be installed: install 
 Commit/merge policy, Q1/Q4/Q5/Q11, update signing key (`PUBLIC_KEY_HEX` empty in `crates/plodo-app/src/update.rs`),
 brand licence (AGPL?), Twemoji/Font Awesome wording, review of the snapshots. Full list: `HANDOVER.md` section 3.
 
-## First CI run
-The push of 2026-12-20 started the three workflows (`.github/workflows/presenter-*.yml`) for the first time, including
-Windows and macOS runner jobs. Before anything else run `gh run list -b rust-presenter` and read the results (`gh run view
-<id> --log-failed`): they are the first real compile of the macOS and Windows code. The repo `plodo-io/plodo` was
-archived and was unarchived by the owner on 2026-12-20 to receive this branch; ask before changing that.
+## CI
+The first run (2026-12-20, run 50618593112) compiled macOS and Windows and failed on tests only; macOS and Ubuntu are fixed in
+commit 9911cd3 (not yet confirmed green on CI: push and read `gh run list -b rust-presenter`, `gh run view <id> --log-failed`).
+Windows still fails to start the `plodo-app` lib test binary (Owner review 87). The repo `plodo-io/plodo` was archived and
+was unarchived by the owner on 2026-12-20 to receive this branch; ask before changing that.

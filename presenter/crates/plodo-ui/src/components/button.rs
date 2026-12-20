@@ -216,7 +216,6 @@ pub fn square_button<S: 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::rem;
     use rune::{Cx, Env, Runtime};
 
     #[derive(Default)]
@@ -316,20 +315,30 @@ mod tests {
         let rt = rt_with(view);
         let large = rect(&rt, "start");
         assert!(
-            near(large[3], T.control.height(rem(1.5)), 1.0),
+            near(
+                large[3],
+                T.control.height(fonts::style(Role::ButtonLarge).size),
+                1.0
+            ),
             "large pill height {}",
             large[3]
         );
         let normal = rect(&rt, "end");
         assert!(
-            near(normal[3], T.control.height(rem(1.0)), 1.0),
+            near(
+                normal[3],
+                T.control.height(fonts::style(Role::Body).size),
+                1.0
+            ),
             "normal pill height {}",
             normal[3]
         );
-        // `button is-large` holding a 30 px emoji: 2 x (0.75em + 1) + 30 + 0.3em = 71.6 px wide (ref. screenshot: 71).
+        // `button is-large` holding a 30 px emoji: 2 x (0.75em + 1) + 30 + 0.3em = 71.6 px wide at the old 22 px em (ref. screenshot: 71).
+        let em = fonts::style(Role::ButtonLarge).size;
         let sq = rect(&rt, "slot");
         assert!(
-            near(sq[2], 71.6, 0.5) && near(sq[3], 49.5, 0.5),
+            near(sq[2], 2.0 * (0.75 * em + 1.0) + 30.0 + 0.3 * em, 0.5)
+                && near(sq[3], 2.25 * em, 0.5),
             "emoji button {}x{}",
             sq[2],
             sq[3]
@@ -337,14 +346,18 @@ mod tests {
         // an icon alone: 2 x (0.75em + 1) + 1.5em - 2 x (0.375em + 1) = 2.25em: a square (ref. screenshot: 49x49).
         let ic = rect(&rt, "slot-off");
         assert!(
-            near(ic[2], 49.5, 0.5) && near(ic[3], 49.5, 0.5),
+            near(ic[2], 2.25 * em, 0.5) && near(ic[3], 2.25 * em, 0.5),
             "icon button {}x{}",
             ic[2],
             ic[3]
         );
         let issue = rect(&rt, "issue");
         assert!(
-            near(issue[3], T.control.height(rem(1.0)), 1.0),
+            near(
+                issue[3],
+                T.control.height(fonts::style(Role::Body).size),
+                1.0
+            ),
             "outlined height {}",
             issue[3]
         );

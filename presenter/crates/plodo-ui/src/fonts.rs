@@ -2,7 +2,7 @@
 
 use rune::tok::{Family, TextStyle};
 
-use crate::theme::{self, rem};
+use crate::theme::{self, rem, type_px};
 
 pub const QUICKSAND_REGULAR: &[u8] = include_bytes!("../../../assets/fonts/Quicksand-Regular.ttf");
 pub const QUICKSAND_BOLD: &[u8] = include_bytes!("../../../assets/fonts/Quicksand-Bold.ttf");
@@ -61,28 +61,55 @@ pub enum Role {
 pub const fn style(role: Role) -> TextStyle {
     let quick = Family::Named(QUICKSAND);
     match role {
-        Role::Body => TextStyle::new(rem(1.0), 400.0)
-            .family(quick)
-            .lh(rem(1.0) * theme::LINE_HEIGHT_BODY),
-        Role::Title => TextStyle::new(rem(2.0), 700.0)
-            .family(quick)
-            .lh(rem(2.0) * theme::LINE_HEIGHT_TITLE),
-        Role::Subtitle => TextStyle::new(rem(1.25), 400.0)
-            .family(quick)
-            .lh(rem(1.25) * theme::LINE_HEIGHT_SUBTITLE),
-        Role::Title5 => TextStyle::new(rem(1.25), 700.0)
-            .family(quick)
-            .lh(rem(1.25) * theme::LINE_HEIGHT_TITLE),
-        Role::Heading => TextStyle::new(theme::HEADING_PX, 400.0)
+        Role::Body => sized(
+            type_px(rem(1.0), 0.0),
+            400.0,
+            quick,
+            theme::LINE_HEIGHT_BODY,
+        ),
+        Role::Title => sized(
+            type_px(rem(2.0), 0.0),
+            700.0,
+            quick,
+            theme::LINE_HEIGHT_TITLE,
+        ),
+        Role::Subtitle => sized(
+            type_px(rem(1.25), 0.0),
+            400.0,
+            quick,
+            theme::LINE_HEIGHT_SUBTITLE,
+        ),
+        Role::Title5 => sized(
+            type_px(rem(1.25), 0.0),
+            700.0,
+            quick,
+            theme::LINE_HEIGHT_TITLE,
+        ),
+        Role::Heading => TextStyle::new(type_px(theme::HEADING_PX, SMALL_FLOOR_PX), 400.0)
             .family(quick)
             .tracking(1.0)
-            .lh(theme::HEADING_PX * theme::LINE_HEIGHT_BODY),
+            .lh(type_px(theme::HEADING_PX, SMALL_FLOOR_PX) * theme::LINE_HEIGHT_BODY),
         // Bulma 0.7.5 generic.sass: `body { line-height: 1.5 }`, which every text without its own line height inherits.
-        Role::Tag => TextStyle::new(rem(0.75), 400.0)
-            .family(quick)
-            .lh(rem(0.75) * theme::LINE_HEIGHT_BODY),
-        Role::SessionTag => TextStyle::new(rem(0.7), 400.0).family(Family::Named(COURIER_PRIME)),
-        Role::ButtonLarge => TextStyle::new(rem(1.5), 400.0).family(quick),
-        Role::MonoId => TextStyle::new(rem(1.0), 700.0).family(Family::Named(COURIER_PRIME)),
+        Role::Tag => sized(
+            type_px(rem(0.75), SMALL_FLOOR_PX),
+            400.0,
+            quick,
+            theme::LINE_HEIGHT_BODY,
+        ),
+        Role::SessionTag => TextStyle::new(type_px(rem(0.7), SMALL_FLOOR_PX), 400.0)
+            .family(Family::Named(COURIER_PRIME)),
+        Role::ButtonLarge => TextStyle::new(type_px(rem(1.5), 0.0), 400.0).family(quick),
+        Role::MonoId => {
+            TextStyle::new(type_px(rem(1.0), 0.0), 700.0).family(Family::Named(COURIER_PRIME))
+        }
     }
+}
+
+/// Smallest text size on macOS (px = pt): the system's small control size is 11 pt, the footnote 10 pt.
+const SMALL_FLOOR_PX: f32 = 10.5;
+
+const fn sized(px: f32, weight: f32, family: Family, line_height: f32) -> TextStyle {
+    TextStyle::new(px, weight)
+        .family(family)
+        .lh(px * line_height)
 }

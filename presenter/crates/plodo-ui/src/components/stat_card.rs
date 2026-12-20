@@ -38,7 +38,7 @@ const HEADING_MB: f32 = 5.0;
 /// `.subtitle-unit { font-size: 0.7rem }` (`SmileyCounter.vue`, scoped style), in the body font (Role::SessionTag is the
 /// monospace tag, so not usable here).
 const UNIT_STYLE: TextStyle =
-    TextStyle::new(rem(0.7), 400.0).family(Family::Named(fonts::QUICKSAND));
+    TextStyle::new(theme::type_px(rem(0.7), 10.0), 400.0).family(Family::Named(fonts::QUICKSAND));
 /// OPEN: the strings module has no texts for the two column headings; these are the template's (upper-cased).
 const HEADING_RATE: &str = "RATE";
 const HEADING_TOTAL: &str = "TOTAL";
