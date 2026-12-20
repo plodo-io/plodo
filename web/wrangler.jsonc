@@ -29,6 +29,12 @@
     "KEEPALIVE_SECONDS": "20"
   },
   "workers_dev": false,
+  // Production custom domains. The first deploy creates their DNS records and fails (changing nothing) while other DNS
+  // records exist for these names: the old www and api records must be deleted first (cutover, plan section 8).
+  "routes": [
+    { "pattern": "www.plodo.io", "custom_domain": true },
+    { "pattern": "api.plodo.io", "custom_domain": true }
+  ],
   "env": {
     "staging": {
       "name": "plodo-web-staging",
@@ -54,6 +60,4 @@
       ]
     }
   }
-  // Production routes are added at cutover (plan section 8):
-  // "routes": [{ "pattern": "www.plodo.io", "custom_domain": true }, { "pattern": "api.plodo.io", "custom_domain": true }],
 }

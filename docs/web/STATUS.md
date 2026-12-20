@@ -1,8 +1,12 @@
 # plodo web: status (2026-12-20)
 
-Plan: `PLAN.md` (reviewed once by an adversarial agent; all findings applied). Nothing is deployed: there is no
-Cloudflare login on the development machine. Commits are blocked by the 1Password signing agent at the time of writing,
-so the work is in the working tree.
+Plan: `PLAN.md` (reviewed once by an adversarial agent; all findings applied). QA is deployed and verified (see "Needs the
+owner"); production is configured but not cut over: `www.plodo.io` and `api.plodo.io` still have their old DNS records.
+
+CI/CD (`.github/workflows/web-deploy.yml`): a push that changes `web/` tests, deploys QA and smoke-tests it, then updates the
+rolling pre-release `web-qa`. A tag `web-v*` tests, waits for approval (GitHub environment `production`, required reviewer), deploys
+production and publishes a release. These releases are never "latest": `/v1/app/latest` reads the presenter downloads from the repo's
+latest release.
 
 ## Done
 - **Phase 0** scaffold: `web/` (Vite 7, `@cloudflare/vite-plugin` 1.72.3, Vue 3, wrangler 4.17x, vitest 5 +
