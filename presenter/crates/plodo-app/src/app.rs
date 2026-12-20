@@ -28,15 +28,13 @@ const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray.png");
 #[cfg(target_os = "macos")]
 const TITLEBAR_HEIGHT: f32 = 28.0;
 
-/// Content size: 382x674 inside the OS frame on Windows and Linux; on macOS the plan's 400x715 (plan 4.2) at the UI scale
-/// of 13/14.667 (D39), rounded: 354x634.
+/// Content size in logical points: 382x674 inside the OS frame on Windows and Linux; on macOS the plan's 400x715 (plan 4.2)
+/// at `view::UI_ZOOM` (13/14.667, D39), rounded: 354x634. The OS display scale is applied by Rune on top.
 pub const CONTENT: (f32, f32) = if cfg!(target_os = "macos") {
     (354.0, 634.0)
 } else {
     (382.0, 674.0)
 };
-/// The smallest window: zoom 0.75 on macOS, where every label still fits (checked by `snapshots` at 320x560).
-pub const MIN_CONTENT: (f32, f32) = (300.0, 520.0);
 const OS: Os = if cfg!(target_os = "macos") {
     Os::MacOs
 } else if cfg!(target_os = "windows") {
@@ -195,12 +193,7 @@ pub fn build_app() -> App<State> {
         ..AppSpec::new(view::APP_NAME, CONTENT, State::new, view::view)
     })
     .keep_running() // closing the window does not quit (tray app)
-    // Resizable: the UI zooms with the window width (`view::zoom_for`), so the window has a floor, not one fixed size.
-    .window_options(
-        WindowOptions::default()
-            .resizable(true)
-            .min_size(MIN_CONTENT),
-    )
+    .window_options(WindowOptions::default().resizable(false))
     .on_close_request(on_close_request)
     .on_quit(on_quit)
     .on_reopen(on_reopen);

@@ -18,7 +18,7 @@ celebration overlay (above other apps, click-through) and reconnect all work; de
 binary (`STATUS_ENTRYPOINT_NOT_FOUND`, cause unknown). The **M0a gate** (spikes P1 to P4: overlay above Keynote/PowerPoint,
 shell/tray, sprites frame rate, update) is still to do: `docs/migration/gate-runbook.md`, results into
 `docs/migration/09-spike-results.md`. If a spike fails, the plan's rule decides Rune vs GPUI; Lars decides Q1.
-The UI is page-zoomed with the window width and the window is resizable (D39, `view::zoom_for`); the reference-screenshot
+The UI is drawn at a per-platform zoom (`view::UI_ZOOM`, macOS 13/14.667, elsewhere 1.0) and the OS display scale is Rune's (D39); the window is fixed-size; the reference-screenshot
 parity test is `#[ignore]`d on macOS (Owner review 91). `crates/plodo-app/build.rs` embeds a Windows manifest (comctl32 v6)
 to fix the Windows test-binary load failure: UNVERIFIED until the next CI run (Owner review 87).
 

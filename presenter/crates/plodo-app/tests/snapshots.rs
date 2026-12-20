@@ -486,9 +486,8 @@ fn snapshots_layout_has_no_overlap_in_any_scene() {
             );
             assert!(
                 // The view is laid out in the window's points divided by its page zoom.
-                (footer[1] + footer[3]
-                    - f64::from(size.1) / f64::from(plodo_app::view::zoom_for(size.0 as f32)))
-                .abs()
+                (footer[1] + footer[3] - f64::from(size.1) / f64::from(plodo_app::view::UI_ZOOM))
+                    .abs()
                     < 0.5,
                 "{at}: footer ends the window"
             );
@@ -702,7 +701,7 @@ fn sheets() {
 
 // ---- no label overlaps another or leaves the window, at any window size ---------------------------
 
-/// Window sizes from small to large: the UI is page-zoomed with the width, so labels must hold at all of them.
+/// Window sizes from small to large: the layout is width-driven, so labels must hold at other widths too.
 const ADAPTIVE_SIZES: [(u32, u32); 5] =
     [(320, 560), (354, 634), (400, 715), (520, 860), (700, 900)];
 
