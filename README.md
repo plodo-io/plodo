@@ -66,8 +66,8 @@ cd presenter && cargo xtask ci
 
 | | Address | Deployed |
 | --- | --- | --- |
-| QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Automatically on every push that changes `web/`, after the tests pass, followed by a smoke test. |
-| Production | https://www.plodo.io, API https://api.plodo.io | When a tag `web-v*` is pushed, after a reviewer approves the run in GitHub. |
+| QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Automatically on every push to `master` that changes `web/`, after the tests pass, followed by a smoke test. |
+| Production | https://www.plodo.io, API https://api.plodo.io | When a tag `web-v*` is pushed on a commit that is on `master`, after a reviewer approves the run in GitHub. |
 
 Each deploy is also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached.
 QA has one rolling pre-release called `web-qa`, which always matches what is on www-qa. Production gets one release per

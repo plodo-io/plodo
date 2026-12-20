@@ -3,8 +3,10 @@ name: web-ci
 
 on:
   pull_request:
+    branches: [master]
     paths: ['web/**', '.github/workflows/web-ci.yml']
   push:
+    branches: [master]
     paths: ['web/**', '.github/workflows/web-ci.yml']
 
 permissions:

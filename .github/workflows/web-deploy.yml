@@ -1,5 +1,5 @@
 # web-deploy.yml: deploys web/ to Cloudflare (docs/web/PLAN.md section 8.6).
-# QA: every push to the branch below that touches web/ is deployed through the `qa` GitHub environment (www-qa.plodo.io,
+# QA: every push to master that touches web/ is deployed through the `qa` GitHub environment (www-qa.plodo.io,
 #     api-qa.plodo.io) and smoke-tested.
 # Production: a tag `web-v*`. The `production` job waits for a manual approval: the GitHub environment `production` has required
 #     reviewers (Settings > Environments), so nothing reaches production until a reviewer approves the run.
@@ -13,7 +13,7 @@ name: web-deploy
 
 on:
   push:
-    branches: [rust-presenter]
+    branches: [master]
     paths: ['web/**', '.github/workflows/web-deploy.yml']
     tags: ['web-v*']
   workflow_dispatch:
@@ -29,6 +29,12 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: A production tag must be on master
+        if: ${{ startsWith(github.ref, 'refs/tags/web-v') }}
+        working-directory: .
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "$GITHUB_REF_NAME is not on master"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -139,16 +145,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VITE_APP_VERSION: ${{ github.ref_name }}
       - name: Smoke test production
-        # The page title tells the new site from the old one, so this cannot pass against the old backend.
+        # The page title tells the new site from the old one, so this cannot pass against the old backend. A new custom
+        # domain can take a little longer than the page to start answering, so every check retries for up to a minute.
         run: |
-          for i in $(seq 1 12); do
-            if curl -sf -m 10 https://www.plodo.io/ | grep -q 'live reactions'; then ok=1; break; fi
-            sleep 5
-          done
-          [ "${ok:-0}" = 1 ] || { echo "www.plodo.io is not serving the new site"; exit 1; }
-          [ "$(curl -s -m 10 https://api.plodo.io/health)" = "Healthy" ] || { echo "api health check failed"; exit 1; }
-          curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' \
-            -d '{"votingOptions":["👍","❤️","🎉"]}' | grep -q '"sessionId"' || { echo "create session failed"; exit 1; }
+          check() { for i in $(seq 1 12); do if eval "$1"; then return 0; fi; sleep 5; done; echo "failed: $2"; return 1; }
+          check "curl -sf -m 10 https://www.plodo.io/ | grep -q 'live reactions'" "www.plodo.io is not serving the new site"
+          check "[ \"\$(curl -s -m 10 https://api.plodo.io/health)\" = Healthy ]" "api.plodo.io health"
+          check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
       - name: Publish the production build as a release
         # Never "latest": see the header. The notes cover the commits since the previous web release.
         run: |

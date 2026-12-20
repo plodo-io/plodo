@@ -12,6 +12,7 @@ name: presenter-contract
 
 on:
   pull_request:
+    branches: [master]
     paths:
       - 'api/**'
       - 'presenter/crates/plodo-api/**'

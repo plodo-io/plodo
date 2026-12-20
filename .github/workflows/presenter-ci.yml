@@ -18,10 +18,12 @@ name: presenter-ci
 
 on:
   pull_request:
+    branches: [master]
     paths:
       - 'presenter/**'
       - '.github/workflows/presenter-ci.yml'
   push:
+    branches: [master]
     paths:
       - 'presenter/**'
       - '.github/workflows/presenter-ci.yml'
