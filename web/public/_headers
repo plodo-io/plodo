@@ -5,9 +5,3 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=()
-
-https://api.plodo.io/*
-  X-Robots-Tag: noindex
-
-https://api-qa.plodo.io/*
-  X-Robots-Tag: noindex

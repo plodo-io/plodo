@@ -23,7 +23,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionObject"] }],
   "vars": {
     "WEB_ORIGIN": "https://www.plodo.io",
-    "CORS_ORIGINS": "https://www.plodo.io,https://plodo.io,https://www-qa.plodo.io",
+    "CORS_ORIGINS": "https://www.plodo.io,https://plodo.io",
     "RELEASE_REPO": "larsbaunwall/plodo",
     "TOKEN_LIFETIME_MIN": "3600",
     "KEEPALIVE_SECONDS": "20"

@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:client": "vitest run -c vitest.client.config.ts",
     "deploy": "vite build && wrangler deploy",
-    "deploy:staging": "CLOUDFLARE_ENV=staging vite build && wrangler deploy"
+    "build:staging": "CLOUDFLARE_ENV=staging vite build --mode staging",
+    "deploy:staging": "npm run build:staging && wrangler deploy"
   },
   "dependencies": {
     "pinia": "^3.0.0",

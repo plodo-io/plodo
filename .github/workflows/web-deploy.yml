@@ -66,11 +66,16 @@ jobs:
       - name: Deploy QA
         # With the Vite plugin the environment is chosen at build time (CLOUDFLARE_ENV); wrangler then deploys that build.
         run: |
-          CLOUDFLARE_ENV=staging npm run build
+          npm run build:staging
+          # The QA build must not mention production hosts or be indexable, and must carry the QA site origin.
+          grep -q 'https://www-qa.plodo.io' dist/client/index.html
+          grep -q 'noindex' dist/client/index.html
+          ! grep -q 'https://www.plodo.io' dist/client/index.html
           npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VITE_APP_VERSION: qa-${{ github.sha }}
       - name: Smoke test QA
         # A new version takes a few seconds to reach every location, so retry for up to a minute.
         run: |
@@ -124,10 +129,15 @@ jobs:
       - name: Deploy production
         run: |
           npm run build
+          # The production build must carry the production origin, be indexable, and must not mention QA hosts.
+          grep -q 'https://www.plodo.io' dist/client/index.html
+          ! grep -q 'noindex' dist/client/index.html
+          ! grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web
           npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VITE_APP_VERSION: ${{ github.ref_name }}
       - name: Smoke test production
         # The page title tells the new site from the old one, so this cannot pass against the old backend.
         run: |

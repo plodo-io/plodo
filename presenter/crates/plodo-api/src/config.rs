@@ -6,9 +6,11 @@ pub const ENV_API: &str = "PLODO_API";
 pub const ENV_STREAM: &str = "PLODO_STREAM";
 
 const QA_API: &str = "https://api-qa.plodo.io";
-const QA_STREAM: &str = "https://qa-plodo.azurewebsites.net/session-stream";
+const QA_STREAM: &str = "https://api-qa.plodo.io/session-stream";
+const QA_SITE: &str = "https://www-qa.plodo.io";
+const PROD_SITE: &str = "https://www.plodo.io";
 const PROD_API: &str = "https://api.plodo.io";
-const PROD_STREAM: &str = "https://prod-plodo-eus2.azurewebsites.net/session-stream";
+const PROD_STREAM: &str = "https://api.plodo.io/session-stream";
 
 /// The two hosts of the backend. REST and stream live on different hosts and are set independently.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +60,16 @@ impl Endpoints {
         Ok(e)
     }
 
+    /// Origin of the website that belongs to this backend: the page a session's join link opens.
+    /// The two hosted backends have their own sites; any other origin (a local server) serves the site itself.
+    pub fn site(&self) -> String {
+        match self.api.as_str() {
+            QA_API => QA_SITE.to_string(),
+            PROD_API => PROD_SITE.to_string(),
+            other => other.to_string(),
+        }
+    }
+
     /// Resolution against the real process environment and the current build profile.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::resolve(cfg!(debug_assertions), |k| std::env::var(k).ok())
@@ -96,20 +108,22 @@ mod tests {
     }
 
     #[test]
+    fn site_follows_the_backend() {
+        assert_eq!(Endpoints::defaults(true).site(), "https://www-qa.plodo.io");
+        assert_eq!(Endpoints::defaults(false).site(), "https://www.plodo.io");
+        let local = Endpoints::resolve(true, env(&[(ENV_API, "http://127.0.0.1:5173/")])).unwrap();
+        assert_eq!(local.site(), "http://127.0.0.1:5173");
+    }
+
+    #[test]
     fn f16_endpoints_default_and_env_override() {
         // defaults per build profile
         let qa = Endpoints::resolve(true, env(&[])).unwrap();
         assert_eq!(qa.api, "https://api-qa.plodo.io");
-        assert_eq!(
-            qa.stream,
-            "https://qa-plodo.azurewebsites.net/session-stream"
-        );
+        assert_eq!(qa.stream, "https://api-qa.plodo.io/session-stream");
         let prod = Endpoints::resolve(false, env(&[])).unwrap();
         assert_eq!(prod.api, "https://api.plodo.io");
-        assert_eq!(
-            prod.stream,
-            "https://prod-plodo-eus2.azurewebsites.net/session-stream"
-        );
+        assert_eq!(prod.stream, "https://api.plodo.io/session-stream");
         // each variable alone
         let a = Endpoints::resolve(false, env(&[("PLODO_API", "http://127.0.0.1:1")])).unwrap();
         assert_eq!(a.api, "http://127.0.0.1:1");

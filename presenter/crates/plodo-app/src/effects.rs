@@ -107,7 +107,21 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) {
     }
 }
 
+/// The join link is built for the production site; a QA or local backend has its own site, and a session code only exists there.
+fn for_this_backend(url: &str) -> String {
+    const PROD_SITE: &str = "https://www.plodo.io/";
+    match (
+        url.strip_prefix(PROD_SITE),
+        plodo_api::config::Endpoints::from_env(),
+    ) {
+        (Some(rest), Ok(endpoints)) => format!("{}/{rest}", endpoints.site()),
+        _ => url.to_string(),
+    }
+}
+
 fn open_url(url: &str, tx: &mut Tx) {
+    let url = for_this_backend(url);
+    let url = url.as_str();
     let web = url.split_once(':').is_some_and(|(scheme, _)| {
         scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
     });

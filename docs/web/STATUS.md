@@ -8,6 +8,20 @@ rolling pre-release `web-qa`. A tag `web-v*` tests, waits for approval (GitHub e
 production and publishes a release. These releases are never "latest": `/v1/app/latest` reads the presenter downloads from the repo's
 latest release.
 
+## Production state and cutover (2026-12-20)
+Set up: Worker `plodo-web` exists on the account with `JWT_SECRET` set (generated, never written down); production routes
+(`www.plodo.io`, `api.plodo.io`, custom domains) are in `wrangler.jsonc`; the `production` GitHub environment requires a reviewer and
+accepts only `web-v*` tags. NOT done: no production code is deployed, so the Durable Object migration, the rate-limit namespaces
+(1001..1003) and the domains do not exist yet; they are created by the first production deploy.
+Cutover: (1) delete the old DNS records for exactly `www` and `api` in the `plodo.io` zone (Cloudflare refuses to attach a custom
+domain while other records exist; the site is down from then until the deploy ends), (2) push a tag `web-vX.Y.Z`, (3) approve the run
+(its smoke test checks the new page title, `/health` and session creation), (4) check a presenter against `api.plodo.io`.
+Environment separation: the QA build (`npm run build:staging`: `--mode staging` + `CLOUDFLARE_ENV=staging`) bakes in
+`https://www-qa.plodo.io` and `noindex`; the production build bakes in `https://www.plodo.io`. CI fails a build that carries the other
+environment's host (greps on `dist/`). The client calls the API on its own origin (`/cfg.json`: `/v1`), so each site talks to its own
+API. The presenter's defaults now match: debug build to `api-qa.plodo.io`, release build to `api.plodo.io` (streams on the same
+hosts, no longer the old Azure names), and the join link opens the site of the same backend.
+
 ## Done
 - **Phase 0** scaffold: `web/` (Vite 7, `@cloudflare/vite-plugin` 1.72.3, Vue 3, wrangler 4.17x, vitest 5 +
   `@cloudflare/vitest-plugin`), `wrangler.jsonc` (production + `env.staging`), contract suite with captured
