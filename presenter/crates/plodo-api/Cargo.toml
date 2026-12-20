@@ -1,0 +1,30 @@
+[package]
+name = "plodo-api"
+description = "Network client of the plodo presenter: REST, stream and driver"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1.12.2"
+eventsource-stream = "0.2.3"
+futures-util.workspace = true
+plodo-core.workspace = true
+reqwest = { workspace = true, default-features = true, features = ["json", "stream"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+plodo-mock.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "net", "io-util", "time", "sync"] }
+
+[features]
+# Compiles tests/live.rs (a run against the real QA server, `-- --ignored`). Off by default.
+live = []
+
+[lints]
+workspace = true

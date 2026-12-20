@@ -1,0 +1,8 @@
+rune-frames-100.txt app=rune-p3 sprites=100 FAIL worst-window=59 frames longest-interval=37.8 ms
+rune-frames-150.txt app=rune-p3 sprites=150 FAIL worst-window=59 frames longest-interval=34.7 ms
+rune-frames-200.txt app=rune-p3 sprites=200 FAIL worst-window=57 frames longest-interval=35.7 ms
+rune-frames-250.txt app=rune-p3 sprites=250 FAIL worst-window=57 frames longest-interval=37.3 ms
+rune-frames-300.txt app=rune-p3 sprites=300 FAIL worst-window=56 frames longest-interval=38.3 ms
+rune-frames-350.txt app=rune-p3 sprites=350 FAIL worst-window=55 frames longest-interval=39.3 ms
+rune-frames-400.txt app=rune-p3 sprites=400 FAIL worst-window=56 frames longest-interval=41.9 ms
+rune-p3: no passing count (the lowest count does not pass)

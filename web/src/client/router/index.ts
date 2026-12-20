@@ -1,0 +1,27 @@
+import { createRouter, createWebHashHistory, type RouterHistory } from "vue-router";
+import Start from "../views/Start.vue";
+import Session from "../views/Session.vue";
+import Privacy from "../views/PrivacyPolicy.vue";
+import { useSessionStore } from "../stores/session";
+
+export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
+  const router = createRouter({
+    history,
+    // A new page starts at the top (the in-page links scroll by themselves).
+    scrollBehavior: (to, from) => (to.name !== from.name ? { top: 0 } : false),
+    routes: [
+      { path: "/start/:id?", name: "Start", component: Start, props: true },
+      { path: "/session/:id?", name: "Session", component: Session, props: true },
+      { path: "/privacy", name: "Privacy", component: Privacy },
+      { path: "/:pathMatch(.*)*", redirect: { name: "Start" } },
+    ],
+  });
+
+  router.beforeEach((to) => {
+    if (to.name === "Session" && !useSessionStore().isAuthenticated) {
+      const id = to.params.id;
+      return { name: "Start", params: { id: Array.isArray(id) ? id[0] : id } };
+    }
+  });
+  return router;
+}

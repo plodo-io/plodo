@@ -1,0 +1,4 @@
+# Workspace-local cargo configuration.
+# Leave CARGO_TARGET_DIR unset: each worktree builds into its own presenter/target.
+[alias]
+xtask = "run -p xtask --"

@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = [
+    "rune-linux-check",
+    "p1-overlay",
+    "p2-shell",
+    "p3-sprites",
+    "p4-update",
+    "frame-check",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99.1"
+version = "0.0.0"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+# Rune pin for all spikes: the same rev as in presenter/Cargo.toml. Change it in both places together.
+rune = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
+
+# dependencies without debug info: keeps target/ small
+[profile.dev.package."*"]
+debug = false

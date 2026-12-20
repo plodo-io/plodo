@@ -1,0 +1,42 @@
+# web-ci.yml: checks for the Vite + Cloudflare Worker app in web/ (docs/web/PLAN.md section 8.6).
+name: web-ci
+
+on:
+  pull_request:
+    branches: [master]
+    paths: ['web/**', '.github/workflows/web-ci.yml']
+  push:
+    branches: [master]
+    paths: ['web/**', '.github/workflows/web-ci.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Contract tests (Worker and Durable Object in workerd)
+        run: npm test
+      - name: Client component tests
+        run: npm run test:client --if-present
+      - name: Build
+        run: npm run build
+      - name: Dry-run deploy (validates wrangler.jsonc against the build)
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry"

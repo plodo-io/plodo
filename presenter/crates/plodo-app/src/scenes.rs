@@ -1,0 +1,225 @@
+//! Named poses of the app state for the headless flags (`--snap --scene NAME`, `--list-scenes`).
+
+use plodo_core::app::{DisplayInfo, Intent, Route, State, apply};
+use plodo_core::emoji::PALETTE;
+use plodo_core::machine::Event;
+use plodo_ui::overlay::Celebration;
+use rune::Tx;
+
+/// A host token whose `exp` is year 2100 (`{"exp":4102444800}`); the signature part is not read.
+const TOKEN: &str = "e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig";
+
+/// A scene: its name and the function that puts the state into the pose.
+pub type Scene = (&'static str, fn(&mut State));
+
+/// The six scenes.
+pub const SCENES: &[Scene] = &[
+    ("setup-empty", setup_empty),
+    ("setup-3", setup_3),
+    ("session-live", session_live),
+    ("session-reconnecting", session_reconnecting),
+    ("settings", settings),
+    ("overlay-burst", overlay_burst),
+];
+
+/// What `plodo --list-scenes` prints: one name per line.
+#[must_use]
+pub fn list() -> String {
+    SCENES.iter().map(|(name, _)| format!("{name}\n")).collect()
+}
+
+fn setup_empty(s: &mut State) {
+    *s = State::new();
+}
+
+/// Puts the palette entries `indices` into slots 0, 1, 2 in this order.
+fn choose(s: &mut State, indices: &[usize]) {
+    for (slot, &i) in indices.iter().enumerate() {
+        if let Some(e) = PALETTE.get(i) {
+            apply(
+                s,
+                Intent::ChooseEmoji {
+                    slot,
+                    id: e.id.to_string(),
+                },
+            );
+        }
+    }
+}
+
+/// Heart, thumbs down, grinning face: the order of `start-session.png`.
+const SHOT_EMOJI: [usize; 3] = [2, 4, 0];
+
+fn setup_3(s: &mut State) {
+    *s = State::new();
+    choose(s, &SHOT_EMOJI);
+}
+
+/// Ticks of the sample clock (half seconds) at which each option of `session-live` gets a vote:
+/// 6, 14 and 2 votes in the first minute, so rate and total agree, as in `playing-session.png`.
+const VOTE_TICKS: [&[u32]; 3] = [
+    &[72, 78, 81, 88, 92, 100],
+    &[58, 64, 68, 72, 78, 80, 84, 86, 90, 92, 94, 96, 98, 102],
+    &[68, 69],
+];
+/// Number of sample ticks: 60 s at 2 Hz, the whole sparkline.
+const TICKS: u32 = 120;
+
+fn session_live(s: &mut State) {
+    *s = State::new();
+    choose(s, &SHOT_EMOJI);
+    apply(s, Intent::Start);
+    apply(
+        s,
+        Intent::Session(Event::CreateOk {
+            session_id: "ZIT-JH7".into(),
+            token: TOKEN.into(),
+        }),
+    );
+    apply(s, Intent::Session(Event::StreamOpened));
+    apply(
+        s,
+        Intent::DisplaysChanged(vec![DisplayInfo {
+            name: "Primary".into(),
+            position: (0, 0),
+            size: (2560, 1440),
+            scale: 1.0,
+            primary: true,
+        }]),
+    );
+    apply(s, Intent::SetCelebrate(true));
+    // Fixed votes at fixed times: the model is fed what the net thread and the sample tick would.
+    for tick in 0..TICKS {
+        apply(
+            s,
+            Intent::Sample {
+                t: f64::from(tick) / 2.0,
+            },
+        );
+        for (&index, ticks) in SHOT_EMOJI.iter().zip(VOTE_TICKS) {
+            for _ in ticks.iter().filter(|&&k| k == tick) {
+                apply(
+                    s,
+                    Intent::Session(Event::Vote {
+                        emoji: PALETTE[index].id.to_string(),
+                    }),
+                );
+            }
+        }
+    }
+}
+
+fn session_reconnecting(s: &mut State) {
+    session_live(s);
+    apply(s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+}
+
+fn settings(s: &mut State) {
+    *s = State::new();
+    apply(s, Intent::GoTab(Route::Settings));
+}
+
+/// The main window of `overlay-burst`: the live session with the celebration switched on (what
+/// the main window shows while the overlay plays).
+fn overlay_burst(s: &mut State) {
+    session_live(s);
+}
+
+/// Emoji of the burst, in spawn order: the three of the session, then the rest of the palette.
+const BURST: [usize; 8] = [2, 4, 0, 3, 1, 5, 6, 7];
+
+/// A named pose of the overlay: it changes the overlay state at clock 0.
+pub type OverlayScene = (&'static str, fn(&mut Celebration));
+
+/// The overlay window's own `overlay-burst`: a handful of emoji spawned at clock 0 on the seed
+/// the overlay was made with, so `--at 1.0` shows them in flight.
+pub const OVERLAY_SCENES: &[OverlayScene] = &[("overlay-burst", burst)];
+
+fn burst(c: &mut Celebration) {
+    let mut tx = Tx::default();
+    for &i in &BURST {
+        c.spawn(PALETTE[i].id, &mut tx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plodo_core::machine::Pill;
+
+    fn pose(name: &str) -> State {
+        let f = SCENES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f);
+        let mut s = State::new();
+        f.expect("scene exists")(&mut s);
+        s
+    }
+
+    #[test]
+    fn scenes_list_has_the_six_names() {
+        assert_eq!(
+            list(),
+            "setup-empty\nsetup-3\nsession-live\nsession-reconnecting\nsettings\noverlay-burst\n"
+        );
+    }
+
+    #[test]
+    fn scenes_put_the_state_into_their_pose() {
+        assert_eq!(pose("setup-empty").setup.chosen_count(), 0);
+        assert_eq!(pose("setup-3").setup.chosen_count(), 3);
+        let live = pose("session-live");
+        assert_eq!(live.route, Route::Session);
+        assert_eq!(live.pill(), Pill::Connected);
+        assert!(matches!(
+            pose("session-reconnecting").pill(),
+            Pill::Reconnecting { .. }
+        ));
+        assert_eq!(pose("settings").route, Route::Settings);
+        assert!(pose("overlay-burst").celebrate);
+    }
+
+    #[test]
+    fn scenes_session_live_has_the_numbers_of_the_screenshot() {
+        let s = pose("session-live");
+        let session = s.session().expect("a session");
+        assert_eq!(session.id, "ZIT-JH7");
+        let counts: Vec<u64> = session.options.iter().map(|o| o.count).collect();
+        assert_eq!(counts, [6, 14, 2]);
+        let ids: Vec<&str> = session.options.iter().map(|o| o.emoji.as_str()).collect();
+        assert_eq!(ids, [PALETTE[2].id, PALETTE[4].id, PALETTE[0].id]);
+        let rates: Vec<u64> = s.histories.iter().map(|h| h.rate()).collect();
+        assert_eq!(rates, [6, 14, 2]);
+        assert!(s.histories.iter().all(|h| h.sparkline().max > 0));
+        assert!(s.celebrate);
+        let labels = plodo_core::app::display::labels(s.displays());
+        assert_eq!(labels[0].1, "Primary (2560x1440)");
+        assert_eq!(s.pill(), Pill::Connected);
+    }
+
+    #[test]
+    fn scenes_setup_3_has_heart_thumbs_down_grin() {
+        let s = pose("setup-3");
+        assert_eq!(
+            s.setup.chosen_ids(),
+            [PALETTE[2].id, PALETTE[4].id, PALETTE[0].id]
+        );
+        assert_eq!(s.pill(), Pill::Ready);
+    }
+
+    #[test]
+    fn scenes_two_calls_give_equal_states() {
+        for (name, _) in SCENES {
+            assert!(pose(name) == pose(name), "scene {name}");
+        }
+    }
+
+    #[test]
+    fn scenes_overlay_burst_spawns_the_same_emoji_every_time() {
+        let make = || {
+            let mut c = Celebration::new((1280.0, 720.0), 1);
+            burst(&mut c);
+            c
+        };
+        assert_eq!(make().len(), BURST.len());
+        assert_eq!(OVERLAY_SCENES[0].0, "overlay-burst");
+    }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "plodo-mock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Local stand-in for the plodo backend API (REST + SSE)"
+
+[lib]
+name = "plodo_mock"
+path = "src/lib.rs"
+
+[[bin]]
+name = "plodo-mock"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8.9"
+base64.workspace = true
+futures-util.workspace = true
+hmac = "0.13.0"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.11.3"
+tokio = { workspace = true, features = ["full"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+base64.workspace = true
+futures = "0.3.34"
+reqwest = { workspace = true }
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,52 +1,96 @@
-[![Backend build](https://dev.azure.com/plodo/plodo.Backend/_apis/build/status/plodo.Backend-Build)](https://dev.azure.com/plodo/plodo.Backend/_build/latest?definitionId=2)
+<p align="center">
+  <img src="artwork/logo/1x/plodo-logo.png" width="200" alt="plodo" />
+</p>
 
-<img src="/artwork/logo/1x/plodo-logo.png?token=AAYFUMFNWQZKIHIM2KGH7ZS5UMLU4" width="200px" />
+[![web-ci](https://github.com/plodo-io/plodo/actions/workflows/web-ci.yml/badge.svg)](https://github.com/plodo-io/plodo/actions/workflows/web-ci.yml)
+[![web-deploy](https://github.com/plodo-io/plodo/actions/workflows/web-deploy.yml/badge.svg)](https://github.com/plodo-io/plodo/actions/workflows/web-deploy.yml)
+[![presenter-ci](https://github.com/plodo-io/plodo/actions/workflows/presenter-ci.yml/badge.svg)](https://github.com/plodo-io/plodo/actions/workflows/presenter-ci.yml)
 
-# Get instant audience feedback
+# plodo
 
-plodo is a nice little utility you can use to get immediate feedback from your audience while you present.
+plodo lets an audience react to a talk while it happens. The presenter starts a session and gets a short code. People open
+[plodo.io](https://www.plodo.io) on their phones, type the code and tap an emoji. The emoji float across the presenter's
+screen on top of the slides, and the presenter's window keeps a running count for each one.
 
-<img src="/artwork/screenshots/demo-recording-2.gif" />
+Nobody needs an account, and the audience needs no app.
 
-# So how does it look?
-In the presenter's app, you can set up a new session and follow live feedback as your audience submits it via a mobile website:
+<p align="center">
+  <img src="web/public/app-setup.png" width="300" alt="The presenter app, setting up a session" />
+  <img src="web/public/app-session.png" width="300" alt="The presenter app during a session" />
+</p>
 
-## Presenter's app
-Source code available in [/presenter-app](https://github.com/larsbaunwall/plodo/tree/master/presenter-app)
+## What is in this repository
 
-Download the latest build from the [Releases tab](https://github.com/larsbaunwall/plodo/releases)
+| Folder | What it is |
+| --- | --- |
+| [`presenter/`](presenter) | The presenter app, written in Rust. It runs on macOS and Windows; Linux is best effort. It draws the floating emoji in a click-through overlay above other apps. |
+| [`web/`](web) | The website, the audience page and the API in one Vite app that runs as a Cloudflare Worker. Each session is one Durable Object. |
+| [`docs/`](docs) | Plans, status and decisions for both ([web](docs/web), [presenter](docs/migration)). |
+| [`artwork/`](artwork) | Logos, icons and screenshots. |
 
-Start session | Playing session
---- | --- |
-<img src="/artwork/screenshots/start-session.png" /> | <img src="/artwork/screenshots/playing-session.png" />
+The presenter app and the website talk over a small REST and server-sent-events API. The `web/` Worker answers it byte for
+byte like the .NET API it replaced, so presenter apps that are already installed keep working. The old .NET API, Vue 2 client and
+Electron presenter are no longer in the tree; they are in the git history before the merge of the Rust rewrite.
 
-## Mobile client
-Source code available in [/client-app](https://github.com/larsbaunwall/plodo/tree/master/client-app)
+## Run it locally
 
-Access the web app from desktop and mobile at https://www.plodo.io
+You need Node 22 and a recent Rust toolchain.
 
-Join session | Give feedback
---- | --- |
-<img src="/artwork/screenshots/mobile-join-session.png" /> | <img src="/artwork/screenshots/mobile-playing-session.png" />
+The website and the API (one process):
 
-# How do I install it?
+```sh
+cd web
+npm ci
+echo 'JWT_SECRET=local-secret-change-me' > .dev.vars
+npm run dev -- --host 127.0.0.1
+```
 
-plodo will be available from the Mac App Store and Windows Store once it is released.
+The presenter app, against that server:
 
-You can find releases on the [Releases tab](https://github.com/larsbaunwall/plodo/releases) :star: 
+```sh
+cd presenter
+PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-stream cargo run -p plodo-app
+```
 
-The latest releases are always available at https://www.plodo.io too :muscle:
+Without the web server, `cargo run -p plodo-mock -- --demo-votes 2` starts a stub backend and prints the two variables to use.
 
-Please try it out - and follow our repo for more updates!
+Checks:
 
-# Can I contribute?
+```sh
+cd web && npm run typecheck && npm test && npm run test:client
+cd presenter && cargo xtask ci
+```
 
-Certainly! Just open a new issue for the stuff you want to see in plodo.
+`presenter/CLAUDE.md` and `docs/migration/HANDOVER.md` describe the presenter's layout and what has and has not been tested.
 
-Got questions or comments? Open an issue and let us know!
+## Environments and releases
 
-We will publish a list of stuff we would much appreciate some help with. UI enhancements will definately be on that list! :smile:
+| | Address | Deployed |
+| --- | --- | --- |
+| QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Automatically on every push to `master` that changes `web/`, after the tests pass, followed by a smoke test. |
+| Production | https://www.plodo.io, API https://api.plodo.io | When a tag `web-v*` is pushed on a commit that is on `master`, after a reviewer approves the run in GitHub. |
 
-# Sponsors
+Each deploy is also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached.
+QA has one rolling pre-release called `web-qa`, which always matches what is on www-qa. Production gets one release per
+`web-v*` tag. Neither is marked as the latest release, because the site's download buttons read the presenter app
+downloads from the latest release.
 
-<a href="https://www.thinkability.dk"><img src="/artwork/logo/thinkability-logo.png" width="150px" /></a>
+To ship the site, push a tag and approve the run:
+
+```sh
+git tag web-v1.0.0 && git push origin web-v1.0.0
+```
+
+Do not approve a deploy during a talk. A deploy can cut streams that are open at that moment.
+
+## Contributing
+
+Open an issue for anything you would like to see or that does not work. Pull requests are welcome.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE).
+
+## Sponsors
+
+<a href="https://www.thinkability.dk"><img src="artwork/logo/thinkability-logo.png" width="150" alt="thinkability" /></a>

@@ -1,0 +1,483 @@
+//! The app model (plan 5.2): one `State` for the main window, the `Intent`s that can happen to it
+//! and the pure function `apply` that changes the state and returns the effects to carry out.
+//! No UI, no network, no clock, no RNG: time comes in through intents.
+//!
+//! Session, stream, busy state, pill and notice live in the [`SessionMachine`] and are read from
+//! it, never copied.
+
+pub mod display;
+pub mod overlay;
+pub mod placement;
+pub mod strings;
+#[cfg(test)]
+mod tests;
+
+use crate::emoji::{PALETTE, PaletteEmoji};
+use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine};
+use crate::session::Session;
+use crate::stats::RateHistory;
+pub use display::{DisplayInfo, DisplayKey};
+pub use overlay::{Capability, OverlayReport, OverlayStatus};
+
+/// Most emoji one session can have.
+pub const MAX_OPTIONS: usize = 3;
+
+/// The three screens of the main window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Route {
+    /// Set up a new session.
+    Setup,
+    /// The running session.
+    Session,
+    /// Settings.
+    Settings,
+}
+
+/// The setup screen's choice: up to three slots and the dropdown that is open.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SetupDraft {
+    /// Palette index in each slot.
+    slots: [Option<usize>; MAX_OPTIONS],
+    /// Slot whose dropdown is open.
+    open: Option<usize>,
+}
+
+impl SetupDraft {
+    /// Palette index in each slot.
+    pub fn slots(&self) -> &[Option<usize>; MAX_OPTIONS] {
+        &self.slots
+    }
+
+    /// The slot whose dropdown is open.
+    pub fn open_slot(&self) -> Option<usize> {
+        self.open
+    }
+
+    /// The chosen emoji in slot order, as palette ids (byte for byte what the server gets).
+    pub fn chosen_ids(&self) -> Vec<String> {
+        self.slots
+            .iter()
+            .flatten()
+            .map(|&i| PALETTE[i].id.to_string())
+            .collect()
+    }
+
+    /// Number of chosen emoji.
+    pub fn chosen_count(&self) -> usize {
+        self.slots.iter().flatten().count()
+    }
+
+    /// What the open dropdown offers: the palette minus the chosen ones.
+    pub fn dropdown(&self) -> Vec<&'static PaletteEmoji> {
+        PALETTE
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !self.slots.contains(&Some(*i)))
+            .map(|(_, e)| e)
+            .collect()
+    }
+}
+
+/// The state of the main window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct State {
+    /// The screen shown.
+    pub route: Route,
+    /// The setup choice.
+    pub setup: SetupDraft,
+    /// The session logic (session, stream, busy, pill, notice).
+    pub machine: SessionMachine,
+    /// One rate history per option of the session, same order (B21).
+    pub histories: Vec<RateHistory>,
+    /// Show the celebration.
+    pub celebrate: bool,
+    /// Whether the overlay can be used.
+    pub overlay_status: OverlayStatus,
+    displays: Vec<DisplayInfo>,
+    /// The stored choice; kept while its display is unplugged.
+    preferred: Option<DisplayKey>,
+    /// The display in use: the stored choice if present, else the primary one.
+    chosen: Option<DisplayKey>,
+    /// Time of the last sample tick, for `on_vote`.
+    // OPEN: a vote event carries no time; the vote is stamped with the last sample time (at most
+    // half a second old).
+    clock: f64,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl State {
+    /// The state at launch: setup screen, nothing chosen, celebration off.
+    pub fn new() -> Self {
+        Self {
+            route: Route::Setup,
+            setup: SetupDraft::default(),
+            machine: SessionMachine::new(),
+            histories: Vec::new(),
+            celebrate: false,
+            overlay_status: OverlayStatus::Ok,
+            displays: Vec::new(),
+            preferred: None,
+            chosen: None,
+            clock: 0.0,
+        }
+    }
+
+    /// The known displays.
+    pub fn displays(&self) -> &[DisplayInfo] {
+        &self.displays
+    }
+
+    /// The display the dropdown shows as chosen.
+    pub fn chosen_display(&self) -> Option<&DisplayKey> {
+        self.chosen.as_ref()
+    }
+
+    /// The stored choice (what is persisted).
+    pub fn preferred_display(&self) -> Option<&DisplayKey> {
+        self.preferred.as_ref()
+    }
+
+    /// The notice to show.
+    pub fn notice(&self) -> Option<&Notice> {
+        self.machine.notice()
+    }
+
+    /// The pill in the footer.
+    pub fn pill(&self) -> Pill {
+        self.machine.pill()
+    }
+
+    /// The session, if any.
+    pub fn session(&self) -> Option<&Session> {
+        self.machine.session()
+    }
+
+    /// Start is possible with 1 to 3 chosen emoji and nothing in flight.
+    pub fn can_start(&self) -> bool {
+        (1..=MAX_OPTIONS).contains(&self.setup.chosen_count())
+            && self.machine.phase() == Phase::NoSession
+    }
+
+    fn overlay_ok(&self) -> bool {
+        self.overlay_status == OverlayStatus::Ok
+    }
+}
+
+/// Everything that can happen to the app.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Intent {
+    /// Put the palette emoji `id` into an empty slot.
+    ChooseEmoji {
+        /// Slot 0 to 2.
+        slot: usize,
+        /// Palette id.
+        id: String,
+    },
+    /// Press a slot: a chosen one is unselected.
+    PressSlot(usize),
+    /// Clear all slots.
+    ResetDraft,
+    /// Open the dropdown of an empty slot.
+    OpenDropdown(usize),
+    /// Close the open dropdown.
+    CloseDropdown,
+    /// Start the session with the chosen emoji.
+    Start,
+    /// Copy the session id.
+    CopySessionId,
+    /// Open the join page.
+    OpenJoinPage,
+    /// The celebration switch.
+    SetCelebrate(bool),
+    /// Choose a display.
+    ChooseDisplay(DisplayKey),
+    /// End the session.
+    EndSession {
+        /// Unix seconds.
+        now: i64,
+    },
+    /// Reconnect the stream.
+    Reconnect,
+    /// Go to a tab. `Setup` and `Session` are one tab: it shows the session when there is one.
+    GoTab(Route),
+    /// Dismiss the notice.
+    DismissNotice,
+    /// The display list changed.
+    DisplaysChanged(Vec<DisplayInfo>),
+    /// The overlay reported its capabilities after `show()`.
+    OverlayReported(OverlayReport),
+    /// An event from the network or a timer.
+    Session(Event),
+    /// The half-second sample tick.
+    Sample {
+        /// Seconds on the caller's clock.
+        t: f64,
+    },
+    /// Preferences and session restored at start.
+    Restore(Restored),
+}
+
+/// What is read back at start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Restored {
+    /// Saved celebration switch.
+    pub celebrate: bool,
+    /// Saved display choice.
+    pub display: Option<DisplayKey>,
+    /// Saved session and its token.
+    pub session: Option<(Session, String)>,
+    /// Unix seconds, for the token check (M3).
+    pub now: i64,
+    /// Seconds on the sample clock, where the rate histories start.
+    pub t: f64,
+}
+
+/// Commands for the overlay.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OverlayCmd {
+    /// Show the overlay.
+    Show,
+    /// Hide the overlay.
+    Hide,
+    /// Start a particle.
+    Spawn(String),
+    /// Move to a display.
+    MoveTo(DisplayKey),
+}
+
+/// What the shell carries out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppEffect {
+    /// Send to the net thread.
+    Net(NetCmd),
+    /// Start the retry timer.
+    StartRetryTimer {
+        /// Seconds to wait.
+        secs: u32,
+    },
+    /// Cancel the retry timer.
+    CancelRetryTimer,
+    /// Command to the overlay.
+    Overlay(OverlayCmd),
+    /// Put text on the clipboard.
+    CopyText(String),
+    /// Open a URL in the browser.
+    OpenUrl(String),
+    /// Save the preferences (celebrate, display).
+    SavePrefs,
+    /// Save the session and token (the machine's Persist).
+    SaveSession,
+}
+
+/// Applies one intent and returns the effects. Total: never panics.
+pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
+    let mut fx = Vec::new();
+    match intent {
+        Intent::ChooseEmoji { slot, id } => {
+            let idx = PALETTE.iter().position(|e| e.id == id);
+            let taken = idx.is_some_and(|i| state.setup.slots.contains(&Some(i)));
+            if let (Some(idx), false, Some(cell @ None)) =
+                (idx, taken, state.setup.slots.get_mut(slot))
+            {
+                *cell = Some(idx);
+                state.setup.open = None;
+            }
+        }
+        Intent::PressSlot(slot) => {
+            if let Some(cell) = state.setup.slots.get_mut(slot) {
+                *cell = None; // pressing an empty slot changes nothing
+            }
+        }
+        Intent::ResetDraft => state.setup = SetupDraft::default(),
+        Intent::OpenDropdown(slot) => {
+            if state.setup.slots.get(slot).is_some_and(Option::is_none) {
+                state.setup.open = Some(slot);
+            }
+        }
+        Intent::CloseDropdown => state.setup.open = None,
+        Intent::Start => {
+            if state.can_start() {
+                state.setup.open = None;
+                let ids = state.setup.chosen_ids();
+                run_machine(state, Event::UserCreate { emoji_ids: ids }, &mut fx);
+            }
+        }
+        Intent::CopySessionId => {
+            if let Some(s) = state.machine.session() {
+                fx.push(AppEffect::CopyText(s.id.clone()));
+            }
+        }
+        Intent::OpenJoinPage => {
+            if let Some(s) = state.machine.session() {
+                fx.push(AppEffect::OpenUrl(strings::join_url(&s.id)));
+            }
+        }
+        Intent::SetCelebrate(on) => {
+            state.celebrate = on;
+            if !on {
+                fx.push(AppEffect::Overlay(OverlayCmd::Hide));
+            } else if state.overlay_ok() {
+                fx.push(AppEffect::Overlay(OverlayCmd::Show));
+            }
+            fx.push(AppEffect::SavePrefs);
+        }
+        Intent::ChooseDisplay(key) => {
+            if display::resolve(&key, &state.displays).is_some() {
+                state.preferred = Some(key.clone());
+                state.chosen = Some(key.clone());
+                fx.push(AppEffect::Overlay(OverlayCmd::MoveTo(key)));
+                fx.push(AppEffect::SavePrefs);
+            }
+        }
+        Intent::EndSession { now } => run_machine(state, Event::UserEnd { now }, &mut fx),
+        Intent::Reconnect => run_machine(state, Event::Reconnect, &mut fx),
+        Intent::GoTab(route) => {
+            state.route = match route {
+                Route::Settings => Route::Settings,
+                Route::Setup | Route::Session => {
+                    if state.machine.session().is_some() {
+                        Route::Session
+                    } else {
+                        Route::Setup
+                    }
+                }
+            };
+        }
+        Intent::DismissNotice => run_machine(state, Event::DismissNotice, &mut fx),
+        Intent::DisplaysChanged(list) => {
+            state.displays = list;
+            reresolve(state, &mut fx);
+        }
+        Intent::OverlayReported(report) => {
+            state.overlay_status = overlay::evaluate(&report);
+            if !state.overlay_ok() {
+                fx.push(AppEffect::Overlay(OverlayCmd::Hide));
+            }
+        }
+        Intent::Session(event) => run_machine(state, event, &mut fx),
+        Intent::Sample { t } => {
+            // A sample older than the clock is ignored whole, as `RateHistory` ignores it: the
+            // clock never steps back (after a scene is posed, say).
+            if t.is_finite() && t >= state.clock {
+                state.clock = t;
+                // B21: whatever the route is.
+                let counts = state
+                    .machine
+                    .session()
+                    .map(|s| s.options.iter().map(|o| o.count));
+                for (h, count) in state.histories.iter_mut().zip(counts.into_iter().flatten()) {
+                    h.sample(t, count);
+                }
+            }
+        }
+        Intent::Restore(r) => restore(state, r, &mut fx),
+    }
+    fx
+}
+
+/// Steps the machine and brings route, histories and draft in line with the result.
+fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
+    let had = state.machine.session().is_some();
+    let before: Vec<u64> = counts(state);
+    let effects = machine::step(&mut state.machine, event);
+    for e in effects {
+        match e {
+            machine::Effect::Net(c) => fx.push(AppEffect::Net(c)),
+            machine::Effect::Persist => fx.push(AppEffect::SaveSession),
+            machine::Effect::Spawn(emoji) => {
+                if state.celebrate && state.overlay_ok() {
+                    fx.push(AppEffect::Overlay(OverlayCmd::Spawn(emoji)));
+                }
+            }
+            machine::Effect::StartRetryTimer { secs } => {
+                fx.push(AppEffect::StartRetryTimer { secs });
+            }
+            machine::Effect::CancelRetryTimer => fx.push(AppEffect::CancelRetryTimer),
+        }
+    }
+    let has = state.machine.session().is_some();
+    match (had, has) {
+        (false, true) => {
+            state.histories = counts(state).iter().map(|_| RateHistory::new()).collect();
+            state.setup = SetupDraft::default();
+            if state.route == Route::Setup {
+                state.route = Route::Session;
+            }
+        }
+        (true, false) => {
+            state.histories.clear();
+            // OPEN: the old app rebuilt the configurator on navigation, so the draft is empty
+            // after a session; the same here.
+            state.setup = SetupDraft::default();
+            if state.route == Route::Session {
+                state.route = Route::Setup;
+            }
+        }
+        (true, true) => {
+            // The vote that was counted: sample at once (same lookup as the machine's own count).
+            let after = counts(state);
+            if after.len() == before.len() {
+                for (i, (a, b)) in after.iter().zip(&before).enumerate() {
+                    if a != b
+                        && let Some(h) = state.histories.get_mut(i)
+                    {
+                        h.on_vote(state.clock, *a);
+                    }
+                }
+            }
+        }
+        (false, false) => {}
+    }
+}
+
+fn counts(state: &State) -> Vec<u64> {
+    state
+        .machine
+        .session()
+        .map(|s| s.options.iter().map(|o| o.count).collect())
+        .unwrap_or_default()
+}
+
+/// Re-resolves the chosen display against the current list; moves the overlay when it changed.
+fn reresolve(state: &mut State, fx: &mut Vec<AppEffect>) {
+    let now = display::effective(state.preferred.as_ref(), &state.displays);
+    if now != state.chosen {
+        if let Some(key) = &now {
+            fx.push(AppEffect::Overlay(OverlayCmd::MoveTo(key.clone())));
+        }
+        state.chosen = now;
+    }
+}
+
+fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
+    state.celebrate = r.celebrate;
+    state.preferred = r.display;
+    if r.t.is_finite() {
+        state.clock = r.t;
+    }
+    reresolve(state, fx);
+    if r.celebrate && state.overlay_ok() {
+        fx.push(AppEffect::Overlay(OverlayCmd::Show));
+    }
+    if let Some((session, token)) = r.session {
+        let event = Event::AppStart {
+            session,
+            token,
+            now: r.now,
+        };
+        run_machine(state, event, fx);
+        // A restored count is not a burst of votes: the rate starts at 0.
+        if let Some(s) = state.machine.session() {
+            state.histories = s
+                .options
+                .iter()
+                .map(|o| RateHistory::starting_at(state.clock, o.count))
+                .collect();
+        }
+    }
+}

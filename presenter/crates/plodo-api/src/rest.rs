@@ -1,0 +1,186 @@
+//! REST client: create and end a session.
+
+use std::fmt;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::Endpoints;
+use crate::error::{ApiError, ProblemDetails};
+
+/// Default request timeout.
+// 15 s: project decision 2026-12-20 (PROGRESS.md D5), revisit with the S3 measurement.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// A bearer token. Its `Debug` output is redacted so that it cannot leak into logs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Token(String);
+
+impl Token {
+    /// Wraps a token string.
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+    /// The raw token, for headers and the credential store only.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token(<redacted>)")
+    }
+}
+
+/// Result of a successful create.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreatedSession {
+    /// Session id, as the audience types it.
+    pub session_id: String,
+    /// Host bearer token.
+    pub token: Token,
+}
+
+/// Result of an end that did not fail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EndOutcome {
+    /// 2xx: the server closed the session.
+    Ended,
+    /// 401, 403 or 404: the session is no longer ours or no longer exists. Reset locally, no notice (B11).
+    Gone {
+        /// The status that said so.
+        status: u16,
+        /// Problem body, when there was one (an empty body is normal for 401/403/404).
+        problem: Option<ProblemDetails>,
+    },
+}
+
+#[derive(Serialize)]
+struct CreateBody<'a> {
+    #[serde(rename = "votingOptions")]
+    voting_options: &'a [String],
+}
+
+#[derive(Deserialize)]
+struct CreateResponse {
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    #[serde(rename = "accessToken")]
+    access_token: AccessToken,
+}
+
+#[derive(Deserialize)]
+struct AccessToken {
+    token: String,
+}
+
+/// Client for the session endpoints.
+#[derive(Debug, Clone)]
+pub struct RestClient {
+    http: reqwest::Client,
+    base: String,
+    app_version: String,
+}
+
+impl RestClient {
+    /// Builds a client. `endpoints.api` is the origin; `/v1` is appended here.
+    pub fn new(
+        endpoints: &Endpoints,
+        app_version: impl Into<String>,
+        timeout: Duration,
+    ) -> Result<Self, ApiError> {
+        // TLS certificate verification stays at its default (on) in every build.
+        let http = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .map_err(ApiError::from_reqwest)?;
+        Ok(Self {
+            http,
+            base: format!("{}/v1", endpoints.api.trim_end_matches('/')),
+            app_version: app_version.into(),
+        })
+    }
+
+    /// `POST {api}/v1/sessions`. Any 2xx is success (M11); `expires` is ignored (M2).
+    pub async fn create_session(&self, option_ids: &[String]) -> Result<CreatedSession, ApiError> {
+        let resp = self
+            .http
+            .post(format!("{}/sessions", self.base))
+            .header("X-App-Version", &self.app_version)
+            .json(&CreateBody {
+                voting_options: option_ids,
+            })
+            .send()
+            .await
+            .map_err(ApiError::from_reqwest)?;
+        let status = resp.status();
+        let body = resp.bytes().await.map_err(ApiError::from_reqwest)?;
+        if !status.is_success() {
+            return Err(ApiError::Status {
+                status: status.as_u16(),
+                problem: ProblemDetails::parse(&body),
+            });
+        }
+        let parsed: CreateResponse =
+            serde_json::from_slice(&body).map_err(|e| ApiError::Unreadable(e.to_string()))?;
+        Ok(CreatedSession {
+            session_id: parsed.session_id,
+            token: Token::new(parsed.access_token.token),
+        })
+    }
+
+    /// `DELETE {api}/v1/sessions/{id}` with the host token.
+    pub async fn end_session(
+        &self,
+        session_id: &str,
+        token: &Token,
+    ) -> Result<EndOutcome, ApiError> {
+        let resp = self
+            .http
+            .delete(format!(
+                "{}/sessions/{}",
+                self.base,
+                encode_segment(session_id)
+            ))
+            .header("X-App-Version", &self.app_version)
+            .bearer_auth(token.expose())
+            .send()
+            .await
+            .map_err(ApiError::from_reqwest)?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(EndOutcome::Ended);
+        }
+        let body = resp.bytes().await.map_err(ApiError::from_reqwest)?;
+        let problem = ProblemDetails::parse(&body);
+        match status.as_u16() {
+            s @ (401 | 403 | 404) => Ok(EndOutcome::Gone { status: s, problem }),
+            s => Err(ApiError::Status { status: s, problem }),
+        }
+    }
+}
+
+/// Percent-encodes everything but RFC 3986 unreserved characters.
+fn encode_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segment_encoding() {
+        assert_eq!(encode_segment("ABC-DEF"), "ABC-DEF");
+        assert_eq!(encode_segment("a/b ?#é"), "a%2Fb%20%3F%23%C3%A9");
+    }
+}

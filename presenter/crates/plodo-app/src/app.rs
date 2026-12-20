@@ -1,0 +1,576 @@
+//! The app: `run()` follows plan 4.2: the legacy shim, the one update and installer entry call,
+//! single instance, then the app (window, tray, hide-to-tray).
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use plodo_core::app::placement::{Os, window_origin};
+use plodo_core::app::{DisplayInfo, Intent, State};
+use rune::{
+    App, AppHandle, AppSpec, CloseResponse, Display, Tray, TrayEvent, TraySpec, Tx, WakeKey,
+    WindowOptions,
+};
+use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
+
+use crate::effects::dispatch;
+use crate::tray::{self, ToggleAction, ToggleInput, UpdateMenuState};
+use crate::{log, scenes, view};
+
+/// Single-instance name and update application id.
+pub(crate) const APP_ID: &str = "io.plodo.presenter";
+/// Folder name under the user's data folder.
+pub(crate) const DATA_FOLDER: &str = "plodo-presenter";
+/// The tray icon. A placeholder disc made for this task: the brand folder holds only SVG.
+const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray.png");
+/// Height of the macOS title bar band.
+#[cfg(target_os = "macos")]
+const TITLEBAR_HEIGHT: f32 = 28.0;
+
+/// Content size in logical points: 382x674 inside the OS frame on Windows and Linux; on macOS the plan's 400x715 (plan 4.2)
+/// at `view::UI_ZOOM` (13/14.667, D39), rounded: 354x634. The OS display scale is applied by Rune on top.
+pub const CONTENT: (f32, f32) = if cfg!(target_os = "macos") {
+    (354.0, 634.0)
+} else {
+    (382.0, 674.0)
+};
+const OS: Os = if cfg!(target_os = "macos") {
+    Os::MacOs
+} else if cfg!(target_os = "windows") {
+    Os::Windows
+} else {
+    Os::Linux
+};
+
+static APP: OnceLock<AppHandle<State>> = OnceLock::new();
+
+/// The live tray, once `start_tray` made it (never in a headless run).
+static TRAY: OnceLock<Arc<Mutex<Option<Tray>>>> = OnceLock::new();
+
+/// What the tray item `tray::ID_UPDATE` runs; none until the update task sets one.
+type UpdateAction = Arc<dyn Fn() + Send + Sync>;
+static UPDATE_ACTION: Mutex<Option<UpdateAction>> = Mutex::new(None);
+
+/// Set once the quit path has written what is pending.
+static FLUSHED: AtomicBool = AtomicBool::new(false);
+
+/// Time between two sample ticks, in seconds on Rune's clock.
+const SAMPLE_INTERVAL: f64 = 0.5;
+/// The keyed wake of the sample tick.
+const SAMPLE_WAKE: WakeKey = WakeKey::new(1);
+
+thread_local! {
+    /// When the last sample tick ran (UI thread only); `None` while no session exists.
+    static LAST_SAMPLE: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+/// Sets what the tray item `tray::ID_UPDATE` runs. Callable from any thread, at any time.
+pub fn set_tray_update_action(action: Box<dyn Fn() + Send + Sync>) {
+    *UPDATE_ACTION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::from(action));
+}
+
+/// Runs the action of `slot`, if one is set. The lock is not held while it runs.
+fn run_update_action(slot: &Mutex<Option<UpdateAction>>) {
+    let action = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(action) = action {
+        action();
+    }
+}
+
+/// Replaces the menu of the tray. Callable from any thread; does nothing before the tray exists
+/// and in a headless run.
+pub fn set_tray_menu(items: &[tray::MenuItem]) {
+    let Some(slot) = TRAY.get() else { return };
+    if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        tray.set_menu(tray::to_rune(items));
+    }
+}
+
+/// Writes what is pending, then stops the net thread, once per quit: both run the first time only.
+fn flush_once(done: &AtomicBool, flush: fn(), stop_net: fn()) {
+    if !done.swap(true, Ordering::AcqRel) {
+        flush();
+        stop_net();
+    }
+}
+
+/// Rune's quit hook: every quit that does not start in the tray (OS quit, Cmd+Q, logout).
+fn on_quit(_: &mut State, _: &mut Tx) {
+    flush_once(&FLUSHED, crate::persist::flush, crate::net::shutdown);
+}
+
+/// Quits the app after writing what is pending (the tray's Quit item).
+pub fn quit(app: &AppHandle<State>) {
+    flush_once(&FLUSHED, crate::persist::flush, crate::net::shutdown);
+    app.quit();
+}
+
+/// Rune's poll hook, at the start of every frame: while a session exists, the sample tick runs
+/// every half second; with none, nothing is armed.
+fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
+    // The logo's glint runs with or without a session; it needs no state.
+    plodo_ui::components::glint::poll(t, tx);
+    if s.session().is_none() {
+        LAST_SAMPLE.with(|l| l.set(None));
+        tx.cancel_wake(SAMPLE_WAKE);
+        return false;
+    }
+    let due = LAST_SAMPLE
+        .with(Cell::get)
+        .map_or(t, |last| last + SAMPLE_INTERVAL);
+    let ran = t >= due;
+    let next = if ran {
+        dispatch(s, Intent::Sample { t }, tx);
+        LAST_SAMPLE.with(|l| l.set(Some(t)));
+        t + SAMPLE_INTERVAL
+    } else {
+        due
+    };
+    tx.wake_at_key(SAMPLE_WAKE, next);
+    ran
+}
+
+/// The user's data folder for plodo: `LOCALAPPDATA` on Windows, `~/.local/share` elsewhere.
+pub(crate) fn data_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(DATA_FOLDER))
+    } else {
+        std::env::var_os("HOME").map(|d| PathBuf::from(d).join(".local/share").join(DATA_FOLDER))
+    }
+}
+
+/// The display list of the app model from Rune's.
+fn display_infos(displays: &[Display]) -> Vec<DisplayInfo> {
+    displays
+        .iter()
+        .map(|d| DisplayInfo {
+            name: d.name.clone().unwrap_or_default(),
+            position: d.position,
+            size: d.size,
+            scale: d.scale,
+            primary: d.primary,
+        })
+        .collect()
+}
+
+/// Whether the arguments ask Rune for a headless run (no tray, no single instance).
+fn is_tooling_invocation(args: &[String]) -> bool {
+    const FLAGS: [&str; 10] = [
+        "--snap",
+        "--tree",
+        "--script",
+        "--trace",
+        "--strip",
+        "--video",
+        "--html",
+        "--desktop",
+        "--list-scenes",
+        "--list-windows",
+    ];
+    args.iter().any(|a| FLAGS.contains(&a.as_str()))
+}
+
+/// Close hides the window: with `keep_running` the app stays.
+fn on_close_request(_: &mut State, _: &mut Tx) -> CloseResponse {
+    CloseResponse::Close
+}
+
+/// macOS: second launch or Finder double-click. Windows and Linux: a second launch, once the
+/// first process owns the single-instance name. An accessory app has no default: open here.
+fn on_reopen(_: &mut State, _has_visible_windows: bool, _: &mut Tx) -> bool {
+    if let Some(app) = APP.get() {
+        app.open();
+    }
+    true
+}
+
+/// The app without a tray and without the display hook: what `run` runs and the tests start.
+pub fn build_app() -> App<State> {
+    let app = App::new(AppSpec {
+        scenes: scenes::SCENES,
+        fonts: plodo_ui::fonts::FONTS,
+        families: plodo_ui::fonts::FAMILIES,
+        poll: Some(poll),
+        ..AppSpec::new(view::APP_NAME, CONTENT, State::new, view::view)
+    })
+    .keep_running() // closing the window does not quit (tray app)
+    .window_options(
+        WindowOptions::default()
+            .resizable(false)
+            // macOS: the window is see-through so the system materials (Liquid Glass) can show the desktop behind it.
+            .transparent(cfg!(target_os = "macos")),
+    )
+    .on_close_request(on_close_request)
+    .on_quit(on_quit)
+    .on_reopen(on_reopen);
+    let app = log::configure(app);
+    // macOS: no Dock icon; hidden title bar with the traffic lights inset, drawn by the view.
+    // Windows and Linux keep the standard OS frame.
+    #[cfg(target_os = "macos")]
+    let app = app
+        .accessory()
+        .titlebar(rune::Titlebar::new(TITLEBAR_HEIGHT).traffic_lights(16.0, 8.0));
+    app
+}
+
+/// Window origin for a tray click: next to the icon, or centred in the primary work area.
+fn origin_for(anchor: Option<[i32; 4]>) -> (i32, i32) {
+    let displays = rune::displays();
+    let primary = displays.iter().find(|d| d.primary).or(displays.first());
+    let (work, scale) = primary.map_or(([0, 0, 1920, 1080], 1.0), |d| {
+        let ((x, y), (w, h)) = d.work_area();
+        ([x, y, w as i32, h as i32], d.scale)
+    });
+    // OPEN: the size is the content size in physical pixels; the OS frame is not added.
+    let size = (
+        (f64::from(CONTENT.0) * scale).round() as u32,
+        (f64::from(CONTENT.1) * scale).round() as u32,
+    );
+    window_origin(OS, anchor, size, work)
+}
+
+/// Shows the window next to the tray icon, or hides it when it shows.
+fn toggle_window(
+    app: &AppHandle<State>,
+    ready: &AtomicBool,
+    tray_rect: Option<[i32; 4]>,
+    token: Option<String>,
+) {
+    let window_exists = ready.load(Ordering::Acquire);
+    let input = ToggleInput {
+        window_exists,
+        visible: window_exists && app.is_visible(),
+        tray_rect,
+    };
+    match tray::toggle(input) {
+        ToggleAction::Hide => app.hide(),
+        ToggleAction::Open { anchor } => {
+            let handle = app.clone();
+            // `displays()` answers on the UI thread only, so the placement is computed there.
+            app.update(move |_, _| {
+                handle.set_position(origin_for(anchor));
+                match token {
+                    Some(token) => handle.activate(token),
+                    None => handle.open(),
+                }
+            });
+        }
+    }
+}
+
+/// Creates the tray; `None` (reported on stderr) when the OS offers none.
+fn start_tray(app: &AppHandle<State>, ready: &Arc<AtomicBool>) -> Option<Arc<Mutex<Option<Tray>>>> {
+    let icon = match crate::tray::icon(TRAY_ICON_PNG) {
+        Ok(icon) => icon,
+        Err(err) => {
+            eprintln!("plodo: tray icon unusable: {err}");
+            return None;
+        }
+    };
+    let menu = tray::menu_items(&UpdateMenuState::Idle, env!("CARGO_PKG_VERSION"));
+    let spec = TraySpec::new(APP_ID, view::APP_NAME, icon)
+        .tooltip(view::APP_NAME)
+        .menu(tray::to_rune(&menu));
+    let slot: Arc<Mutex<Option<Tray>>> = Arc::new(Mutex::new(None));
+    let _ = TRAY.set(slot.clone());
+    let (slot_in_cb, app, ready) = (slot.clone(), app.clone(), ready.clone());
+    let rect_of = move || {
+        slot_in_cb
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(Tray::rect))
+    };
+    let created = Tray::new(spec, move |event| match event {
+        TrayEvent::Activate { token } => toggle_window(&app, &ready, rect_of(), token),
+        TrayEvent::Menu(id) => match id.as_str() {
+            tray::ID_TOGGLE => toggle_window(&app, &ready, rect_of(), None),
+            tray::ID_UPDATE => run_update_action(&UPDATE_ACTION),
+            tray::ID_QUIT => quit(&app),
+            _ => {}
+        },
+        _ => {}
+    });
+    match created {
+        Ok(tray) => {
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(tray);
+            Some(slot)
+        }
+        Err(err) => {
+            eprintln!("plodo: tray unavailable: {err}");
+            None
+        }
+    }
+}
+
+/// What the later tasks need when they start (log, saving, network, updates, overlay).
+pub struct Install {
+    /// The app handle: `update` brings background results back to the UI thread.
+    pub app: AppHandle<State>,
+    /// The data folder, when the OS tells one.
+    pub data_dir: Option<PathBuf>,
+    /// A tooling run (`--snap`, `--tree`, ...): no tray, no single instance, so no net, no files.
+    pub headless: bool,
+}
+
+/// One step of the start-up order.
+type Installer = (&'static str, fn(&Install));
+
+/// The order `run` calls them in.
+const INSTALLERS: [Installer; 5] = [
+    ("log", log::install),
+    ("persist", crate::persist::install),
+    ("net", crate::net::install),
+    ("update", crate::update::install),
+    ("overlay_wire", crate::overlay_wire::install),
+];
+
+/// Calls each step of `steps`, in order.
+fn install_in_order(ctx: &Install, steps: &[Installer]) {
+    for (_, step) in steps {
+        step(ctx);
+    }
+}
+
+/// Runs the app: the entry point of the `plodo` binary.
+pub fn run() {
+    log::init_early();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // 1. Windows only: electron-updater starts our setup.exe with NSIS arguments. Re-exec with the
+    //    few arguments the shim allows; exit with the child's code.
+    #[cfg(windows)]
+    if let Some(code) = plodo_legacy::run_legacy_shim(&mut crate::win::WinEnv, &args) {
+        std::process::exit(code);
+    }
+    // 2. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2). On
+    //    Windows the host config carries the product (R5-3); it needs rune-update's `win-install`.
+    let host = ApplyHostConfig::new(data_dir);
+    #[cfg(windows)]
+    let host = host.with_windows(|| rune_update::windows::supervisor::SupervisorConfig {
+        product: Some(crate::win::product_spec()),
+        ..Default::default()
+    });
+    run_if_asked_with(host);
+    // `--list-scenes` is answered here, one name per line (Rune's own answer is JSON).
+    if args.iter().any(|a| a == "--list-scenes") {
+        print!("{}", scenes::list());
+        return;
+    }
+    let tooling = is_tooling_invocation(&args);
+    // 3. One instance. Windows and Linux: a second launch is forwarded and returns false. macOS
+    //    from a bundle: true, Launch Services sends a reopen to the running app instead.
+    if !tooling && !rune::single_instance(APP_ID) {
+        return;
+    }
+    // 4. The app.
+    let ready = Arc::new(AtomicBool::new(false));
+    #[allow(unused_mut, reason = "the next wave attaches the overlay here")]
+    let mut app = build_app();
+    let handle = app.handle();
+    let _ = APP.set(handle.clone());
+    install_in_order(
+        &Install {
+            app: handle.clone(),
+            data_dir: data_dir(),
+            headless: tooling,
+        },
+        &INSTALLERS,
+    );
+    crate::overlay_wire::attach(&mut app);
+    let on_ready_flag = ready.clone();
+    let app = app.on_ready(move |_| {
+        on_ready_flag.store(true, Ordering::Release);
+        // Development and screenshots: open the window at launch instead of waiting for a tray click.
+        if let (Some(_), Some(app)) = (std::env::var_os("PLODO_SHOW_WINDOW"), APP.get()) {
+            app.open();
+        }
+        let list = display_infos(&rune::displays());
+        if let Some(app) = APP.get() {
+            app.update(move |s, tx| dispatch(s, Intent::DisplaysChanged(list), tx));
+        }
+    });
+    let displays_handle = handle.clone();
+    let app = app.on_displays(move |_, displays| {
+        let list = display_infos(displays);
+        displays_handle.update(move |s, tx| dispatch(s, Intent::DisplaysChanged(list), tx));
+    });
+    // Created before `run`, as Rune's examples/background does (OPEN: the plan's sketch says
+    // `App::on_ready`; the example does not). A click before the window exists is answered by
+    // `tray::toggle`.
+    let tray = if tooling {
+        None
+    } else {
+        start_tray(&handle, &ready)
+    };
+    app.run();
+    drop(tray);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plodo_core::app::Route;
+    use plodo_core::machine::Event;
+    use rune::Env;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn app_tooling_flags_are_recognised() {
+        assert!(is_tooling_invocation(&args(&["--snap", "a.png"])));
+        assert!(is_tooling_invocation(&args(&["--list-scenes"])));
+        assert!(!is_tooling_invocation(&args(&[])));
+        assert!(!is_tooling_invocation(&args(&["--apply-update"])));
+    }
+
+    #[test]
+    fn app_display_list_is_converted() {
+        let d = Display {
+            id: None,
+            name: Some("DP-1".into()),
+            position: (-1920, 0),
+            size: (1920, 1080),
+            scale: 1.5,
+            primary: true,
+        };
+        let got = display_infos(&[d]);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "DP-1");
+        assert_eq!(got[0].position, (-1920, 0));
+        assert!(got[0].primary);
+    }
+
+    #[test]
+    fn app_headless_runtime_shows_the_screens() {
+        let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+        rt.frame(0.0);
+        for key in ["root", "tabs", "footer", "pill"] {
+            assert!(rt.find(key).is_some(), "{key} is on screen");
+        }
+        assert_eq!(rt.state.route, Route::Setup);
+    }
+
+    fn pose(rt: &mut rune::Runtime<State>, scene: &str) {
+        let f = scenes::SCENES
+            .iter()
+            .find(|(n, _)| *n == scene)
+            .map(|(_, f)| *f)
+            .expect("scene exists");
+        f(&mut rt.state);
+    }
+
+    /// Frames of 1/30 s up to `seconds` of virtual time.
+    fn run_for(rt: &mut rune::Runtime<State>, seconds: f64) {
+        for _ in 0..(seconds * 30.0) as usize {
+            rt.frame(1.0 / 30.0);
+        }
+    }
+
+    #[test]
+    fn app_tick_is_not_armed_without_a_session() {
+        let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+        let before = rt.state.clone();
+        run_for(&mut rt, 2.0);
+        assert_eq!(rt.state, before, "an idle app samples nothing");
+        assert!(rt.state.histories.is_empty());
+    }
+
+    #[test]
+    fn app_tick_samples_while_a_session_exists() {
+        let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+        rt.frame(0.0);
+        // Not the `session-live` scene: it feeds samples up to t = 59.5 s of its own clock, and a
+        // history ignores a time that goes backwards, so the runtime's 0..2 s would not show.
+        pose(&mut rt, "setup-3");
+        for intent in [
+            Intent::Start,
+            Intent::Session(Event::CreateOk {
+                session_id: "ZIT-JH7".into(),
+                token: "e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig".into(),
+            }),
+            Intent::Session(Event::StreamOpened),
+        ] {
+            plodo_core::app::apply(&mut rt.state, intent);
+        }
+        assert!(rt.state.session().is_some(), "a session exists");
+        let before = rt.state.histories.clone();
+        run_for(&mut rt, 2.0);
+        assert_ne!(rt.state.histories, before, "the sample clock advanced");
+        assert!(
+            rt.state.histories.iter().all(|h| h.len() >= 3),
+            "about 4 ticks in 2 s"
+        );
+    }
+
+    #[test]
+    fn app_tray_update_action_runs_when_set() {
+        use std::sync::atomic::AtomicUsize;
+        let slot: Mutex<Option<UpdateAction>> = Mutex::new(None);
+        run_update_action(&slot); // none set: nothing happens
+        let count = Arc::new(AtomicUsize::new(0));
+        let c = count.clone();
+        let action: Box<dyn Fn() + Send + Sync> = Box::new(move || {
+            c.fetch_add(1, Ordering::SeqCst);
+        });
+        *slot.lock().unwrap() = Some(Arc::from(action));
+        run_update_action(&slot);
+        run_update_action(&slot);
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn app_tray_hooks_do_nothing_without_a_tray() {
+        set_tray_update_action(Box::new(|| {}));
+        set_tray_menu(&tray::menu_items(&UpdateMenuState::Idle, "0.0.0"));
+    }
+
+    #[test]
+    fn app_quit_flushes_and_stops_net_once() {
+        use std::sync::atomic::AtomicUsize;
+        static FLUSHES: AtomicUsize = AtomicUsize::new(0);
+        static STOPS: AtomicUsize = AtomicUsize::new(0);
+        fn counting() {
+            FLUSHES.fetch_add(1, Ordering::SeqCst);
+        }
+        fn stopping() {
+            // The flush came first.
+            assert_eq!(FLUSHES.load(Ordering::SeqCst), 1);
+            STOPS.fetch_add(1, Ordering::SeqCst);
+        }
+        let done = AtomicBool::new(false);
+        flush_once(&done, counting, stopping);
+        flush_once(&done, counting, stopping);
+        assert_eq!(FLUSHES.load(Ordering::SeqCst), 1);
+        assert_eq!(STOPS.load(Ordering::SeqCst), 1);
+    }
+
+    thread_local! {
+        static TRACE: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn mark(name: &'static str) {
+        TRACE.with(|t| t.borrow_mut().push(name));
+    }
+
+    #[test]
+    fn app_install_steps_run_once_each_in_order() {
+        let names: Vec<&str> = INSTALLERS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, ["log", "persist", "net", "update", "overlay_wire"]);
+        let ctx = Install {
+            app: build_app().handle(),
+            data_dir: None,
+            headless: true,
+        };
+        let steps: [Installer; 5] = [
+            ("log", |_| mark("log")),
+            ("persist", |_| mark("persist")),
+            ("net", |_| mark("net")),
+            ("update", |_| mark("update")),
+            ("overlay_wire", |_| mark("overlay_wire")),
+        ];
+        install_in_order(&ctx, &steps);
+        TRACE.with(|t| assert_eq!(*t.borrow(), names));
+        install_in_order(&ctx, &INSTALLERS); // the real (empty) steps accept the context
+    }
+}

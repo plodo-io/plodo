@@ -1,0 +1,17 @@
+[package]
+name = "p4-update"
+edition.workspace = true
+rust-version.workspace = true
+# Own version (not the workspace's): the operator bumps it for release N+1, see README.md.
+version = "0.1.0"
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+plodo-legacy = { path = "../../crates/plodo-legacy" }
+rune.workspace = true
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581", version = "0.0.1" }
+
+# R5-2: SupervisorConfig::product and the installer dispatch exist only with `win-install`.
+[target.'cfg(windows)'.dependencies]
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581", version = "0.0.1", features = ["win-install"] }

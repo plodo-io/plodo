@@ -1,0 +1,1275 @@
+//! Updates: the state as pure code, the signed-manifest check with `rune-update`, the fallback
+//! through the plodo API, and the wiring to the tray (plan 11.5, bug B18).
+//!
+//! Layout: [`step`] is the whole decision logic and knows no clock, no Rune and no thread; time and
+//! "is a session running" come in as arguments. Everything below it (`Flow`) only carries the
+//! actions out: workers off the UI thread, results back through `AppHandle::update`.
+
+use std::cmp::Ordering;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use plodo_api::config::Endpoints;
+use plodo_api::latest::fetch_latest;
+use plodo_api::rest::DEFAULT_TIMEOUT;
+use plodo_core::app::State;
+use plodo_core::channel::{Channel, build_channel};
+use rune::{AppHandle, Tx};
+use rune_update::config::UpdaterConfig;
+use rune_update::engine::UpdateEngine;
+use rune_update::feed::{Feed, StaticJsonFeed, compare_semver};
+use rune_update::machine::Target;
+use rune_update::model::BuildChannel;
+use rune_update::platform::Platform;
+use rune_update::store::{FileUpdateStore, UpdateStore};
+use rune_update::transport::{Transport, UreqTransport};
+use rune_update::trust::{SignatureMode, TrustPolicy};
+
+use crate::app::{Install, set_tray_menu, set_tray_update_action};
+use crate::log;
+use crate::tray::{self, UpdateMenuState};
+
+/// The running version.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Application id (single instance, bundle id of the updater).
+const APP_ID: &str = "io.plodo.presenter";
+/// `app` of the signed manifest (xtask's default).
+pub const FEED_APP: &str = "plodo";
+/// `artifact` of the signed manifest (xtask's default `desktop`; the p4 spike used `plodo`).
+pub const FEED_ARTIFACT: &str = "desktop";
+/// Manifest of the stable channel (plan 11.5).
+pub const STABLE_FEED_URL: &str =
+    "https://github.com/larsbaunwall/plodo/releases/latest/download/latest.json";
+/// Manifest of the beta channel (plan 11.3: the separate beta repository).
+pub const BETA_FEED_URL: &str =
+    "https://github.com/larsbaunwall/plodo-beta/releases/latest/download/latest.json";
+/// The Ed25519 public key that release manifests are signed with: 64 hex digits.
+// OPEN: no release key exists until the owner creates one; while this is empty every check says so
+// in the log and uses the API fallback.
+pub const PUBLIC_KEY_HEX: &str = "";
+/// The silent check runs once, this long after start.
+pub const SILENT_CHECK_DELAY: Duration = Duration::from_secs(30);
+
+/// Manifest URL of a channel.
+#[must_use]
+pub const fn feed_url(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Stable => STABLE_FEED_URL,
+        Channel::Beta => BETA_FEED_URL,
+    }
+}
+
+/// Parses 64 hex digits into a 32-byte key.
+#[must_use]
+pub fn parse_key_hex(raw: &str) -> Option<[u8; 32]> {
+    let raw = raw.trim();
+    if raw.len() != 64 || !raw.is_ascii() {
+        return None;
+    }
+    let mut key = [0u8; 32];
+    for (i, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&raw[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(key)
+}
+
+/// The release key of this build, if there is one.
+#[must_use]
+pub fn public_key() -> Option<[u8; 32]> {
+    parse_key_hex(PUBLIC_KEY_HEX)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The state, as pure code.
+// ---------------------------------------------------------------------------------------------
+
+/// What the updater is doing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum UpdateState {
+    /// Nothing done yet.
+    #[default]
+    Idle,
+    /// A check runs.
+    Checking,
+    /// The last check found nothing newer.
+    UpToDate,
+    /// A newer version exists (found, not yet taken).
+    Available(String),
+    /// The new version is being fetched.
+    Downloading {
+        /// Version being fetched.
+        version: String,
+        /// Bytes so far.
+        done: u64,
+        /// Bytes in all, 0 when unknown.
+        total: u64,
+    },
+    /// The new version is staged; a restart installs it.
+    ReadyToRestart(String),
+    /// The last check, download or install failed, with a short reason.
+    Failed(String),
+}
+
+/// The state and the few facts the rules need besides it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Model {
+    /// What the updater is doing.
+    pub state: UpdateState,
+    /// The silent check has been due once (it never runs twice).
+    pub silent_done: bool,
+    /// When the found version is only offered as a download page: its URL.
+    pub fallback_url: Option<String>,
+}
+
+/// Something that happened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The tray item was picked (`silent: false`) or the silent check fired (`true`).
+    CheckRequested {
+        /// Whether no dialog may show unless something new is found.
+        silent: bool,
+    },
+    /// Time passed since the start of the app.
+    Tick {
+        /// Time since the start.
+        since_start: Duration,
+    },
+    /// A check found a newer version.
+    Found {
+        /// The version.
+        version: String,
+        /// Set when it can only be offered as a download page.
+        download_url: Option<String>,
+        /// Whether the check was the silent one.
+        silent: bool,
+    },
+    /// A check found nothing newer.
+    NothingNew {
+        /// Whether the check was the silent one.
+        silent: bool,
+    },
+    /// A check failed.
+    CheckFailed {
+        /// Short reason.
+        reason: String,
+        /// Whether the check was the silent one.
+        silent: bool,
+    },
+    /// The user answered "Found updates" (Sure or No).
+    InstallAnswer {
+        /// Whether the answer was Sure.
+        accept: bool,
+    },
+    /// The download moved.
+    Progress {
+        /// Bytes so far.
+        done: u64,
+        /// Bytes in all, 0 when unknown.
+        total: u64,
+    },
+    /// The download finished and the new version is staged.
+    Staged,
+    /// The download failed.
+    DownloadFailed(String),
+    /// The user answered "Restart to update".
+    RestartAnswer {
+        /// Whether the answer was to restart now.
+        accept: bool,
+    },
+    /// Installing the staged version failed.
+    RestartFailed(String),
+}
+
+/// What the caller has to do after a step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Run a check off the UI thread.
+    StartCheck {
+        /// Whether it is the silent one.
+        silent: bool,
+    },
+    /// Ask "Found updates" (Sure / No).
+    AskInstall(String),
+    /// Download and stage.
+    StartDownload,
+    /// Ask "Restart to update".
+    AskRestart(String),
+    /// Install the staged version and restart.
+    Restart,
+    /// Open this download page in the browser.
+    OpenDownload(String),
+    /// Tell the user something.
+    Notice {
+        /// Whether it is an error.
+        error: bool,
+        /// The text.
+        text: String,
+    },
+}
+
+fn info(text: impl Into<String>) -> Action {
+    Action::Notice {
+        error: false,
+        text: text.into(),
+    }
+}
+
+fn error(text: impl Into<String>) -> Action {
+    Action::Notice {
+        error: true,
+        text: text.into(),
+    }
+}
+
+/// One step: the next model and what to do. Total: every state takes every event, an event that does
+/// not fit (a late answer of an old check) changes nothing.
+///
+/// Rules: a check asked for while one runs is ignored; a failed check, a failed download and the
+/// answer "No" leave the tray item pickable (B18); while a session exists nothing is downloaded,
+/// asked about or installed, and the silent check only remembers its result; the silent check is due
+/// once, [`SILENT_CHECK_DELAY`] after the start, and shows nothing when there is nothing new.
+#[must_use]
+pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) {
+    let mut next = model.clone();
+    let mut acts = Vec::new();
+    if let Event::Tick { since_start } = event {
+        if model.silent_done || since_start < SILENT_CHECK_DELAY {
+            return (next, acts);
+        }
+        // Due: once, even when the check itself is skipped because another one runs.
+        next.silent_done = true;
+        return step(&next, Event::CheckRequested { silent: true }, session);
+    }
+    match (&model.state, event) {
+        (
+            UpdateState::Idle | UpdateState::UpToDate | UpdateState::Failed(_),
+            Event::CheckRequested { silent },
+        ) => {
+            next.state = UpdateState::Checking;
+            acts.push(Action::StartCheck { silent });
+        }
+        (
+            UpdateState::Checking,
+            Event::Found {
+                version,
+                download_url,
+                silent,
+            },
+        ) => {
+            next.fallback_url = download_url;
+            if !session {
+                acts.push(Action::AskInstall(version.clone()));
+            } else if !silent {
+                acts.push(info(format!(
+                    "plodo v{version} is available. You can update after your session."
+                )));
+            }
+            next.state = UpdateState::Available(version);
+        }
+        (UpdateState::Checking, Event::NothingNew { silent }) => {
+            next.state = UpdateState::UpToDate;
+            if !silent {
+                acts.push(info("plodo is up to date."));
+            }
+        }
+        (UpdateState::Checking, Event::CheckFailed { reason, silent }) => {
+            if !silent {
+                acts.push(error(format!("Could not check for updates: {reason}")));
+            }
+            next.state = UpdateState::Failed(reason);
+        }
+        (UpdateState::Available(v), Event::CheckRequested { silent: false }) => {
+            if session {
+                acts.push(info(format!(
+                    "plodo v{v} is available. You can update after your session."
+                )));
+            } else {
+                acts.push(Action::AskInstall(v.clone()));
+            }
+        }
+        (UpdateState::Available(_), Event::InstallAnswer { accept: true }) if session => {
+            acts.push(info("You can update after your session."));
+        }
+        (UpdateState::Available(v), Event::InstallAnswer { accept: true }) => {
+            if let Some(url) = model.fallback_url.clone() {
+                next.state = UpdateState::Idle;
+                next.fallback_url = None;
+                acts.push(Action::OpenDownload(url));
+            } else {
+                next.state = UpdateState::Downloading {
+                    version: v.clone(),
+                    done: 0,
+                    total: 0,
+                };
+                acts.push(Action::StartDownload);
+            }
+        }
+        // "No" (InstallAnswer { accept: false }) falls through to the end: still Available, so
+        // the tray item stays pickable (B18).
+        (UpdateState::Downloading { version, .. }, Event::Progress { done, total }) => {
+            next.state = UpdateState::Downloading {
+                version: version.clone(),
+                done,
+                total,
+            };
+        }
+        (UpdateState::Downloading { version, .. }, Event::Staged) => {
+            next.state = UpdateState::ReadyToRestart(version.clone());
+            if !session {
+                acts.push(Action::AskRestart(version.clone()));
+            }
+        }
+        (UpdateState::Downloading { .. }, Event::DownloadFailed(reason)) => {
+            acts.push(error(format!(
+                "The update could not be downloaded: {reason}"
+            )));
+            next.state = UpdateState::Failed(reason);
+        }
+        (UpdateState::ReadyToRestart(_), Event::CheckRequested { silent: false })
+        | (UpdateState::ReadyToRestart(_), Event::RestartAnswer { accept: true })
+            if session =>
+        {
+            acts.push(info("plodo restarts to update after your session."));
+        }
+        (UpdateState::ReadyToRestart(v), Event::CheckRequested { silent: false }) => {
+            acts.push(Action::AskRestart(v.clone()));
+        }
+        (UpdateState::ReadyToRestart(_), Event::RestartAnswer { accept: true }) => {
+            acts.push(Action::Restart);
+        }
+        (UpdateState::ReadyToRestart(_), Event::RestartFailed(reason)) => {
+            acts.push(error(format!(
+                "The update could not be installed: {reason}"
+            )));
+            next.state = UpdateState::Failed(reason);
+        }
+        _ => {}
+    }
+    (next, acts)
+}
+
+/// The tray menu's view of a state.
+#[must_use]
+pub fn menu_state(state: &UpdateState) -> UpdateMenuState {
+    match state {
+        UpdateState::Idle => UpdateMenuState::Idle,
+        UpdateState::Checking => UpdateMenuState::Checking,
+        UpdateState::UpToDate => UpdateMenuState::UpToDate,
+        UpdateState::Available(v) => UpdateMenuState::Available(v.clone()),
+        UpdateState::Downloading { done, total, .. } => UpdateMenuState::Downloading(
+            (*total > 0).then(|| u8::try_from(done.saturating_mul(100) / total).unwrap_or(100)),
+        ),
+        UpdateState::ReadyToRestart(v) => UpdateMenuState::Ready(v.clone()),
+        UpdateState::Failed(_) => UpdateMenuState::Failed,
+    }
+}
+
+/// Whether `latest` is newer than `current` (semver order, a pre-release is older than its
+/// release); `None` when either is no version.
+#[must_use]
+pub fn is_newer(latest: &str, current: &str) -> Option<bool> {
+    compare_semver(latest, current).map(|o| o == Ordering::Greater)
+}
+
+/// The same rule as `effects.rs` for opening a URL: http and https only.
+fn is_web_url(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// The check with rune-update (modelled on spikes/p4-update/src/updater.rs).
+// ---------------------------------------------------------------------------------------------
+
+fn build_channel_of(channel: Channel) -> BuildChannel {
+    match channel {
+        Channel::Stable => BuildChannel::Stable,
+        Channel::Beta => BuildChannel::Beta,
+    }
+}
+
+/// The trust rules: signatures required, the one release key, sequence numbers never go back.
+fn trust_policy(key: [u8; 32]) -> TrustPolicy {
+    TrustPolicy {
+        ed25519_public_keys: vec![key],
+        signature_mode: SignatureMode::Required,
+        enforce_monotonic_sequence: true,
+        ..TrustPolicy::default()
+    }
+}
+
+fn updater_config(channel: Channel, key: [u8; 32]) -> UpdaterConfig {
+    let mut cfg = UpdaterConfig::new("plodo", VERSION)
+        .with_channels(build_channel_of(channel), channel.identity())
+        .with_trust(trust_policy(key));
+    cfg.bundle_id = APP_ID.to_owned();
+    cfg.auto_check = false;
+    cfg
+}
+
+/// The static JSON feed of a channel, with the identity a manifest must carry.
+fn feed_for(channel: Channel) -> StaticJsonFeed {
+    StaticJsonFeed::new(feed_url(channel).to_owned()).with_expected_identity(
+        FEED_APP,
+        FEED_ARTIFACT,
+        channel.identity(),
+    )
+}
+
+fn build_engine(channel: Channel, key: [u8; 32], dir: &Path) -> Arc<UpdateEngine> {
+    let feed: Arc<dyn Feed> = Arc::new(feed_for(channel));
+    let transport: Arc<dyn Transport> = Arc::new(UreqTransport::new());
+    let store: Arc<dyn UpdateStore> =
+        Arc::new(FileUpdateStore::new(dir.join("updater-store.json")));
+    Arc::new(UpdateEngine::new(
+        updater_config(channel, key),
+        feed,
+        transport,
+        store,
+    ))
+}
+
+#[cfg(windows)]
+fn make_platform(engine: Arc<UpdateEngine>, exe: &Path) -> Result<Arc<dyn Platform>, String> {
+    use rune_update::hooks::{DefaultHooks, UpdateHooks};
+    let hooks: Arc<dyn UpdateHooks> = Arc::new(DefaultHooks);
+    let opts = rune_update::windows::WindowsOptions {
+        product: Some(crate::win::product_spec()),
+        ..Default::default()
+    };
+    let p = rune_update::windows::WindowsPlatform::with_engine(exe, engine, Some(hooks), opts)
+        .ok_or("this install is not updatable (not a plodo setup install, or updates disabled)")?;
+    Ok(p)
+}
+
+// OPEN: not compiled on this Linux box; written from the p4 spike (`MacPlatform::with_engine`).
+#[cfg(target_os = "macos")]
+fn make_platform(engine: Arc<UpdateEngine>, exe: &Path) -> Result<Arc<dyn Platform>, String> {
+    use rune_update::hooks::{DefaultHooks, UpdateHooks};
+    let hooks: Arc<dyn UpdateHooks> = Arc::new(DefaultHooks);
+    let config = engine.config().clone();
+    let p = rune_update::macos::MacPlatform::with_engine(
+        exe,
+        config,
+        rune_update::macos::MacUpdateConfig::default(),
+        engine,
+        hooks,
+    )
+    .ok_or("this install is not updatable (not running from an .app bundle)")?;
+    Ok(Arc::new(p))
+}
+
+// Linux is tier 2 and not part of the 2.0.0 release (plan 11.2): no update backend, so the check
+// ends in the API fallback.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn make_platform(engine: Arc<UpdateEngine>, exe: &Path) -> Result<Arc<dyn Platform>, String> {
+    let _ = (engine, exe);
+    Err("self-update is not available on this OS".to_owned())
+}
+
+/// What a check found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Found {
+    Nothing,
+    Newer {
+        version: String,
+        download_url: Option<String>,
+    },
+}
+
+/// The check with the signed manifest. The platform is kept for the download that may follow.
+fn feed_check(
+    channel: Channel,
+    data_dir: Option<&Path>,
+    keep: &Mutex<Option<Arc<dyn Platform>>>,
+) -> Result<Found, String> {
+    let key = public_key().ok_or("this build has no update key")?;
+    let dir = data_dir.ok_or("no data folder")?;
+    let exe = std::env::current_exe().map_err(|e| format!("current exe: {e}"))?;
+    let platform = make_platform(build_engine(channel, key, dir), &exe)?;
+    let found = match platform.check()? {
+        None => Found::Nothing,
+        Some(Target::External { version, url }) => Found::Newer {
+            version,
+            download_url: Some(url),
+        },
+        Some(Target::Installed(version) | Target::Restart(version)) => Found::Newer {
+            version,
+            download_url: None,
+        },
+    };
+    *keep.lock().unwrap_or_else(|e| e.into_inner()) = Some(platform);
+    Ok(found)
+}
+
+/// The fallback: ask the plodo API for the newest version (`os` as `std::env::consts::OS`).
+fn fallback_check(endpoints: &Endpoints, current: &str, os: &str) -> Result<Found, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("no runtime: {e}"))?;
+    let latest = runtime
+        .block_on(fetch_latest(endpoints, current, DEFAULT_TIMEOUT))
+        .map_err(|e| e.user_message())?;
+    match is_newer(&latest.version, current) {
+        None => Err(format!(
+            "the newest version is unreadable: {}",
+            latest.version
+        )),
+        Some(false) => Ok(Found::Nothing),
+        Some(true) => match latest.download_for(os) {
+            Some(url) => Ok(Found::Newer {
+                version: latest.version.clone(),
+                download_url: Some(url.to_owned()),
+            }),
+            None => Err(format!(
+                "v{} is out, but there is no download for this OS",
+                latest.version
+            )),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Wiring.
+// ---------------------------------------------------------------------------------------------
+
+/// Everything the workers and the UI-thread steps share.
+struct Flow {
+    app: AppHandle<State>,
+    channel: Channel,
+    endpoints: Option<Endpoints>,
+    data_dir: Option<PathBuf>,
+    model: Mutex<Model>,
+    platform: Mutex<Option<Arc<dyn Platform>>>,
+}
+
+static FLOW: OnceLock<Arc<Flow>> = OnceLock::new();
+
+/// Runs one event on the UI thread: step, new tray menu, then the actions.
+fn apply(flow: &Arc<Flow>, event: Event, s: &State, tx: &mut Tx) {
+    let session = s.session().is_some();
+    let (next, actions) = {
+        let mut model = flow.model.lock().unwrap_or_else(|e| e.into_inner());
+        let (next, actions) = step(&model, event, session);
+        model.clone_from(&next);
+        (next, actions)
+    };
+    set_tray_menu(&tray::menu_items(&menu_state(&next.state), VERSION));
+    for action in actions {
+        run_action(flow, action, tx);
+    }
+}
+
+/// Sends an event to the UI thread.
+fn send(flow: &Arc<Flow>, event: Event) {
+    let f = flow.clone();
+    flow.app.update(move |s, tx| apply(&f, event, s, tx));
+}
+
+fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
+    if let Err(e) = rune::task::spawn(name, f) {
+        log::warn(&format!("could not start {name}: {e}"));
+    }
+}
+
+fn kept_platform(flow: &Flow) -> Option<Arc<dyn Platform>> {
+    flow.platform
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn run_check(flow: &Flow) -> Result<Found, String> {
+    feed_check(flow.channel, flow.data_dir.as_deref(), &flow.platform).or_else(|why| {
+        log::info(&format!(
+            "update check by manifest not possible ({why}); asking the API"
+        ));
+        let endpoints = flow.endpoints.as_ref().ok_or("no network configuration")?;
+        fallback_check(endpoints, VERSION, std::env::consts::OS)
+    })
+}
+
+fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
+    let flow = flow.clone();
+    match action {
+        Action::StartCheck { silent } => spawn("plodo-update-check", move || {
+            let event = match run_check(&flow) {
+                Ok(Found::Nothing) => Event::NothingNew { silent },
+                Ok(Found::Newer {
+                    version,
+                    download_url,
+                }) => Event::Found {
+                    version,
+                    download_url,
+                    silent,
+                },
+                Err(reason) => {
+                    log::warn(&format!("update check failed: {reason}"));
+                    Event::CheckFailed { reason, silent }
+                }
+            };
+            send(&flow, event);
+        }),
+        Action::AskInstall(version) => spawn("plodo-update-ask", move || {
+            let accept = rune_update::dialog::confirm(
+                "Found updates",
+                &format!("plodo v{version} is available. Update now?"),
+                "Sure",
+                "No",
+            );
+            send(&flow, Event::InstallAnswer { accept });
+        }),
+        Action::StartDownload => spawn("plodo-update-download", move || {
+            let Some(platform) = kept_platform(&flow) else {
+                send(&flow, Event::DownloadFailed("no update to download".into()));
+                return;
+            };
+            let last = std::cell::Cell::new(u64::MAX);
+            let result = platform.stage(&|_, done, total| {
+                let pct = done.saturating_mul(100).checked_div(total).unwrap_or(0);
+                if pct != last.get() {
+                    last.set(pct);
+                    send(&flow, Event::Progress { done, total });
+                }
+            });
+            let event = match result {
+                Ok(()) => Event::Staged,
+                Err(why) => Event::DownloadFailed(why),
+            };
+            send(&flow, event);
+        }),
+        Action::AskRestart(version) => spawn("plodo-update-ask", move || {
+            let accept = rune_update::dialog::confirm(
+                "Restart to update",
+                &format!("plodo v{version} is ready. Restart now to finish the update?"),
+                "Restart",
+                "Later",
+            );
+            send(&flow, Event::RestartAnswer { accept });
+        }),
+        Action::Restart => spawn("plodo-update-install", move || {
+            let Some(platform) = kept_platform(&flow) else {
+                send(&flow, Event::RestartFailed("no staged update".into()));
+                return;
+            };
+            match platform.install() {
+                Ok(()) => {
+                    let relaunch = platform.relaunches();
+                    flow.app.update(move |_, tx| {
+                        if relaunch {
+                            tx.relaunch();
+                        } else {
+                            tx.quit();
+                        }
+                    });
+                }
+                Err(why) => send(&flow, Event::RestartFailed(why)),
+            }
+        }),
+        Action::OpenDownload(url) => {
+            if is_web_url(&url) {
+                if let Err(err) = tx.open_url(&url) {
+                    log::warn(&format!("could not open the download page: {err}"));
+                }
+            } else {
+                log::warn("refused to open a URL that is not http or https");
+            }
+        }
+        Action::Notice { error, text } => spawn("plodo-update-notice", move || {
+            let kind = if error {
+                rune_update::dialog::Kind::Error
+            } else {
+                rune_update::dialog::Kind::Info
+            };
+            rune_update::dialog::alert(kind, "plodo", &text);
+        }),
+    }
+}
+
+/// Starts the update part: the tray item, the tray menu that follows the state, the silent check.
+/// Nothing in a headless run.
+pub fn install(ctx: &Install) {
+    if ctx.headless {
+        return;
+    }
+    if public_key().is_none() {
+        log::info("this build has no update key; updates are looked up through the plodo API");
+    }
+    let flow = Arc::new(Flow {
+        app: ctx.app.clone(),
+        channel: build_channel(VERSION),
+        endpoints: Endpoints::from_env().ok(),
+        data_dir: ctx.data_dir.clone(),
+        model: Mutex::new(Model::default()),
+        platform: Mutex::new(None),
+    });
+    if FLOW.set(flow.clone()).is_err() {
+        return;
+    }
+    let on_click = flow.clone();
+    set_tray_update_action(Box::new(move || {
+        send(&on_click, Event::CheckRequested { silent: false });
+    }));
+    spawn("plodo-update-timer", move || {
+        std::thread::sleep(SILENT_CHECK_DELAY);
+        send(
+            &flow,
+            Event::Tick {
+                since_start: SILENT_CHECK_DELAY,
+            },
+        );
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use plodo_mock::{AppInfo, Config, MockHandle, start};
+    use rune_update::feed::{CheckCtx, FeedOutcome};
+    use rune_update::model::{InstallKind, TargetArch, TargetOs, TargetPlatform};
+    use rune_update::transport::{HttpRequest, HttpResponse, TransportError};
+    use rune_update::trust::TargetSigningMeta;
+
+    use super::*;
+
+    fn model(state: UpdateState) -> Model {
+        Model {
+            state,
+            ..Model::default()
+        }
+    }
+
+    fn found(version: &str, silent: bool) -> Event {
+        Event::Found {
+            version: version.into(),
+            download_url: None,
+            silent,
+        }
+    }
+
+    fn ask() -> Event {
+        Event::CheckRequested { silent: false }
+    }
+
+    fn downloading() -> UpdateState {
+        UpdateState::Downloading {
+            version: "2.1.0".into(),
+            done: 1,
+            total: 2,
+        }
+    }
+
+    // ---- the transitions ------------------------------------------------------------------
+
+    #[test]
+    fn update_idle_check_starts_a_check() {
+        for from in [
+            UpdateState::Idle,
+            UpdateState::UpToDate,
+            UpdateState::Failed("x".into()),
+        ] {
+            let (m, a) = step(&model(from), ask(), false);
+            assert_eq!(m.state, UpdateState::Checking);
+            assert_eq!(a, [Action::StartCheck { silent: false }]);
+        }
+    }
+
+    #[test]
+    fn update_check_while_checking_or_downloading_is_ignored() {
+        for from in [UpdateState::Checking, downloading()] {
+            for silent in [false, true] {
+                let before = model(from.clone());
+                let (m, a) = step(&before, Event::CheckRequested { silent }, false);
+                assert_eq!(m, before);
+                assert!(a.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn update_found_asks_and_moves_to_available() {
+        let (m, a) = step(&model(UpdateState::Checking), found("2.1.0", false), false);
+        assert_eq!(m.state, UpdateState::Available("2.1.0".into()));
+        assert_eq!(a, [Action::AskInstall("2.1.0".into())]);
+    }
+
+    #[test]
+    fn update_nothing_new_tells_only_a_manual_check() {
+        let (m, a) = step(
+            &model(UpdateState::Checking),
+            Event::NothingNew { silent: false },
+            false,
+        );
+        assert_eq!(m.state, UpdateState::UpToDate);
+        assert_eq!(a, [info("plodo is up to date.")]);
+        let (m, a) = step(
+            &model(UpdateState::Checking),
+            Event::NothingNew { silent: true },
+            false,
+        );
+        assert_eq!(m.state, UpdateState::UpToDate);
+        assert!(a.is_empty(), "the silent check shows no dialog");
+    }
+
+    #[test]
+    fn update_failed_check_leaves_the_item_pickable() {
+        let (m, a) = step(
+            &model(UpdateState::Checking),
+            Event::CheckFailed {
+                reason: "offline".into(),
+                silent: false,
+            },
+            false,
+        );
+        assert_eq!(m.state, UpdateState::Failed("offline".into()));
+        assert!(matches!(a.as_slice(), [Action::Notice { error: true, .. }]));
+        assert_eq!(menu_state(&m.state), UpdateMenuState::Failed);
+        // Picked again, it starts a new check.
+        let (m, a) = step(&m, ask(), false);
+        assert_eq!(m.state, UpdateState::Checking);
+        assert_eq!(a, [Action::StartCheck { silent: false }]);
+    }
+
+    #[test]
+    fn update_silent_failure_shows_nothing() {
+        let (m, a) = step(
+            &model(UpdateState::Checking),
+            Event::CheckFailed {
+                reason: "offline".into(),
+                silent: true,
+            },
+            false,
+        );
+        assert_eq!(m.state, UpdateState::Failed("offline".into()));
+        assert!(a.is_empty());
+    }
+
+    #[test]
+    fn update_no_keeps_the_item_pickable() {
+        let before = model(UpdateState::Available("2.1.0".into()));
+        let (m, a) = step(&before, Event::InstallAnswer { accept: false }, false);
+        assert_eq!(m, before);
+        assert!(a.is_empty());
+        assert_eq!(
+            menu_state(&m.state),
+            UpdateMenuState::Available("2.1.0".into())
+        );
+        // Picked again: the question comes again.
+        let (_, a) = step(&m, ask(), false);
+        assert_eq!(a, [Action::AskInstall("2.1.0".into())]);
+    }
+
+    #[test]
+    fn update_sure_downloads() {
+        let (m, a) = step(
+            &model(UpdateState::Available("2.1.0".into())),
+            Event::InstallAnswer { accept: true },
+            false,
+        );
+        assert_eq!(
+            m.state,
+            UpdateState::Downloading {
+                version: "2.1.0".into(),
+                done: 0,
+                total: 0
+            }
+        );
+        assert_eq!(a, [Action::StartDownload]);
+    }
+
+    #[test]
+    fn update_progress_then_staged_asks_to_restart() {
+        let (m, _) = step(
+            &model(downloading()),
+            Event::Progress {
+                done: 50,
+                total: 200,
+            },
+            false,
+        );
+        assert_eq!(menu_state(&m.state), UpdateMenuState::Downloading(Some(25)));
+        let (m, a) = step(&m, Event::Staged, false);
+        assert_eq!(m.state, UpdateState::ReadyToRestart("2.1.0".into()));
+        assert_eq!(a, [Action::AskRestart("2.1.0".into())]);
+    }
+
+    #[test]
+    fn update_failed_download_leaves_the_item_pickable() {
+        let (m, a) = step(
+            &model(downloading()),
+            Event::DownloadFailed("disk full".into()),
+            false,
+        );
+        assert_eq!(m.state, UpdateState::Failed("disk full".into()));
+        assert!(matches!(a.as_slice(), [Action::Notice { error: true, .. }]));
+        assert_eq!(menu_state(&m.state), UpdateMenuState::Failed);
+    }
+
+    #[test]
+    fn update_restart_answers() {
+        let ready = model(UpdateState::ReadyToRestart("2.1.0".into()));
+        let (_, a) = step(&ready, Event::RestartAnswer { accept: true }, false);
+        assert_eq!(a, [Action::Restart]);
+        let (m, a) = step(&ready, Event::RestartAnswer { accept: false }, false);
+        assert_eq!(m, ready, "Later keeps the staged update");
+        assert!(a.is_empty());
+        let (_, a) = step(&ready, ask(), false);
+        assert_eq!(a, [Action::AskRestart("2.1.0".into())]);
+        let (m, a) = step(&ready, Event::RestartFailed("busy".into()), false);
+        assert_eq!(m.state, UpdateState::Failed("busy".into()));
+        assert!(matches!(a.as_slice(), [Action::Notice { error: true, .. }]));
+    }
+
+    #[test]
+    fn update_fallback_opens_the_download_page() {
+        let (m, _) = step(
+            &model(UpdateState::Checking),
+            Event::Found {
+                version: "2.1.0".into(),
+                download_url: Some("https://example.invalid/setup.exe".into()),
+                silent: false,
+            },
+            false,
+        );
+        let (m, a) = step(&m, Event::InstallAnswer { accept: true }, false);
+        assert_eq!(
+            a,
+            [Action::OpenDownload(
+                "https://example.invalid/setup.exe".into()
+            )]
+        );
+        assert_eq!(m.state, UpdateState::Idle);
+        assert_eq!(m.fallback_url, None);
+    }
+
+    #[test]
+    fn update_late_events_change_nothing() {
+        let idle = model(UpdateState::Idle);
+        for ev in [
+            found("2.1.0", false),
+            Event::Staged,
+            Event::Progress { done: 1, total: 2 },
+            Event::InstallAnswer { accept: true },
+            Event::RestartAnswer { accept: true },
+            Event::NothingNew { silent: false },
+        ] {
+            let (m, a) = step(&idle, ev, false);
+            assert_eq!(m, idle);
+            assert!(a.is_empty());
+        }
+    }
+
+    // ---- the session rules ---------------------------------------------------------------
+
+    #[test]
+    fn update_session_silent_find_is_only_remembered() {
+        let (m, a) = step(&model(UpdateState::Checking), found("2.1.0", true), true);
+        assert_eq!(m.state, UpdateState::Available("2.1.0".into()));
+        assert!(a.is_empty(), "no dialog, nothing started during a session");
+    }
+
+    #[test]
+    fn update_session_blocks_download_and_install() {
+        let (m, a) = step(
+            &model(UpdateState::Available("2.1.0".into())),
+            Event::InstallAnswer { accept: true },
+            true,
+        );
+        assert_eq!(m.state, UpdateState::Available("2.1.0".into()));
+        assert!(matches!(
+            a.as_slice(),
+            [Action::Notice { error: false, .. }]
+        ));
+
+        let ready = model(UpdateState::ReadyToRestart("2.1.0".into()));
+        for ev in [Event::RestartAnswer { accept: true }, ask()] {
+            let (m, a) = step(&ready, ev, true);
+            assert_eq!(m, ready);
+            assert!(matches!(
+                a.as_slice(),
+                [Action::Notice { error: false, .. }]
+            ));
+        }
+    }
+
+    #[test]
+    fn update_session_staged_does_not_ask_to_restart() {
+        let (m, a) = step(&model(downloading()), Event::Staged, true);
+        assert_eq!(m.state, UpdateState::ReadyToRestart("2.1.0".into()));
+        assert!(a.is_empty());
+    }
+
+    // ---- the 30 s rule ---------------------------------------------------------------------
+
+    #[test]
+    fn update_silent_check_is_due_once_after_30_seconds() {
+        let secs = |s| Event::Tick {
+            since_start: Duration::from_secs(s),
+        };
+        let start = Model::default();
+        let (m, a) = step(&start, secs(29), false);
+        assert_eq!(m, start);
+        assert!(a.is_empty());
+        let (m, a) = step(&m, secs(30), false);
+        assert_eq!(m.state, UpdateState::Checking);
+        assert!(m.silent_done);
+        assert_eq!(a, [Action::StartCheck { silent: true }]);
+        // Never twice: after the result a later tick starts nothing.
+        let (m, _) = step(&m, Event::NothingNew { silent: true }, false);
+        let (m, a) = step(&m, secs(90), false);
+        assert_eq!(m.state, UpdateState::UpToDate);
+        assert!(a.is_empty());
+    }
+
+    #[test]
+    fn update_silent_check_is_skipped_while_a_check_runs() {
+        let (m, a) = step(
+            &model(UpdateState::Checking),
+            Event::Tick {
+                since_start: SILENT_CHECK_DELAY,
+            },
+            false,
+        );
+        assert_eq!(m.state, UpdateState::Checking);
+        assert!(m.silent_done, "due once, even when skipped");
+        assert!(a.is_empty());
+    }
+
+    // ---- versions, URLs, keys ----------------------------------------------------------------
+
+    #[test]
+    fn update_version_comparison_is_semver() {
+        assert_eq!(is_newer("2.1.0", "2.0.0"), Some(true));
+        assert_eq!(is_newer("2.0.0", "2.0.0"), Some(false));
+        assert_eq!(is_newer("1.4.2", "2.0.0"), Some(false));
+        assert_eq!(is_newer("2.0.10", "2.0.9"), Some(true));
+        // A pre-release is older than its release, in both directions.
+        assert_eq!(is_newer("2.0.0", "2.0.0-beta.3"), Some(true));
+        assert_eq!(is_newer("2.0.0-beta.3", "2.0.0"), Some(false));
+        assert_eq!(is_newer("2.0.0-beta.4", "2.0.0-beta.3"), Some(true));
+        assert_eq!(is_newer("latest", "2.0.0"), None);
+    }
+
+    #[test]
+    fn update_only_web_urls_are_opened() {
+        assert!(is_web_url("https://github.com/x"));
+        assert!(is_web_url("HTTP://localhost/x"));
+        assert!(!is_web_url("file:///etc/passwd"));
+        assert!(!is_web_url("javascript:alert(1)"));
+        assert!(!is_web_url("no scheme"));
+    }
+
+    #[test]
+    fn update_key_hex_parses_only_64_digits() {
+        assert_eq!(parse_key_hex(&"ab".repeat(32)), Some([0xab; 32]));
+        assert_eq!(parse_key_hex(""), None);
+        assert_eq!(parse_key_hex(&"ab".repeat(31)), None);
+        assert_eq!(parse_key_hex(&"zz".repeat(32)), None);
+    }
+
+    #[test]
+    fn update_build_without_a_key_uses_the_fallback() {
+        // OPEN: flips when the owner puts the release key into PUBLIC_KEY_HEX.
+        assert_eq!(public_key(), None);
+        let keep = Mutex::new(None);
+        let err = feed_check(Channel::Stable, None, &keep).unwrap_err();
+        assert!(err.contains("no update key"), "{err}");
+    }
+
+    #[test]
+    fn update_config_requires_signatures_and_the_build_channel() {
+        let cfg = updater_config(Channel::Stable, [7; 32]);
+        assert_eq!(cfg.trust.signature_mode, SignatureMode::Required);
+        assert_eq!(cfg.trust.ed25519_public_keys, vec![[7; 32]]);
+        assert!(cfg.trust.enforce_monotonic_sequence);
+        assert_eq!(cfg.build_channel, BuildChannel::Stable);
+        assert!(!cfg.auto_check);
+        assert_eq!(
+            updater_config(Channel::Beta, [7; 32]).build_channel,
+            BuildChannel::Beta
+        );
+        assert!(feed_url(Channel::Stable).ends_with("/plodo/releases/latest/download/latest.json"));
+        assert!(feed_url(Channel::Beta).contains("/plodo-beta/"));
+    }
+
+    // ---- the format bridge: xtask's manifest through rune-update's verifier ----------------
+
+    /// Public half of the throw-away test key of `tests/fixtures/update/README.md`.
+    const TEST_PUBKEY_HEX: &str =
+        "af3d20264f9c26ef085b5ce537f417d424037a0963a6386ff6d050e5bf773714";
+    const STABLE_MANIFEST: &str = include_str!("../tests/fixtures/update/latest-stable.json");
+    const BETA_MANIFEST: &str = include_str!("../tests/fixtures/update/latest-beta.json");
+
+    /// Answers every request with one body; never touches a network.
+    struct Fixture(String);
+
+    impl Transport for Fixture {
+        fn get(&self, _req: &HttpRequest) -> Result<HttpResponse, TransportError> {
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: Box::new(Cursor::new(self.0.clone().into_bytes())),
+            })
+        }
+    }
+
+    /// The feed and the trust check, as the engine runs them, on one manifest body.
+    fn accept_with(channel: Channel, body: &str, key: [u8; 32]) -> Result<String, String> {
+        let feed = feed_for(channel);
+        let transport = Fixture(body.to_owned());
+        let ctx = CheckCtx {
+            transport: &transport,
+            platform: TargetPlatform {
+                os: TargetOs::Windows,
+                arch: TargetArch::X86_64,
+                install: InstallKind::WindowsBundle,
+            },
+            current_version: "2.0.0",
+            installed_sha256: None,
+            build_channel: build_channel_of(channel),
+            feed_channel: channel.identity(),
+            rollout_bucket: 0,
+            preferred_targets: &[],
+            cache: None,
+        };
+        let FeedOutcome::Available(cand) = feed.check(&ctx).map_err(|e| e.to_string())? else {
+            return Err("no candidate".into());
+        };
+        let payload = cand.offer.payload.as_ref().ok_or("no payload")?;
+        trust_policy(key)
+            .verify_target(
+                TargetSigningMeta {
+                    app: &cand.app,
+                    artifact: &cand.artifact,
+                    channel: &cand.channel,
+                    sequence: cand.offer.sequence.ok_or("no sequence")?,
+                    version: &cand.offer.version,
+                    target_key: &cand.target_key,
+                    size: payload.size,
+                    checksum: payload.checksum,
+                },
+                payload.signature.as_deref(),
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(cand.offer.version)
+    }
+
+    fn accept(channel: Channel, body: &str) -> Result<String, String> {
+        accept_with(channel, body, parse_key_hex(TEST_PUBKEY_HEX).unwrap())
+    }
+
+    #[test]
+    fn update_manifest_of_xtask_is_accepted_by_the_verifier() {
+        assert_eq!(
+            accept(Channel::Stable, STABLE_MANIFEST).as_deref(),
+            Ok("2.1.0")
+        );
+        assert_eq!(
+            accept(Channel::Beta, BETA_MANIFEST).as_deref(),
+            Ok("2.1.0-beta.1")
+        );
+    }
+
+    #[test]
+    fn update_manifest_is_refused_after_one_flipped_byte() {
+        // One byte each in the digest, the signature and the version: each breaks the signature.
+        for (needle, from, to) in [
+            ("\"sha256\": \"2", "2", "3"),
+            ("\"signature\": \"L", "L", "M"),
+            ("\"version\": \"2.1.0\"", "2.1.0", "2.1.1"),
+        ] {
+            let at = STABLE_MANIFEST.find(needle).unwrap() + needle.len() - from.len();
+            let mut body = STABLE_MANIFEST.to_owned();
+            body.replace_range(at..at + from.len(), to);
+            assert_ne!(body, STABLE_MANIFEST);
+            assert!(accept(Channel::Stable, &body).is_err(), "{needle}");
+        }
+    }
+
+    #[test]
+    fn update_manifest_stable_build_refuses_a_beta_manifest() {
+        let err = accept(Channel::Stable, BETA_MANIFEST).unwrap_err();
+        assert!(err.contains("channel"), "{err}");
+    }
+
+    #[test]
+    fn update_manifest_signed_by_another_key_is_refused() {
+        assert!(accept_with(Channel::Stable, STABLE_MANIFEST, [9; 32]).is_err());
+    }
+
+    // ---- the fallback against the stub -----------------------------------------------------
+
+    fn stub(version: &str) -> (tokio::runtime::Runtime, MockHandle) {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let config = Config {
+            app_info: AppInfo {
+                version: version.into(),
+                ..AppInfo::default()
+            },
+            ..Config::default()
+        };
+        let mock = rt.block_on(start(config)).unwrap();
+        (rt, mock)
+    }
+
+    fn endpoints_of(mock: &MockHandle) -> Endpoints {
+        Endpoints {
+            api: mock.api_url(),
+            stream: "http://unused.invalid/session-stream".into(),
+        }
+    }
+
+    #[test]
+    fn update_fallback_finds_a_newer_version_with_its_download() {
+        let (_rt, mock) = stub("2.1.0");
+        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "windows").unwrap();
+        assert!(matches!(
+            got,
+            Found::Newer { ref version, download_url: Some(ref u) }
+                if version == "2.1.0" && u.ends_with("-setup.exe")
+        ));
+        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "macos").unwrap();
+        assert!(
+            matches!(got, Found::Newer { download_url: Some(ref u), .. } if u.ends_with(".dmg"))
+        );
+    }
+
+    #[test]
+    fn update_fallback_older_equal_or_prerelease_is_nothing_new() {
+        let (_rt, mock) = stub("2.0.0");
+        let e = endpoints_of(&mock);
+        assert_eq!(fallback_check(&e, "2.0.0", "windows"), Ok(Found::Nothing));
+        assert_eq!(fallback_check(&e, "2.1.0", "windows"), Ok(Found::Nothing));
+        // 2.0.0 is newer than the beta it follows.
+        assert!(matches!(
+            fallback_check(&e, "2.0.0-beta.3", "windows"),
+            Ok(Found::Newer { .. })
+        ));
+    }
+
+    #[test]
+    fn update_fallback_without_a_download_for_this_os_fails() {
+        let (_rt, mock) = stub("2.1.0");
+        let err = fallback_check(&endpoints_of(&mock), "2.0.0", "linux").unwrap_err();
+        assert!(err.contains("no download"), "{err}");
+    }
+
+    #[test]
+    fn update_fallback_reports_a_dead_server() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let e = Endpoints {
+            api: format!("http://{}", l.local_addr().unwrap()),
+            stream: "http://unused.invalid/session-stream".into(),
+        };
+        drop(l);
+        assert!(fallback_check(&e, "2.0.0", "windows").is_err());
+    }
+}

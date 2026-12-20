@@ -1,0 +1,74 @@
+--- start | os=macos arch=aarch64
+display 0: name=Some("Monitor #41043") position=(0, 0) size=(2940, 1912) scale=2 primary=true
+chosen display: 0
+overlay: shown=true availability=Unknown failure=None
+overlay surface: None window_number=None
+capability capture_exclusion = Unknown
+capability nonactivating_keys = Unknown
+capability global_pointer = Unknown
+capability placement = Unknown
+capability always_on_top = Unknown
+capability click_through = Unknown
+capability idle_inhibit = Unknown
+capability shortcuts_inhibit = Unknown
+capability outside = Unknown
+display changed: Some("Monitor #41043")
+--- display change | os=macos arch=aarch64
+display 0: name=Some("Monitor #41043") position=(0, 0) size=(2940, 1912) scale=2 primary=true
+chosen display: 0
+overlay: shown=true availability=Available failure=None
+overlay surface: Some("Metal on Apple M2 (IntegratedGpu), PostMultiplied, Bgra8Unorm") window_number=Some(42192)
+capability capture_exclusion = Unknown
+capability nonactivating_keys = Unsupported
+capability global_pointer = Supported
+capability placement = Supported
+capability always_on_top = Supported
+capability click_through = Supported
+capability idle_inhibit = Unsupported
+capability shortcuts_inhibit = Unsupported
+capability outside = Unsupported
+display changed: Some("Monitor #41043")
+--- display change | os=macos arch=aarch64
+display 0: name=Some("Monitor #41043") position=(0, 0) size=(2940, 1912) scale=2 primary=true
+chosen display: 0
+overlay: shown=true availability=Available failure=None
+overlay surface: Some("Metal on Apple M2 (IntegratedGpu), PostMultiplied, Bgra8Unorm") window_number=Some(42192)
+capability capture_exclusion = Unknown
+capability nonactivating_keys = Unsupported
+capability global_pointer = Supported
+capability placement = Supported
+capability always_on_top = Supported
+capability click_through = Supported
+capability idle_inhibit = Unsupported
+capability shortcuts_inhibit = Unsupported
+capability outside = Unsupported
+display changed: Some("Monitor #41043")
+--- display change | os=macos arch=aarch64
+display 0: name=Some("Monitor #41043") position=(0, 0) size=(2940, 1912) scale=2 primary=true
+chosen display: 0
+overlay: shown=true availability=Available failure=None
+overlay surface: Some("Metal on Apple M2 (IntegratedGpu), PostMultiplied, Bgra8Unorm") window_number=Some(42192)
+capability capture_exclusion = Unknown
+capability nonactivating_keys = Unsupported
+capability global_pointer = Supported
+capability placement = Supported
+capability always_on_top = Supported
+capability click_through = Supported
+capability idle_inhibit = Unsupported
+capability shortcuts_inhibit = Unsupported
+capability outside = Unsupported
+display changed: Some("Monitor #41043")
+--- display change | os=macos arch=aarch64
+display 0: name=Some("Monitor #41043") position=(0, 0) size=(2940, 1912) scale=2 primary=true
+chosen display: 0
+overlay: shown=true availability=Available failure=None
+overlay surface: Some("Metal on Apple M2 (IntegratedGpu), PostMultiplied, Bgra8Unorm") window_number=Some(42192)
+capability capture_exclusion = Unknown
+capability nonactivating_keys = Unsupported
+capability global_pointer = Supported
+capability placement = Supported
+capability always_on_top = Supported
+capability click_through = Supported
+capability idle_inhibit = Unsupported
+capability shortcuts_inhibit = Unsupported
+capability outside = Unsupported

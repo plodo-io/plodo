@@ -1,0 +1,44 @@
+# Virtual workspace for the plodo presenter (Rust rewrite).
+# Toolchain is pinned in rust-toolchain.toml. Build with `cargo xtask ci` (see README.md).
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+exclude = ["spikes"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99.1"
+version = "2.0.0-dev.0"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+base64 = "0.23.1"
+futures-util = "0.3.34"
+plodo-api = { version = "2.0.0-dev.0", path = "crates/plodo-api" }
+plodo-core = { version = "2.0.0-dev.0", path = "crates/plodo-core" }
+plodo-legacy = { version = "2.0.0-dev.0", path = "crates/plodo-legacy" }
+plodo-mock = { version = "2.0.0-dev.0", path = "crates/plodo-mock" }
+plodo-ui = { version = "2.0.0-dev.0", path = "crates/plodo-ui" }
+reqwest = { version = "0.13.5", default-features = false }
+serde = "1.0.230"
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+tokio = "1.54.2"
+
+# Rune pin (plan 4.1). Every Rune crate shares one URL and one rev.
+# RUNE-L0 passed on 2026-12-20; enabled by the PM before wave 08b. Only plodo-ui and plodo-app may use them
+# (`cargo xtask ci`, step rune). Feature lists are set here and nowhere else, so that every member builds one Rune.
+rune        = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
+rune-update = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
+rune-kit    = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# dependencies without debug info: keeps target/ small (PROGRESS.md D9)
+[profile.dev.package."*"]
+debug = false

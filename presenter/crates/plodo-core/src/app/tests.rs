@@ -1,0 +1,691 @@
+use super::display::DisplayInfo;
+use super::*;
+use crate::machine::{Phase, StreamState};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+
+const NOW: i64 = 1_000_000;
+
+fn live_token() -> String {
+    format!(
+        "e30.{}.sig",
+        URL_SAFE_NO_PAD.encode(format!("{{\"exp\":{}}}", NOW + 3600))
+    )
+}
+
+fn id(i: usize) -> String {
+    PALETTE[i].id.to_string()
+}
+
+fn disp(name: &str, x: i32, w: u32, h: u32, primary: bool) -> DisplayInfo {
+    DisplayInfo {
+        name: name.into(),
+        position: (x, 0),
+        size: (w, h),
+        scale: 1.0,
+        primary,
+    }
+}
+
+fn two_displays() -> Vec<DisplayInfo> {
+    vec![
+        disp("A", 0, 1920, 1080, true),
+        disp("B", 1920, 2560, 1440, false),
+    ]
+}
+
+fn choose(s: &mut State, slot: usize, i: usize) {
+    apply(s, Intent::ChooseEmoji { slot, id: id(i) });
+}
+
+/// A state with a running session on emoji 0 and 1.
+fn running() -> State {
+    let mut s = State::new();
+    choose(&mut s, 0, 0);
+    choose(&mut s, 1, 1);
+    apply(&mut s, Intent::Start);
+    apply(
+        &mut s,
+        Intent::Session(Event::CreateOk {
+            session_id: "ZIT-JH7".into(),
+            token: live_token(),
+        }),
+    );
+    s
+}
+
+#[test]
+fn app_setup_draft_rules() {
+    let mut s = State::new();
+    assert!(!s.can_start());
+    assert_eq!(s.setup.dropdown().len(), 8);
+    choose(&mut s, 0, 3);
+    assert!(s.can_start());
+    // no duplicate: the same emoji into another slot is ignored
+    choose(&mut s, 1, 3);
+    assert_eq!(s.setup.chosen_count(), 1);
+    // dropdown offers the palette minus the chosen ones
+    let d: Vec<&str> = s.setup.dropdown().iter().map(|e| e.id).collect();
+    assert_eq!(d.len(), 7);
+    assert!(!d.contains(&PALETTE[3].id));
+    // a filled slot cannot be overwritten, a bad slot or id does nothing
+    choose(&mut s, 0, 4);
+    choose(&mut s, 7, 4);
+    apply(
+        &mut s,
+        Intent::ChooseEmoji {
+            slot: 1,
+            id: "x".into(),
+        },
+    );
+    apply(
+        &mut s,
+        Intent::ChooseEmoji {
+            slot: 1,
+            id: "\u{1F600}\u{FE0F}".into(),
+        },
+    );
+    assert_eq!(s.setup.chosen_ids(), vec![id(3)]);
+    // dropdown only for an empty slot; choosing closes it
+    apply(&mut s, Intent::OpenDropdown(0));
+    assert_eq!(s.setup.open_slot(), None);
+    apply(&mut s, Intent::OpenDropdown(1));
+    assert_eq!(s.setup.open_slot(), Some(1));
+    apply(&mut s, Intent::OpenDropdown(2));
+    assert_eq!(s.setup.open_slot(), Some(2));
+    apply(&mut s, Intent::CloseDropdown);
+    assert_eq!(s.setup.open_slot(), None);
+    apply(&mut s, Intent::OpenDropdown(1));
+    choose(&mut s, 1, 0);
+    assert_eq!(s.setup.open_slot(), None);
+    // ids in slot order, byte for byte (the heart keeps U+FE0F)
+    choose(&mut s, 2, 2);
+    assert_eq!(s.setup.chosen_ids(), vec![id(3), id(0), id(2)]);
+    assert_eq!(s.setup.chosen_ids()[2].chars().count(), 2);
+    // pressing a chosen slot unselects it; pressing an empty one changes nothing
+    apply(&mut s, Intent::PressSlot(1));
+    assert_eq!(s.setup.chosen_ids(), vec![id(3), id(2)]);
+    apply(&mut s, Intent::PressSlot(1));
+    apply(&mut s, Intent::PressSlot(9));
+    assert_eq!(s.setup.chosen_count(), 2);
+    apply(&mut s, Intent::ResetDraft);
+    assert_eq!(s.setup, SetupDraft::default());
+    assert!(!s.can_start());
+    // Start with nothing chosen does nothing
+    assert!(apply(&mut s, Intent::Start).is_empty());
+    // Start sends the ids; not possible again while busy
+    choose(&mut s, 0, 5);
+    choose(&mut s, 1, 6);
+    choose(&mut s, 2, 7);
+    let fx = apply(&mut s, Intent::Start);
+    assert_eq!(
+        fx,
+        vec![AppEffect::Net(NetCmd::CreateSession(vec![
+            id(5),
+            id(6),
+            id(7)
+        ]))]
+    );
+    assert!(s.machine.is_busy());
+    assert!(!s.can_start());
+    assert!(apply(&mut s, Intent::Start).is_empty());
+    // create failed: the draft is kept and the notice shown
+    apply(
+        &mut s,
+        Intent::Session(Event::CreateFailed {
+            title: Some("Too many".into()),
+            status: Some(400),
+        }),
+    );
+    assert_eq!(s.setup.chosen_count(), 3);
+    assert_eq!(s.route, Route::Setup);
+    assert_eq!(s.notice().unwrap().text, "Too many");
+    assert!(s.can_start());
+}
+
+#[test]
+fn app_happy_path() {
+    let mut s = State::new();
+    choose(&mut s, 0, 3);
+    choose(&mut s, 1, 4);
+    apply(&mut s, Intent::Start);
+    assert_eq!(s.route, Route::Setup);
+    let fx = apply(
+        &mut s,
+        Intent::Session(Event::CreateOk {
+            session_id: "ABC".into(),
+            token: live_token(),
+        }),
+    );
+    assert_eq!(
+        fx,
+        vec![AppEffect::SaveSession, AppEffect::Net(NetCmd::Connect)]
+    );
+    assert_eq!(s.route, Route::Session);
+    assert_eq!(s.histories.len(), 2);
+    assert_eq!(s.setup.chosen_count(), 0);
+    assert_eq!(s.pill(), Pill::Connecting);
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    assert_eq!(s.pill(), Pill::Connected);
+    for _ in 0..3 {
+        apply(&mut s, Intent::Session(Event::Vote { emoji: id(3) }));
+    }
+    apply(
+        &mut s,
+        Intent::Session(Event::Vote {
+            emoji: "\u{1F984}".into(),
+        }),
+    );
+    let counts: Vec<u64> = s
+        .session()
+        .unwrap()
+        .options
+        .iter()
+        .map(|o| o.count)
+        .collect();
+    assert_eq!(counts, [3, 0]);
+    assert_eq!(s.histories[0].rate(), 3);
+    // end
+    let fx = apply(&mut s, Intent::EndSession { now: NOW });
+    assert_eq!(fx, vec![AppEffect::Net(NetCmd::EndSession)]);
+    assert_eq!(s.route, Route::Session);
+    let fx = apply(&mut s, Intent::Session(Event::EndOk));
+    assert!(fx.contains(&AppEffect::SaveSession));
+    assert_eq!(s.route, Route::Setup);
+    assert!(s.histories.is_empty());
+    // the old app rebuilt the configurator: the draft is empty again
+    assert_eq!(s.setup.chosen_count(), 0);
+    assert_eq!(s.machine.phase(), Phase::NoSession);
+    assert_eq!(s.machine.stream(), StreamState::Idle);
+    assert_eq!(s.pill(), Pill::Ready);
+    // the Session tab cannot be opened without a session; settings can
+    apply(&mut s, Intent::GoTab(Route::Session));
+    assert_eq!(s.route, Route::Setup);
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    assert_eq!(s.route, Route::Settings);
+}
+
+#[test]
+fn app_end_by_terminate_and_from_settings() {
+    let mut s = running();
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    apply(&mut s, Intent::Session(Event::Terminate));
+    // the user is on Settings: stays there; the tab leads to Setup now
+    assert_eq!(s.route, Route::Settings);
+    assert_eq!(s.notice().unwrap().text, machine::NOTICE_TERMINATED);
+    apply(&mut s, Intent::GoTab(Route::Session));
+    assert_eq!(s.route, Route::Setup);
+    let mut s = running();
+    apply(&mut s, Intent::Session(Event::Terminate));
+    assert_eq!(s.route, Route::Setup);
+}
+
+#[test]
+fn b8_switch_and_display() {
+    let mut s = State::new();
+    apply(&mut s, Intent::DisplaysChanged(two_displays()));
+    // without a session
+    assert_eq!(
+        apply(&mut s, Intent::SetCelebrate(true)),
+        vec![AppEffect::Overlay(OverlayCmd::Show), AppEffect::SavePrefs]
+    );
+    assert_eq!(
+        apply(&mut s, Intent::SetCelebrate(false)),
+        vec![AppEffect::Overlay(OverlayCmd::Hide), AppEffect::SavePrefs]
+    );
+    // with a session
+    let mut s = running();
+    apply(&mut s, Intent::DisplaysChanged(two_displays()));
+    assert_eq!(
+        apply(&mut s, Intent::SetCelebrate(true)),
+        vec![AppEffect::Overlay(OverlayCmd::Show), AppEffect::SavePrefs]
+    );
+    // a display change only moves
+    let b = two_displays()[1].key();
+    let fx = apply(&mut s, Intent::ChooseDisplay(b.clone()));
+    assert_eq!(
+        fx,
+        vec![
+            AppEffect::Overlay(OverlayCmd::MoveTo(b.clone())),
+            AppEffect::SavePrefs
+        ]
+    );
+    assert_eq!(s.chosen_display(), Some(&b));
+    // while the switch is off, still only a move
+    apply(&mut s, Intent::SetCelebrate(false));
+    let a = two_displays()[0].key();
+    let fx = apply(&mut s, Intent::ChooseDisplay(a.clone()));
+    assert!(
+        fx.iter()
+            .all(|e| !matches!(e, AppEffect::Overlay(OverlayCmd::Show | OverlayCmd::Hide)))
+    );
+    // an unknown display is refused
+    let ghost = DisplayKey {
+        name: "Z".into(),
+        position: (5, 5),
+        size: (1, 1),
+    };
+    assert!(apply(&mut s, Intent::ChooseDisplay(ghost)).is_empty());
+    assert_eq!(s.chosen_display(), Some(&a));
+    // unplug the chosen one: back to primary, dropdown follows, overlay moves, nothing saved
+    apply(&mut s, Intent::ChooseDisplay(b.clone()));
+    let fx = apply(
+        &mut s,
+        Intent::DisplaysChanged(vec![two_displays()[0].clone()]),
+    );
+    assert_eq!(fx, vec![AppEffect::Overlay(OverlayCmd::MoveTo(a.clone()))]);
+    assert_eq!(s.chosen_display(), Some(&a));
+    assert_eq!(s.preferred_display(), Some(&b));
+    // plugged in again: the stored choice returns
+    let fx = apply(&mut s, Intent::DisplaysChanged(two_displays()));
+    assert_eq!(fx, vec![AppEffect::Overlay(OverlayCmd::MoveTo(b.clone()))]);
+    // the same list again: nothing to do
+    assert!(apply(&mut s, Intent::DisplaysChanged(two_displays())).is_empty());
+}
+
+#[test]
+fn b21_sampling_ignores_route() {
+    let mut s = running();
+    let mut t = 0.0;
+    let vote = |s: &mut State, t: f64| {
+        apply(s, Intent::Sample { t });
+        apply(s, Intent::Session(Event::Vote { emoji: id(0) }));
+    };
+    vote(&mut s, t);
+    for route in [
+        Route::Session,
+        Route::Settings,
+        Route::Session,
+        Route::Settings,
+    ] {
+        apply(&mut s, Intent::GoTab(route));
+        for _ in 0..10 {
+            t += 0.5;
+            apply(&mut s, Intent::Sample { t });
+        }
+        vote(&mut s, t);
+    }
+    // 5 votes over 20 s, the history lived through every tab switch
+    assert_eq!(s.histories[0].rate(), 5);
+    assert_eq!(s.histories[1].rate(), 0);
+    assert!(s.histories[0].len() > 10);
+    // a non-finite time is ignored
+    apply(&mut s, Intent::Sample { t: f64::NAN });
+    assert_eq!(s.histories[0].rate(), 5);
+    // no session: histories are empty and sampling does nothing
+    let mut s = State::new();
+    apply(&mut s, Intent::Sample { t: 1.0 });
+    assert!(s.histories.is_empty());
+}
+
+#[test]
+fn sample_older_than_the_clock_is_ignored() {
+    let mut s = running();
+    apply(&mut s, Intent::Sample { t: 59.5 });
+    assert_eq!(s.clock, 59.5);
+    apply(&mut s, Intent::Session(Event::Vote { emoji: id(0) }));
+    let before = s.histories.clone();
+    // a sample from before a posed scene: the clock stays, the histories stay
+    apply(&mut s, Intent::Sample { t: 3.0 });
+    assert_eq!(s.clock, 59.5);
+    assert_eq!(s.histories, before);
+    // the same time, and a later one, still count
+    apply(&mut s, Intent::Sample { t: 59.5 });
+    assert_eq!(s.clock, 59.5);
+    apply(&mut s, Intent::Sample { t: 60.0 });
+    assert_eq!(s.clock, 60.0);
+}
+
+#[test]
+fn app_vote_spawns_only_when_celebrating() {
+    let vote = Intent::Session(Event::Vote { emoji: id(0) });
+    let spawn = AppEffect::Overlay(OverlayCmd::Spawn(id(0)));
+    // celebrate off: counted, no spawn
+    let mut s = running();
+    let fx = apply(&mut s, vote.clone());
+    assert!(!fx.contains(&spawn));
+    assert!(fx.contains(&AppEffect::SaveSession));
+    assert_eq!(s.session().unwrap().options[0].count, 1);
+    assert_eq!(s.histories[0].rate(), 1);
+    // celebrate on and overlay ok
+    apply(&mut s, Intent::SetCelebrate(true));
+    let fx = apply(&mut s, vote.clone());
+    assert!(fx.contains(&spawn));
+    // overlay unavailable: counted, not spawned
+    apply(
+        &mut s,
+        Intent::OverlayReported(OverlayReport {
+            click_through: Capability::Unsupported,
+            ..OverlayReport::ALL_SUPPORTED
+        }),
+    );
+    let fx = apply(&mut s, vote.clone());
+    assert!(!fx.contains(&spawn));
+    assert_eq!(s.session().unwrap().options[0].count, 3);
+    assert_eq!(s.histories[0].rate(), 3);
+    // an unknown emoji is neither counted nor spawned
+    apply(
+        &mut s,
+        Intent::OverlayReported(OverlayReport::ALL_SUPPORTED),
+    );
+    let fx = apply(
+        &mut s,
+        Intent::Session(Event::Vote {
+            emoji: "\u{1F984}".into(),
+        }),
+    );
+    assert!(fx.is_empty());
+    // overlay unavailable: celebrate on gives no Show, off still hides
+    apply(
+        &mut s,
+        Intent::OverlayReported(OverlayReport {
+            placement: Capability::Failed,
+            ..OverlayReport::ALL_SUPPORTED
+        }),
+    );
+    assert!(matches!(s.overlay_status, OverlayStatus::Unavailable(_)));
+    assert_eq!(
+        apply(&mut s, Intent::SetCelebrate(true)),
+        vec![AppEffect::SavePrefs]
+    );
+    assert_eq!(
+        apply(&mut s, Intent::SetCelebrate(false)),
+        vec![AppEffect::Overlay(OverlayCmd::Hide), AppEffect::SavePrefs]
+    );
+    // a report that is not fully supported hides the overlay again
+    let fx = apply(
+        &mut s,
+        Intent::OverlayReported(OverlayReport {
+            always_on_top: Capability::Unsupported,
+            ..OverlayReport::ALL_SUPPORTED
+        }),
+    );
+    assert_eq!(fx, vec![AppEffect::Overlay(OverlayCmd::Hide)]);
+}
+
+#[test]
+fn app_copy_and_open_url() {
+    let mut s = State::new();
+    assert!(apply(&mut s, Intent::CopySessionId).is_empty());
+    assert!(apply(&mut s, Intent::OpenJoinPage).is_empty());
+    let mut s = running();
+    assert_eq!(
+        apply(&mut s, Intent::CopySessionId),
+        vec![AppEffect::CopyText("ZIT-JH7".into())]
+    );
+    assert_eq!(
+        apply(&mut s, Intent::OpenJoinPage),
+        vec![AppEffect::OpenUrl(
+            "https://www.plodo.io/#/start/ZIT-JH7".into()
+        )]
+    );
+}
+
+#[test]
+fn app_notice_shown_and_dismissed() {
+    let mut s = running();
+    assert!(s.notice().is_none());
+    apply(&mut s, Intent::Session(Event::Terminate));
+    assert_eq!(s.notice().unwrap().text, "Session was closed");
+    apply(&mut s, Intent::DismissNotice);
+    assert!(s.notice().is_none());
+    // end failed keeps the session and shows a notice
+    let mut s = running();
+    apply(&mut s, Intent::EndSession { now: NOW });
+    apply(
+        &mut s,
+        Intent::Session(Event::EndFailed { status: Some(500) }),
+    );
+    assert_eq!(s.notice().unwrap().text, machine::NOTICE_END_FAILED);
+    assert_eq!(s.route, Route::Session);
+    assert!(s.session().is_some());
+    apply(&mut s, Intent::DismissNotice);
+    assert!(s.notice().is_none());
+}
+
+#[test]
+fn app_restore_at_start() {
+    let mut s = State::new();
+    apply(&mut s, Intent::DisplaysChanged(two_displays()));
+    let b = two_displays()[1].key();
+    let session = Session {
+        id: "RESTORED".into(),
+        options: vec![
+            crate::session::VoteOption {
+                emoji: id(0),
+                count: 40,
+            },
+            crate::session::VoteOption {
+                emoji: id(1),
+                count: 0,
+            },
+        ],
+    };
+    let fx = apply(
+        &mut s,
+        Intent::Restore(Restored {
+            celebrate: true,
+            display: Some(b.clone()),
+            session: Some((session, live_token())),
+            now: NOW,
+            t: 10.0,
+        }),
+    );
+    assert_eq!(
+        fx,
+        vec![
+            AppEffect::Overlay(OverlayCmd::MoveTo(b.clone())),
+            AppEffect::Overlay(OverlayCmd::Show),
+            AppEffect::Net(NetCmd::Connect),
+        ]
+    );
+    assert!(s.celebrate);
+    assert_eq!(s.chosen_display(), Some(&b));
+    assert_eq!(s.route, Route::Session);
+    assert_eq!(s.pill(), Pill::Connecting);
+    // the restored count is not a burst
+    assert_eq!(s.histories[0].rate(), 0);
+    apply(&mut s, Intent::Sample { t: 10.5 });
+    assert_eq!(s.histories[0].rate(), 0);
+    apply(&mut s, Intent::Session(Event::Vote { emoji: id(0) }));
+    assert_eq!(s.histories[0].rate(), 1);
+    // the stored display is not there yet: the choice resolves when the list arrives
+    let mut s = State::new();
+    let fx = apply(
+        &mut s,
+        Intent::Restore(Restored {
+            celebrate: false,
+            display: Some(b.clone()),
+            session: None,
+            now: NOW,
+            t: 0.0,
+        }),
+    );
+    assert!(fx.is_empty());
+    assert_eq!(s.chosen_display(), None);
+    let fx = apply(&mut s, Intent::DisplaysChanged(two_displays()));
+    assert_eq!(fx, vec![AppEffect::Overlay(OverlayCmd::MoveTo(b))]);
+    // an expired token: no session, a notice, the absence is saved
+    let mut s = State::new();
+    let old = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode("{\"exp\":5}"));
+    let fx = apply(
+        &mut s,
+        Intent::Restore(Restored {
+            celebrate: false,
+            display: None,
+            session: Some((
+                Session {
+                    id: "X".into(),
+                    options: vec![],
+                },
+                old,
+            )),
+            now: NOW,
+            t: 0.0,
+        }),
+    );
+    assert_eq!(fx, vec![AppEffect::SaveSession]);
+    assert_eq!(s.route, Route::Setup);
+    assert_eq!(s.notice().unwrap().text, machine::NOTICE_TOKEN_EXPIRED);
+}
+
+fn all_intents() -> Vec<Intent> {
+    let mut v = vec![
+        Intent::PressSlot(0),
+        Intent::PressSlot(usize::MAX),
+        Intent::ResetDraft,
+        Intent::OpenDropdown(0),
+        Intent::OpenDropdown(2),
+        Intent::OpenDropdown(usize::MAX),
+        Intent::CloseDropdown,
+        Intent::Start,
+        Intent::CopySessionId,
+        Intent::OpenJoinPage,
+        Intent::SetCelebrate(true),
+        Intent::SetCelebrate(false),
+        Intent::ChooseDisplay(two_displays()[1].key()),
+        Intent::EndSession { now: NOW },
+        Intent::EndSession { now: i64::MAX },
+        Intent::Reconnect,
+        Intent::GoTab(Route::Setup),
+        Intent::GoTab(Route::Session),
+        Intent::GoTab(Route::Settings),
+        Intent::DismissNotice,
+        Intent::DisplaysChanged(two_displays()),
+        Intent::DisplaysChanged(vec![]),
+        Intent::DisplaysChanged(vec![disp("A", 0, 1, 1, false)]),
+        Intent::OverlayReported(OverlayReport::ALL_SUPPORTED),
+        Intent::OverlayReported(OverlayReport {
+            click_through: Capability::Failed,
+            ..OverlayReport::ALL_SUPPORTED
+        }),
+        Intent::Sample { t: 0.0 },
+        Intent::Sample { t: 1e9 },
+        Intent::Sample { t: -5.0 },
+        Intent::Sample { t: f64::NAN },
+        Intent::Sample { t: f64::INFINITY },
+        Intent::Restore(Restored {
+            celebrate: true,
+            display: Some(two_displays()[0].key()),
+            session: Some((
+                Session {
+                    id: "R".into(),
+                    options: vec![],
+                },
+                live_token(),
+            )),
+            now: NOW,
+            t: f64::NAN,
+        }),
+        Intent::Restore(Restored {
+            celebrate: false,
+            display: None,
+            session: None,
+            now: 0,
+            t: 3.0,
+        }),
+    ];
+    for slot in [0, 1, 2, 3] {
+        for i in 0..PALETTE.len() {
+            v.push(Intent::ChooseEmoji { slot, id: id(i) });
+        }
+    }
+    let events = [
+        Event::UserCreate { emoji_ids: vec![] },
+        Event::UserCreate {
+            emoji_ids: vec![id(0), id(1)],
+        },
+        Event::CreateOk {
+            session_id: "S".into(),
+            token: live_token(),
+        },
+        Event::CreateOk {
+            session_id: "S".into(),
+            token: "junk".into(),
+        },
+        Event::CreateFailed {
+            title: None,
+            status: None,
+        },
+        Event::AppStart {
+            session: Session {
+                id: "A".into(),
+                options: vec![],
+            },
+            token: live_token(),
+            now: NOW,
+        },
+        Event::StreamOpened,
+        Event::StreamEnded { jitter: 0.5 },
+        Event::StreamEnded { jitter: f64::NAN },
+        Event::RetryTimerFired,
+        Event::Tick,
+        Event::Reconnect,
+        Event::Vote { emoji: id(0) },
+        Event::Vote {
+            emoji: String::new(),
+        },
+        Event::Terminate,
+        Event::Other {
+            name: "audienceJoined".into(),
+        },
+        Event::UserEnd { now: NOW },
+        Event::EndOk,
+        Event::EndFailed { status: None },
+        Event::EndFailed { status: Some(404) },
+        Event::DismissNotice,
+    ];
+    v.extend(events.into_iter().map(Intent::Session));
+    v
+}
+
+#[test]
+fn app_total() {
+    let intents = all_intents();
+    // every intent as the first and as the second step, from fresh and from a running session
+    for first in &intents {
+        for start in [State::new(), running()] {
+            for second in &intents {
+                let mut s = start.clone();
+                apply(&mut s, first.clone());
+                apply(&mut s, second.clone());
+                invariants(&s);
+            }
+        }
+    }
+    // long deterministic walks (a small linear congruential generator, no RNG crate)
+    for seed in 1..=20u64 {
+        let mut x = seed;
+        let mut s = State::new();
+        for _ in 0..600 {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let i = (x >> 33) as usize % intents.len();
+            apply(&mut s, intents[i].clone());
+            invariants(&s);
+        }
+    }
+}
+
+fn invariants(s: &State) {
+    let n = s.session().map_or(0, |x| x.options.len());
+    assert!(s.histories.is_empty() || s.histories.len() == n);
+    if s.session().is_none() {
+        assert!(s.histories.is_empty());
+        assert_ne!(s.route, Route::Session);
+    }
+    assert!(s.setup.chosen_count() <= MAX_OPTIONS);
+    let mut seen = s.setup.slots().iter().flatten().collect::<Vec<_>>();
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), s.setup.chosen_count());
+}
+
+#[test]
+fn app_strings_match_the_vue_templates() {
+    // A later test compares these with the files; here only a spot check of the wording.
+    assert_eq!(strings::SETUP_TITLE, "Welcome to plodo");
+    assert_eq!(strings::SESSION_END, "End session");
+    assert_eq!(strings::SETTINGS_INVOLVED_EMOJI_2.chars().count(), 1);
+    assert!(strings::SETTINGS_ABOUT_P1.ends_with("presentations."));
+}

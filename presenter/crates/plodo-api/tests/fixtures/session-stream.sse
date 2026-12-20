@@ -1,0 +1,11 @@
+: SYNTHETIC recording, written by hand: to be replaced by a recording from QA (backlog M1-x4)
+: keep-alive
+
+event: vote
+data: ❤️
+
+: keep-alive
+
+event: terminate
+data:
+
