@@ -4,7 +4,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ws="$(cd "$here/../.." && pwd)"
-tmp="$(mktemp -d "${TMPDIR:-/srv/dev/tmp}/plodo-mock-smoke.XXXXXX")"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/plodo-mock-smoke.XXXXXX")"
 pids=()
 cleanup() {
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done

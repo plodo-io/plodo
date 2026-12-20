@@ -503,7 +503,7 @@ mod tests {
 
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-    /// A fresh temporary folder under TMPDIR (/srv/dev/tmp on the dev box), removed on drop.
+    /// A fresh temporary folder under the system temp dir, removed on drop.
     struct Tmp(PathBuf);
     impl Tmp {
         fn new() -> Tmp {

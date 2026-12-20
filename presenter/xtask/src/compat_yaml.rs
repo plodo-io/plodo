@@ -397,12 +397,11 @@ releaseDate: '2027-01-31T12:00:00Z'
         assert_eq!(files(&win).len(), 1);
     }
 
-    /// Fresh folder under /srv/dev/tmp, removed on drop.
+    /// Fresh folder under the system temp dir, removed on drop.
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(tag: &str) -> Self {
-            let base = std::env::var_os("TMPDIR")
-                .map_or_else(|| PathBuf::from("/srv/dev/tmp"), PathBuf::from);
+            let base = std::env::temp_dir();
             let p = base.join(format!("plodo-t13-{tag}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&p);
             fs::create_dir_all(&p).unwrap();

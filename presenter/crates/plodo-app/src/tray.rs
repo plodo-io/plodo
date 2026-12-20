@@ -170,9 +170,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn icon_decodes_the_embedded_png_off_macos() {
+    fn icon_decodes_the_embedded_png() {
         let png = include_bytes!("../assets/tray.png");
         assert!(super::icon(png).is_ok());
+        // macOS ignores the coloured PNG and uses the embedded template images.
+        #[cfg(not(target_os = "macos"))]
         assert!(super::icon(b"not a png").is_err());
     }
 

@@ -303,8 +303,7 @@ mod tests {
     struct TempDir(PathBuf);
     impl TempDir {
         fn new(name: &str) -> Self {
-            let base = std::env::var_os("TMPDIR")
-                .map_or_else(|| PathBuf::from("/srv/dev/tmp"), PathBuf::from);
+            let base = std::env::temp_dir();
             let p = base.join(format!("plodo-legacy-test-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&p);
             fs::create_dir_all(&p).unwrap();
