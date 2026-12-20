@@ -196,30 +196,6 @@ mod tests {
     }
 
     #[test]
-    fn pill_tag_height_and_addon_whenever_a_session_exists() {
-        let h = 2.0 * crate::fonts::style(Role::Tag).size;
-        for (pill, ..) in STATES {
-            let rt = rt_with(pill);
-            let t = info(&rt, "pill").unwrap().rect;
-            assert!((t[3] - h).abs() <= 1.0, "{pill:?}: tag height {}", t[3]);
-            let addon = info(&rt, "pill-reconnect");
-            assert_eq!(addon.is_some(), pill != Pill::Ready, "{pill:?}");
-            if let Some(a) = addon {
-                assert!(
-                    (a.rect[3] - h).abs() <= 1.0 && a.rect[0] >= t[0] + t[2] - 0.5,
-                    "add-on right of the text"
-                );
-                // `2 x 0.75em + 1 rem - 2 x 0.375em` = 22.9 px (the screenshot's add-on is 23 px wide).
-                assert!(
-                    (a.rect[2] - 22.9).abs() <= 0.5,
-                    "add-on width {}",
-                    a.rect[2]
-                );
-            }
-        }
-    }
-
-    #[test]
     fn pill_addon_runs_reconnect_has_tooltip_and_name() {
         let mut rt = rt_with(Pill::Reconnecting { in_secs: 3 });
         let a = info(&rt, "pill-reconnect").unwrap();

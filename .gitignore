@@ -7,3 +7,4 @@ target/
 .playwright-mcp/
 *.profraw
 /snapshots/**/*.diff.png
+.vite/

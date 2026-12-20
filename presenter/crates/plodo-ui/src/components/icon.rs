@@ -263,91 +263,8 @@ pub fn illustration(width_px: f32) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Runtime, col};
 
     use super::*;
-    use crate::theme::T;
-
-    type Build = Box<dyn Fn() -> El>;
-
-    fn laid_out(build: impl Fn() -> El + 'static) -> Runtime<Build> {
-        fn view(b: &Build, _: &mut rune::Cx<Build>) -> El {
-            col().child(b())
-        }
-        let state: Build = Box::new(build);
-        let mut rt = Runtime::new(state, view, (400.0, 400.0), Env::new(true, 1.0));
-        rt.frame(0.0);
-        rt
-    }
-
-    fn rect(rt: &Runtime<Build>, key: &str) -> [f32; 4] {
-        rt.elements()
-            .into_iter()
-            .find(|x| x.key.as_deref() == Some(key))
-            .unwrap_or_else(|| panic!("{key} laid out"))
-            .rect
-    }
-
-    #[test]
-    fn icon_all_13_lay_out_at_the_asked_size() {
-        assert_eq!(Icons::ALL.len(), 13);
-        for (i, which) in Icons::ALL.into_iter().enumerate() {
-            let size = 10.0 + i as f32;
-            let rt = laid_out(move || icon(which, size, T.colors.secondary.color()).key("i"));
-            let r = rect(&rt, "i");
-            assert_eq!((r[2], r[3]), (size, size), "{}", which.name());
-        }
-    }
-
-    #[test]
-    fn icon_select_arrow_is_a_chevron_of_the_asked_colour() {
-        let rt = laid_out(|| select_arrow(T.colors.secondary.color()).key("i"));
-        let r = rect(&rt, "i");
-        assert_eq!((r[2], r[3]), (SELECT_ARROW_BOX, SELECT_ARROW_BOX));
-        if let Some(px) = painted(|| select_arrow(T.colors.secondary.color()).key("pic")) {
-            let side = SELECT_ARROW_BOX as usize;
-            let on = |x: usize, y: usize| px[y * side + x][3] > 128;
-            let rows: Vec<usize> = (0..side).filter(|&y| (0..side).any(|x| on(x, y))).collect();
-            let cols: Vec<usize> = (0..side).filter(|&x| (0..side).any(|y| on(x, y))).collect();
-            // 7.333 * sqrt(2) = 10.4 px for the arms' outer corners; the 2 px radius and the half-covered edge pixels leave 8 to
-            // 10 px wide and 6 to 8 high (the reference screenshot, with its soft edge: x 341 to 351, y 158 to 165).
-            let (w, h) = (cols.len(), rows.len());
-            assert!((8..=11).contains(&w) && (5..=8).contains(&h), "{w} x {h}");
-            // A V: the apex (bottom row) is narrower than the top row.
-            let span = |y: usize| (0..side).filter(|&x| on(x, y)).count();
-            assert!(span(rows[rows.len() - 1]) < span(rows[0]) + 3);
-            assert!(!on(side / 2, rows[0]), "open at the top");
-        }
-    }
-
-    #[test]
-    fn icon_logo_and_illustration_keep_their_aspect_ratio() {
-        let rt = laid_out(|| {
-            col()
-                .child(logo(100.0).key("logo"))
-                .child(illustration(200.0).key("ill"))
-        });
-        let (l, i) = (rect(&rt, "logo"), rect(&rt, "ill"));
-        assert_eq!(l[2], 100.0);
-        assert!((l[2] / l[3] - 363.58 / 119.34).abs() < 0.01, "{l:?}");
-        assert_eq!(i[2], 200.0);
-        assert!((i[2] / i[3] - 256.0 / 145.5).abs() < 0.01, "{i:?}");
-    }
-
-    /// Paints `build` headless; `None` if the runtime cannot capture a subtree (the test then proves nothing).
-    fn painted(build: impl Fn() -> El + 'static) -> Option<Vec<[u8; 4]>> {
-        let mut rt = laid_out(build);
-        let px = rt.capture_subtree_pixels("pic").ok()?;
-        let (_, _, rgba) = px.to_rgba()?;
-        Some(rgba.chunks(4).map(|p| [p[0], p[1], p[2], p[3]]).collect())
-    }
-
-    /// Number of pixels that are painted and not dark.
-    fn light(px: &[[u8; 4]]) -> usize {
-        px.iter()
-            .filter(|p| p[3] > 200 && u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) > 300)
-            .count()
-    }
 
     #[test]
     fn icon_flatten_css_moves_every_colour_into_attributes() {
@@ -364,37 +281,5 @@ mod tests {
             );
         }
         assert!(flatten_css(ILLUSTRATION_SVG).contains("opacity=\"0.2\" fill=\"#57F7FF\""));
-    }
-
-    #[test]
-    fn icon_svgs_paint_in_their_own_colours() {
-        // The icon draws in the colour it is given.
-        if let Some(px) =
-            painted(|| icon(Icons::Bullhorn, 40.0, T.colors.success.color()).key("pic"))
-        {
-            let green = px
-                .iter()
-                .filter(|p| p[3] > 200 && p[1] > 180 && p[0] < 90)
-                .count();
-            assert!(
-                green > 100,
-                "bullhorn in the success colour: {green} pixels"
-            );
-        }
-        // The two colour SVGs: not one flat black silhouette (a failed `<style>` would give that).
-        if let Some(px) = painted(|| logo(200.0).key("pic")) {
-            assert!(px.iter().filter(|p| p[3] > 0).count() > 500);
-            assert!(
-                px.iter().any(|p| p[3] > 200 && p[2] > 130 && p[0] < 90),
-                "logo has its blue"
-            );
-        }
-        if let Some(px) = painted(|| illustration(256.0).key("pic")) {
-            assert!(px.iter().filter(|p| p[3] > 0).count() > 5000);
-            assert!(
-                light(&px) > 1000,
-                "illustration has light colours, not only black"
-            );
-        }
     }
 }

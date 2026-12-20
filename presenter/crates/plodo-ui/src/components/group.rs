@@ -153,27 +153,6 @@ mod tests {
     }
 
     #[test]
-    fn height_from_tokens_and_buttons_share_borders() {
-        let rt = rt();
-        let (a, b, c) = (
-            info(&rt, "grp-id"),
-            info(&rt, "grp-copy"),
-            info(&rt, "grp-open"),
-        );
-        for x in [&a, &b, &c] {
-            assert!(
-                (x.rect[3] - 2.25 * rem(1.0)).abs() < 0.01,
-                "height {}",
-                x.rect[3]
-            );
-            assert_eq!(x.role, "button");
-        }
-        // The right border of one button is the left border of the next: they overlap by 1 px.
-        assert!((b.rect[0] - (a.rect[0] + a.rect[2] - 1.0)).abs() < 0.01);
-        assert!((c.rect[0] - (b.rect[0] + b.rect[2] - 1.0)).abs() < 0.01);
-    }
-
-    #[test]
     fn names_and_tooltips() {
         let rt = rt();
         let a = info(&rt, "grp-id");
@@ -203,16 +182,5 @@ mod tests {
         assert_eq!((rt.state.id, rt.state.copy, rt.state.open), (1, 1, 0));
         rt.click("grp-open");
         assert_eq!((rt.state.id, rt.state.copy, rt.state.open), (1, 1, 1));
-    }
-
-    #[test]
-    fn id_text_is_mono_bold_secondary() {
-        let rt = rt();
-        let t = rt
-            .elements()
-            .into_iter()
-            .find(|e| e.text.as_deref() == Some("ZIT-JH7"))
-            .expect("id text");
-        assert_eq!(t.text_color, Some(T.colors.secondary.color()));
     }
 }

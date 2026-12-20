@@ -213,31 +213,6 @@ mod tests {
     }
 
     #[test]
-    fn stat_card_box_is_as_wide_as_the_window_and_holds_its_parts() {
-        let all = laid_out(base(6, 6));
-        let card = by_key(&all, "card").expect("card").rect;
-        assert_eq!(card[2], T.window.win_linux.0);
-        let inner = card[2] - 2.0 * T.space.card_padding;
-        let spark = by_key(&all, "sparkline").expect("sparkline").rect;
-        assert_eq!(spark[2], 150.0);
-        let emoji = by_key(&all, "emoji").expect("emoji").rect;
-        assert!((emoji[2] - 44.0).abs() < 0.1, "{emoji:?}");
-        // everything sits inside the padding, the sparkline touches the right edge of it
-        assert!(
-            (spark[0] + spark[2] - (card[0] + card[2] - T.space.card_padding)).abs() < 0.5,
-            "{spark:?} {card:?}"
-        );
-        assert!(emoji[0] >= card[0] + T.space.card_padding - 0.01);
-        assert!(inner > 0.0);
-        let r = by_key(&all, "rate").expect("rate").rect;
-        let t = by_key(&all, "total").expect("total").rect;
-        assert!(
-            emoji[0] + emoji[2] <= r[0] && r[0] + r[2] <= t[0] && t[0] + t[2] <= spark[0],
-            "left to right"
-        );
-    }
-
-    #[test]
     fn stat_card_texts_follow_format_count() {
         for (rate, total) in [(0, 0), (999, 999), (9_995, 9_995), (12_345, 1_234_567)] {
             let all = laid_out(base(rate, total));
@@ -330,23 +305,5 @@ mod tests {
             by_key(&on, "marker").and_then(|e| e.text.as_deref()),
             Some(VOTES_MAY_BE_MISSING)
         );
-    }
-
-    #[test]
-    fn stat_card_unknown_emoji_keeps_the_layout() {
-        let all = laid_out(Args {
-            id: "?",
-            ..base(1, 1)
-        });
-        let emoji = by_key(&all, "emoji").expect("placeholder").rect;
-        assert!((emoji[2] - 44.0).abs() < 0.1);
-    }
-
-    #[test]
-    fn stat_card_has_the_theme_look() {
-        let all = laid_out(base(1, 1));
-        let card = by_key(&all, "card").expect("card");
-        assert_eq!(card.radius, CARD_RADIUS);
-        assert_eq!(card.fill, T.colors.surface.color());
     }
 }

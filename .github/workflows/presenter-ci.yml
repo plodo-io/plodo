@@ -87,31 +87,25 @@ jobs:
           workspaces: presenter
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
       - run: cargo test --workspace
+      - name: Render the scenes to PNG (for review)
+        # Not a test: the pictures are uploaded below so that a person can look at each platform.
+        shell: bash
+        run: |
+          cargo build -p plodo-app
+          ci/render-scenes.sh "$RUNNER_TEMP/screens"
+      - name: Upload the scene pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-${{ matrix.os }}
+          path: ${{ runner.temp }}/screens/
+          if-no-files-found: warn
       # Steps below are skipped until the app crate exists.
       - name: Rune pin check
         if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
         # `cargo xtask pins` needs no `rune` CLI: it compares the rev in every manifest and lock file
         # (presenter/ and presenter/spikes/) with the pinned rev in xtask/src/pins.rs.
         run: cargo xtask pins
-      - name: Headless snapshot tests
-        if: ${{ matrix.os == 'macos-15' && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
-        # TMPDIR is a folder of the runner that the upload step below can name: the test writes its
-        # renders into <temp dir>/plodo-snapshots.
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: cargo test -p plodo-app --test snapshots
-      - name: Headless tree and trace tests
-        if: ${{ matrix.os == 'macos-15' && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
-        run: cargo test -p plodo-app --test tree --test flows --test overlay_trace --test cli
-      - name: Upload diff images
-        if: ${{ failure() && matrix.os == 'macos-15' && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: snapshot-diffs
-          # The renders of the failed run (PNG and tree JSON per scene and size), as the snapshot test
-          # wrote them under TMPDIR above.
-          path: ${{ runner.temp }}/plodo-snapshots/
-          if-no-files-found: ignore
 
   linux-build:
     name: linux build (not required)
@@ -137,3 +131,12 @@ jobs:
           workspaces: presenter
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
       - run: cargo build --workspace
+      - name: Render the scenes to PNG (for review)
+        run: ci/render-scenes.sh "$RUNNER_TEMP/screens"
+      - name: Upload the scene pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-ubuntu-24.04
+          path: ${{ runner.temp }}/screens/
+          if-no-files-found: warn

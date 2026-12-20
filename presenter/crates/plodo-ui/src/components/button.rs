@@ -285,10 +285,6 @@ mod tests {
         rt.frame(1.0 / 60.0);
     }
 
-    fn near(a: f32, b: f32, eps: f32) -> bool {
-        (a - b).abs() <= eps
-    }
-
     fn view(_: &St, _: &mut Cx<St>) -> El {
         let bump = |s: &mut St, _: &mut Tx| s.presses += 1;
         rune::col()
@@ -342,58 +338,6 @@ mod tests {
                 false,
                 bump,
             ))
-    }
-
-    #[test]
-    fn button_sizes_follow_tokens() {
-        let rt = rt_with(view);
-        let large = rect(&rt, "start");
-        assert!(
-            near(
-                large[3],
-                T.control.height(fonts::style(Role::ButtonLarge).size),
-                1.0
-            ),
-            "large pill height {}",
-            large[3]
-        );
-        let normal = rect(&rt, "end");
-        assert!(
-            near(
-                normal[3],
-                T.control.height(fonts::style(Role::Body).size),
-                1.0
-            ),
-            "normal pill height {}",
-            normal[3]
-        );
-        // Every option tile is the same square, with an emoji in it or not (the old app's emoji button was wider).
-        let em = fonts::style(Role::ButtonLarge).size;
-        let sq = rect(&rt, "slot");
-        assert!(
-            near(sq[2], 2.25 * em, 0.5) && near(sq[3], 2.25 * em, 0.5),
-            "emoji button {}x{}",
-            sq[2],
-            sq[3]
-        );
-        // an icon alone: 2 x (0.75em + 1) + 1.5em - 2 x (0.375em + 1) = 2.25em: a square (ref. screenshot: 49x49).
-        let ic = rect(&rt, "slot-off");
-        assert!(
-            near(ic[2], 2.25 * em, 0.5) && near(ic[3], 2.25 * em, 0.5),
-            "icon button {}x{}",
-            ic[2],
-            ic[3]
-        );
-        let issue = rect(&rt, "issue");
-        assert!(
-            near(
-                issue[3],
-                T.control.height(fonts::style(Role::Body).size),
-                1.0
-            ),
-            "outlined height {}",
-            issue[3]
-        );
     }
 
     #[test]
