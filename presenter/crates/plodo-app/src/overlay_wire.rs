@@ -703,8 +703,6 @@ mod tests {
 
     #[test]
     fn overlay_wire_command_before_attach_does_not_panic() {
-        // The dropped-command warning goes to the process-wide log sink the log tests assert on.
-        let _g = crate::log::tests::serial();
         static EMPTY: Slot = Slot(Mutex::new(None));
         let env = Env {
             displays: Box::new(Vec::new),

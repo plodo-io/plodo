@@ -328,8 +328,6 @@ mod tests {
 
     #[test]
     fn net_dropped_thread_does_not_panic() {
-        // The dropped-effect warning goes to the process-wide log sink the log tests assert on.
-        let _g = crate::log::tests::serial();
         let (tx, rx) = unbounded_channel::<DriverInput>();
         drop(rx);
         let handle = NetHandle::from_sender(tx);

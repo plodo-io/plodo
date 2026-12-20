@@ -88,7 +88,9 @@ jobs:
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
       - run: cargo test --workspace
       - name: Render the scenes to PNG (for review)
-        # Not a test: the pictures are uploaded below so that a person can look at each platform.
+        # Not a test: the pictures are uploaded below so that a person can look at each platform. They are made even when a
+        # test above failed.
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           cargo build -p plodo-app
