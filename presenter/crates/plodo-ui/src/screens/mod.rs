@@ -81,7 +81,7 @@ pub(crate) fn body(t: impl Into<String>) -> El {
 
 /// A heading: `size_rem` bold in the strong text colour (`title is-5` is 1.25 rem, `title is-6` 1 rem).
 pub(crate) fn heading(t: &str, size_rem: f32) -> El {
-    let px = crate::theme::type_px(rem(size_rem), 0.0);
+    let px = rem(size_rem);
     let style = TextStyle::new(px, 700.0)
         .family(Family::Named(fonts::QUICKSAND))
         .lh(px * LINE_HEIGHT_TITLE);

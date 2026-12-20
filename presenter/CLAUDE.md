@@ -18,9 +18,9 @@ celebration overlay (above other apps, click-through) and reconnect all work; de
 binary (`STATUS_ENTRYPOINT_NOT_FOUND`, cause unknown). The **M0a gate** (spikes P1 to P4: overlay above Keynote/PowerPoint,
 shell/tray, sprites frame rate, update) is still to do: `docs/migration/gate-runbook.md`, results into
 `docs/migration/09-spike-results.md`. If a spike fails, the plan's rule decides Rune vs GPUI; Lars decides Q1.
-macOS text sizes are scaled to a 13 pt body (D39); the reference-screenshot parity test is `#[ignore]`d on macOS.
-Open layout items for the owner: trend arrow touches the digits (emoji-to-rate gap 7 px vs 25 px in the old screenshot),
-see Owner review 90.
+The UI is page-zoomed with the window width and the window is resizable (D39, `view::zoom_for`); the reference-screenshot
+parity test is `#[ignore]`d on macOS (Owner review 91). `crates/plodo-app/build.rs` embeds a Windows manifest (comctl32 v6)
+to fix the Windows test-binary load failure: UNVERIFIED until the next CI run (Owner review 87).
 
 Driving the live app from the shell (what worked): `screencapture -x f.png` needs Screen Recording for the terminal;
 synthesized clicks via a small Swift `CGEvent` helper need Accessibility (`osascript` System Events hangs). The tray

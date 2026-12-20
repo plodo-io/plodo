@@ -100,21 +100,6 @@ pub const LINE_HEIGHT_SUBTITLE: f32 = 1.25;
 /// `.heading` size: `font-size: 11px` (Bulma 0.7.5 other.sass; `letter-spacing: 1px`, `margin-bottom: 5px`).
 pub const HEADING_PX: f32 = 11.0;
 
-/// Type-scale factor for text sizes (not for spacing: that stays in `rem`). The old app's body is 11 pt = 14.667 px;
-/// macOS system body text is 13 pt, so on macOS every text size is scaled by 13 / 14.667. Other systems keep 1.0.
-#[cfg(target_os = "macos")]
-pub const TYPE_SCALE: f32 = 13.0 / 14.667;
-#[cfg(not(target_os = "macos"))]
-pub const TYPE_SCALE: f32 = 1.0;
-
-/// A text size in px: `px` times [`TYPE_SCALE`], but never below `floor` (macOS small text is 10 to 11 pt; at 0.886
-/// the old 0.7 to 0.75 rem sizes would fall under that). `floor` never raises a size above its unscaled `px`.
-pub const fn type_px(px: f32, floor: f32) -> f32 {
-    let scaled = px * TYPE_SCALE;
-    let floor = if floor < px { floor } else { px };
-    if scaled < floor { floor } else { scaled }
-}
-
 /// Spacing; `space` row.
 #[derive(Clone, Copy, Debug)]
 pub struct Space {

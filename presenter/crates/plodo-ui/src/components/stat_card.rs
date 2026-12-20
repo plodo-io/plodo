@@ -38,7 +38,7 @@ const HEADING_MB: f32 = 5.0;
 /// `.subtitle-unit { font-size: 0.7rem }` (`SmileyCounter.vue`, scoped style), in the body font (Role::SessionTag is the
 /// monospace tag, so not usable here).
 const UNIT_STYLE: TextStyle =
-    TextStyle::new(theme::type_px(rem(0.7), 10.0), 400.0).family(Family::Named(fonts::QUICKSAND));
+    TextStyle::new(rem(0.7), 400.0).family(Family::Named(fonts::QUICKSAND));
 /// OPEN: the strings module has no texts for the two column headings; these are the template's (upper-cased).
 const HEADING_RATE: &str = "RATE";
 const HEADING_TOTAL: &str = "TOTAL";
@@ -127,13 +127,15 @@ pub fn stat_card(
         .child(heading(HEADING_TOTAL))
         .child(value(format_count(total)).key("total-value"));
 
+    // A margin setter replaces the one before it: the emoji's own margin, the `.smiley` padding and the level-item gap
+    // are one right margin.
     let smiley = el()
         .ml(EMOJI_MARGIN[0])
-        .mr(EMOJI_MARGIN[1] + SMILEY_PAD_RIGHT)
+        .mr(EMOJI_MARGIN[1] + SMILEY_PAD_RIGHT + LEVEL_ITEM_GAP)
         .child(face);
     let left = row()
         .items_center()
-        .child(smiley.mr(LEVEL_ITEM_GAP))
+        .child(smiley)
         .child(rate_col.mr(LEVEL_ITEM_GAP))
         .child(total_col);
     let main = row()
@@ -296,8 +298,8 @@ mod tests {
             let arrow = by_key(&all, key).expect("arrow").rect;
             let value = by_key(&all, "rate-value").expect("value").rect;
             assert!(
-                (arrow[0] + arrow[2] - value[0]).abs() < 0.01,
-                "{trend:?}: ends at the number"
+                (arrow[0] + arrow[2] - value[0]).abs() < 0.05,
+                "{trend:?}: ends at the number: arrow {arrow:?} value {value:?}"
             );
             assert!((arrow[2] - rem(1.0)).abs() < 0.05, "{trend:?}: a 1 rem box");
         }

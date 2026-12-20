@@ -485,7 +485,11 @@ fn snapshots_layout_has_no_overlap_in_any_scene() {
                 "{at}: content ends where the footer starts"
             );
             assert!(
-                (footer[1] + footer[3] - f64::from(size.1)).abs() < 0.5,
+                // The view is laid out in the window's points divided by its page zoom.
+                (footer[1] + footer[3]
+                    - f64::from(size.1) / f64::from(plodo_app::view::zoom_for(size.0 as f32)))
+                .abs()
+                    < 0.5,
                 "{at}: footer ends the window"
             );
             if scene.starts_with("setup") {
@@ -694,4 +698,79 @@ fn sheets() {
     }
     println!("sheets written:\n{list}");
     assert!(written.len() >= 5);
+}
+
+// ---- no label overlaps another or leaves the window, at any window size ---------------------------
+
+/// Window sizes from small to large: the UI is page-zoomed with the width, so labels must hold at all of them.
+const ADAPTIVE_SIZES: [(u32, u32); 5] =
+    [(320, 560), (354, 634), (400, 715), (520, 860), (700, 900)];
+
+#[test]
+fn snapshots_no_label_overlaps_another_or_leaves_the_window() {
+    let overlap = |a: [f64; 4], b: [f64; 4]| {
+        a[0] + a[2] > b[0] + 1.0
+            && b[0] + b[2] > a[0] + 1.0
+            && a[1] + a[3] > b[1] + 1.0
+            && b[1] + b[3] > a[1] + 1.0
+    };
+    let mut problems = Vec::new();
+    for scene in WINDOW_SCENES {
+        for size in ADAPTIVE_SIZES {
+            let at = format!("{scene} at {size:?}");
+            let t = render(scene, size).tree;
+            let view_w = t["viewport"][0].as_f64().expect("viewport width");
+            let content = find(&t, "content", 0).expect("content");
+            // (text, rect clipped to the scrolling content where the text lives in it)
+            let mut labels: Vec<(String, [f64; 4])> = Vec::new();
+            for e in t["elements"].as_array().expect("elements") {
+                let text = e["text"].as_str().unwrap_or("");
+                if e["role"].as_str() != Some("text") || text.trim().is_empty() {
+                    continue;
+                }
+                let r: Vec<f64> = e["rect"]
+                    .as_array()
+                    .expect("rect")
+                    .iter()
+                    .map(|v| v.as_f64().expect("n"))
+                    .collect();
+                let mut rect = [r[0], r[1], r[2], r[3]];
+                if e["path"].as_str().unwrap_or("").starts_with("root/content") {
+                    // Scrolled content is clipped by its viewport: only what shows can overlap.
+                    let (x1, y1) = (
+                        (rect[0] + rect[2]).min(content[0] + content[2]),
+                        (rect[1] + rect[3]).min(content[1] + content[3]),
+                    );
+                    rect = [
+                        rect[0].max(content[0]),
+                        rect[1].max(content[1]),
+                        (x1 - rect[0].max(content[0])).max(0.0),
+                        (y1 - rect[1].max(content[1])).max(0.0),
+                    ];
+                    if rect[2] <= 0.0 || rect[3] <= 0.0 {
+                        continue;
+                    }
+                }
+                if rect[0] < -0.5 || rect[0] + rect[2] > view_w + 0.5 {
+                    problems.push(format!(
+                        "{at}: \"{text}\" leaves the window {rect:?} (width {view_w})"
+                    ));
+                }
+                labels.push((text.to_string(), rect));
+            }
+            for (i, (ta, ra)) in labels.iter().enumerate() {
+                for (tb, rb) in &labels[i + 1..] {
+                    if overlap(*ra, *rb) {
+                        problems.push(format!("{at}: \"{ta}\" {ra:?} overlaps \"{tb}\" {rb:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "{} problems:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
 }
