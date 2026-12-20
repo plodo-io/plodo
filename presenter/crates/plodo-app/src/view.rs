@@ -10,7 +10,7 @@ pub const APP_NAME: &str = "plodo";
 /// The view of the main window. On macOS the tab bar is the drag region; its tabs are centred,
 /// well right of the traffic lights (inset 16, 8).
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    cx.zoom(UI_ZOOM);
+    cx.zoom(ui_zoom());
     plodo_ui::screens::root(s, cx, crate::effects::dispatch)
 }
 
@@ -18,6 +18,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// out at the old size and drawn at this zoom. 1.0 on Windows and Linux; on macOS 13 / 14.667, so the old 11 pt body is
 /// drawn as the 13 pt system body (D39). The display's own scale (Retina, Windows 125 % to 200 %) is Rune's, and applies
 /// on top of this: sizes here are logical points, never device pixels.
+/// The environment variable that overrides [`UI_ZOOM`] (tests and tooling: the parity test draws at 1.0 to compare with
+/// the old app's screenshots).
+pub const ZOOM_ENV: &str = "PLODO_UI_ZOOM";
+
+/// The zoom in force: [`ZOOM_ENV`] when it holds a number from 0.5 to 2, else [`UI_ZOOM`].
+#[must_use]
+pub fn ui_zoom() -> f32 {
+    static ZOOM: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *ZOOM.get_or_init(|| {
+        std::env::var(ZOOM_ENV)
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|k| (0.5..=2.0).contains(k))
+            .unwrap_or(UI_ZOOM)
+    })
+}
+
 pub const UI_ZOOM: f32 = if cfg!(target_os = "macos") {
     13.0 / 14.667
 } else {

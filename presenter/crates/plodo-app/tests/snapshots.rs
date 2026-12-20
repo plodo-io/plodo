@@ -110,9 +110,17 @@ fn snapshots_dir() -> PathBuf {
 }
 
 fn plodo() -> Command {
+    plodo_at(None)
+}
+
+/// The binary with the UI zoom forced to `zoom` (`None`: the platform's own).
+fn plodo_at(zoom: Option<&str>) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_plodo"));
     // Nothing of the user's is read or written by a headless run; the folder is for safety.
     c.env("RUNE_PREFS_DIR", work_dir().join("prefs"));
+    if let Some(z) = zoom {
+        c.env(plodo_app::view::ZOOM_ENV, z);
+    }
     c
 }
 
@@ -123,11 +131,19 @@ struct Render {
 }
 
 fn render(scene: &str, size: (u32, u32)) -> Render {
+    render_at(scene, size, None)
+}
+
+/// `render` at a forced UI zoom (the parity test: 1.0, the old app's size).
+fn render_at(scene: &str, size: (u32, u32), zoom: Option<&str>) -> Render {
     let dir = work_dir();
-    let stem = format!("{scene}-{}x{}", size.0, size.1);
+    let stem = match zoom {
+        Some(z) => format!("{scene}-{}x{}-z{z}", size.0, size.1),
+        None => format!("{scene}-{}x{}", size.0, size.1),
+    };
     let png = dir.join(format!("{stem}.png"));
     let tree = dir.join(format!("{stem}.json"));
-    let out = plodo()
+    let out = plodo_at(zoom)
         .args(["--snap"])
         .arg(&png)
         .arg("--tree")
@@ -329,7 +345,8 @@ fn check_reference(scene: &str) -> (Vec<(String, String)>, f64, f64) {
     let reference = Image::read(&dir.join(boxes["reference"].as_str().expect("reference")));
     let size = (reference.w, reference.h);
     assert_eq!(boxes["size"], serde_json::json!([size.0, size.1]));
-    let shot = render(scene, size);
+    // The references are the old app at its own size: draw at zoom 1.0 whatever the platform's own zoom is.
+    let shot = render_at(scene, size, Some("1"));
     let mut failed = Vec::new();
 
     for b in boxes["boxes"].as_array().expect("boxes") {
@@ -413,13 +430,7 @@ fn known(id: &str) -> bool {
     KNOWN_DIFFERENCES.iter().any(|(k, _)| *k == id)
 }
 
-// The references are the old app's screenshots at its 11 pt body. macOS draws text at its own 13 pt body
-// (`plodo_ui::theme::TYPE_SCALE`, owner decision 2026-12-20), so the boxes differ there by design: run it elsewhere.
 #[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "macOS text is scaled to a 13 pt body, the references are the old 11 pt app"
-)]
 fn snapshots_references_match_within_the_known_differences() {
     let mut failed = Vec::new();
     for scene in ["setup-3", "session-live"] {
