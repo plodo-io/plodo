@@ -46,6 +46,10 @@ Not checked: Privacy page, FAQ opened beyond the first item, Safari/Firefox, a r
    `CF-Connecting-IP`; the `Cache API` persists too (the release tests use distinct versions).
 
 ## Needs the owner (nothing here can be done from the dev machine)
+- **Staging is deployed (2026-12-20)** to `https://plodo-web-staging.thinkability.workers.dev`, `https://www-qa.plodo.io` and `https://api-qa.plodo.io` (the old Azure QA DNS records for the two QA names were deleted by the owner; `www`/`api` untouched) (account thinkability ApS, which also holds the
+  `plodo.io` zone). `JWT_SECRET` is set. Verified live: `/health`, create, join, the Rust client's live test, and an SSE stream held 75 s
+  (`: connected` at once, keepalive every 20 s, a vote delivered within the same second). NOT yet done: the 15 min idle stream and GB-s
+  reading (P0.3), k6/soak, CI deploy secrets (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`).
 - `wrangler login` (or `CLOUDFLARE_API_TOKEN` + account id), then P0.3 (SSE spike on `workers.dev`: idle stream
   15 min, keepalive, GB-s on the dashboard) and P1.7 (staging deploy).
 - O1..O11 of the plan (Electron stream host 307, plan tier, token lifetime, native emoji, analytics, ...).
