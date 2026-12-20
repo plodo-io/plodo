@@ -12,10 +12,18 @@ const MAX_STREAMS = 100;
 const MAX_AUDIENCE = 5000;
 const VOTE_BURST = 20;
 const VOTE_PER_SECOND = 10;
+// One Durable Object has a soft limit of about 1,000 requests a second. Votes above this rate for the whole session are
+// refused with 429 (the clients ignore it) so that a very busy session slows down instead of failing.
+const SESSION_VOTE_BURST = 1600;
+const SESSION_VOTES_PER_SECOND = 800;
+// A stream that has this many writes waiting is not being read (a stalled or very slow client): it is cut, so that its queue
+// cannot grow without bound. The presenter reconnects and shows "votes may be missing".
+const MAX_PENDING_WRITES = 500;
 const WRITE_WAIT_MS = 250;
 
 interface Stream {
   writer: WritableStreamDefaultWriter<Uint8Array>;
+  pending: number;
 }
 
 const enc = new TextEncoder();
@@ -32,6 +40,7 @@ export class SessionObject extends DurableObject<Env> {
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private audience: Set<string> | null = null;
   private buckets = new Map<string, { tokens: number; at: number }>();
+  private sessionBucket = { tokens: SESSION_VOTE_BURST, at: Date.now() };
   private cached: { options: string[]; epoch: string } | null | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -51,8 +60,13 @@ export class SessionObject extends DurableObject<Env> {
 
   private live(): { options: string[]; epoch: string } | null {
     if (this.cached !== undefined) return this.cached;
-    this.ensure();
-    const rows = [...this.sql().exec("SELECT options_json, epoch FROM session LIMIT 1")];
+    // A read never creates the tables: a guessed session id would otherwise leave a stored database behind for ever.
+    let rows: Array<Record<string, unknown>> = [];
+    try {
+      rows = [...this.sql().exec("SELECT options_json, epoch FROM session LIMIT 1")];
+    } catch {
+      rows = []; // no table yet: no session
+    }
     this.cached = rows.length ? { options: JSON.parse(rows[0].options_json as string), epoch: rows[0].epoch as string } : null;
     return this.cached;
   }
@@ -101,7 +115,7 @@ export class SessionObject extends DurableObject<Env> {
     const s = this.live();
     if (!s || s.epoch !== epoch || !this.members().has(audienceId)) return "notMember";
     if (!s.options.includes(vote)) return "badOption";
-    if (!this.takeVoteToken(audienceId)) return "tooFast";
+    if (!this.takeVoteToken(audienceId) || !this.takeSessionToken()) return "tooFast";
     this.broadcast(VOTE(vote));
     return "ok";
   }
@@ -144,8 +158,9 @@ export class SessionObject extends DurableObject<Env> {
       return new Response(null, { status: 503 });
     }
     const id = this.nextStream++;
-    this.streams.set(id, { writer });
-    writer.write(CONNECTED).catch(() => this.dropStream(id));
+    const stream: Stream = { writer, pending: 0 };
+    this.streams.set(id, stream);
+    this.send(id, stream, CONNECTED);
     this.startKeepalive();
     const drop = () => this.dropStream(id);
     writer.closed.catch(drop);
@@ -156,16 +171,27 @@ export class SessionObject extends DurableObject<Env> {
   // ---- internals ----
 
   private broadcast(bytes: Uint8Array) {
-    for (const [id, st] of this.streams) {
-      st.writer.write(bytes).catch(() => this.dropStream(id));
-    }
+    for (const [id, st] of this.streams) this.send(id, st, bytes);
   }
 
-  private dropStream(id: number) {
+  /** Writes without waiting, and counts the writes still waiting: a stream that is not read is cut, not buffered for ever. */
+  private send(id: number, st: Stream, bytes: Uint8Array) {
+    st.pending++;
+    st.writer.write(bytes).then(
+      () => {
+        st.pending--;
+      },
+      () => this.dropStream(id),
+    );
+    if (st.pending > MAX_PENDING_WRITES) this.dropStream(id, true);
+  }
+
+  private dropStream(id: number, abort = false) {
     const st = this.streams.get(id);
     if (!st) return;
     this.streams.delete(id);
-    st.writer.close().catch(() => {});
+    // A close would queue behind the writes that are stuck; an abort ends the stream now.
+    (abort ? st.writer.abort() : st.writer.close()).catch(() => {});
     if (this.streams.size === 0) this.stopKeepalive();
   }
 
@@ -197,6 +223,18 @@ export class SessionObject extends DurableObject<Env> {
     this.cached = null;
     this.audience = null;
     this.buckets.clear();
+    this.sessionBucket = { tokens: SESSION_VOTE_BURST, at: Date.now() };
+  }
+
+  /** Token bucket for the whole session: see SESSION_VOTES_PER_SECOND. */
+  private takeSessionToken(): boolean {
+    const now = Date.now();
+    const b = this.sessionBucket;
+    b.tokens = Math.min(SESSION_VOTE_BURST, b.tokens + ((now - b.at) / 1000) * SESSION_VOTES_PER_SECOND);
+    b.at = now;
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
   }
 
   /** Token bucket per audience member: 10 votes a second, bursts of 20 (plan section 5.3). */

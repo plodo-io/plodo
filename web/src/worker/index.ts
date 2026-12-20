@@ -27,6 +27,15 @@ function empty(status = 200, headers?: HeadersInit): Response {
   return new Response(null, { status, headers });
 }
 
+/** A path segment, decoded; null when it is not valid percent-encoding. */
+function segment(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 const unauthorized = () => empty(401, { "WWW-Authenticate": "Bearer" });
 
 function clientKey(request: Request): string {
@@ -124,6 +133,9 @@ async function sessionStream(request: Request, env: Env, url: URL): Promise<Resp
   const token = bearer(request) ?? url.searchParams.get("access_token"); // I1: the Electron presenter sends the query form
   const claims = await authenticate(request, env, token);
   if (!claims) return unauthorized();
+  // Only the presenter reads the stream. Audience tokens are handed to anyone who types a session code, so letting them
+  // open streams would let one of them take all the stream slots of the session and lock the presenter out.
+  if (claims.role !== "Host") return empty(403);
   if (!(await env.RL_STREAM.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
   return stubFor(env, claims.session_id).fetch(
     new Request("https://session.plodo.internal/stream", {
@@ -153,13 +165,29 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
 
   if (path === "/v1/sessions") return m === "POST" ? createSession(request, env) : empty(405, { Allow: "POST" });
   let g = /^\/v1\/sessions\/([^/]+)$/.exec(path);
-  if (g) return m === "DELETE" ? endSession(request, env, decodeURIComponent(g[1])) : empty(405, { Allow: "DELETE" });
+  if (g) {
+    const id = segment(g[1]);
+    if (id === null) return empty(404);
+    return m === "DELETE" ? endSession(request, env, id) : empty(405, { Allow: "DELETE" });
+  }
   g = /^\/v1\/sessions\/([^/]+)\/audience$/.exec(path);
-  if (g) return m === "POST" ? joinSession(request, env, decodeURIComponent(g[1])) : empty(405, { Allow: "POST" });
+  if (g) {
+    const id = segment(g[1]);
+    if (id === null) return empty(404);
+    return m === "POST" ? joinSession(request, env, id) : empty(405, { Allow: "POST" });
+  }
   g = /^\/v1\/sessions\/([^/]+)\/votes$/.exec(path);
-  if (g) return m === "POST" ? castVote(request, env, decodeURIComponent(g[1])) : empty(405, { Allow: "POST" });
+  if (g) {
+    const id = segment(g[1]);
+    if (id === null) return empty(404);
+    return m === "POST" ? castVote(request, env, id) : empty(405, { Allow: "POST" });
+  }
   g = /^\/v1\/app\/([^/]+)$/.exec(path);
-  if (g) return m === "GET" ? appVersion(decodeURIComponent(g[1]), env, ctx) : empty(405, { Allow: "GET" });
+  if (g) {
+    const version = segment(g[1]);
+    if (version === null) return empty(404);
+    return m === "GET" ? appVersion(request, version, env, ctx) : empty(405, { Allow: "GET" });
+  }
 
   if (path.startsWith("/v1/")) return empty(404);
   return env.ASSETS.fetch(request);
@@ -179,10 +207,9 @@ export default {
     }
     if (!isApi) return res;
     if (url.pathname !== "/session-stream") res = withCors(res, request, env);
-    if (!res.headers.has("cache-control")) {
-      res = new Response(res.body, res);
-      res.headers.set("cache-control", "no-store");
-    }
+    res = new Response(res.body, res);
+    if (!res.headers.has("cache-control")) res.headers.set("cache-control", "no-store");
+    res.headers.set("X-Content-Type-Options", "nosniff");
     return res;
   },
 } satisfies ExportedHandler<Env>;

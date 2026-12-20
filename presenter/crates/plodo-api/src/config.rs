@@ -53,9 +53,11 @@ impl Endpoints {
         let mut e = Self::defaults(debug_build);
         if let Some(v) = lookup(ENV_API) {
             e.api = normalise(ENV_API, &v)?;
+            require_tls(debug_build, ENV_API, &e.api)?;
         }
         if let Some(v) = lookup(ENV_STREAM) {
             e.stream = normalise(ENV_STREAM, &v)?;
+            require_tls(debug_build, ENV_STREAM, &e.stream)?;
         }
         Ok(e)
     }
@@ -73,6 +75,29 @@ impl Endpoints {
     /// Resolution against the real process environment and the current build profile.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::resolve(cfg!(debug_assertions), |k| std::env::var(k).ok())
+    }
+}
+
+/// A release build sends the bearer token only over TLS; plain http is accepted for a server on this machine (a local stub) and, in a
+/// debug build, anywhere. An environment variable must not be able to move a release build's token onto an open network.
+fn require_tls(debug_build: bool, var: &'static str, url: &str) -> Result<(), ConfigError> {
+    let lower = url.to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("http://") else {
+        return Ok(());
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let name = host
+        .strip_prefix('[')
+        .and_then(|h| h.split_once(']').map(|(inner, _)| inner))
+        .unwrap_or_else(|| host.split(':').next().unwrap_or(host));
+    if debug_build || matches!(name, "localhost" | "127.0.0.1" | "::1") {
+        Ok(())
+    } else {
+        Err(ConfigError {
+            var,
+            value: url.to_string(),
+        })
     }
 }
 
@@ -108,6 +133,22 @@ mod tests {
     }
 
     #[test]
+    fn release_builds_take_plain_http_only_for_this_machine() {
+        let ok = |url: &str| Endpoints::resolve(false, env(&[(ENV_API, url)])).is_ok();
+        assert!(ok("https://api.example.org"));
+        assert!(ok("http://127.0.0.1:5173"));
+        assert!(ok("http://localhost:8080/"));
+        assert!(ok("http://[::1]:8080"));
+        assert!(!ok("http://api.example.org"));
+        assert!(!ok("http://127.0.0.1.evil.example"));
+        assert!(!ok("http://localhost@evil.example"));
+        assert!(Endpoints::resolve(true, env(&[(ENV_API, "http://192.168.1.5:80")])).is_ok());
+        assert!(
+            Endpoints::resolve(false, env(&[(ENV_STREAM, "http://api.example.org/s")])).is_err()
+        );
+    }
+
+    #[test]
     fn site_follows_the_backend() {
         assert_eq!(Endpoints::defaults(true).site(), "https://www-qa.plodo.io");
         assert_eq!(Endpoints::defaults(false).site(), "https://www.plodo.io");
@@ -128,9 +169,9 @@ mod tests {
         let a = Endpoints::resolve(false, env(&[("PLODO_API", "http://127.0.0.1:1")])).unwrap();
         assert_eq!(a.api, "http://127.0.0.1:1");
         assert_eq!(a.stream, prod.stream);
-        let s = Endpoints::resolve(false, env(&[("PLODO_STREAM", "http://h:2/x")])).unwrap();
+        let s = Endpoints::resolve(false, env(&[("PLODO_STREAM", "https://h:2/x")])).unwrap();
         assert_eq!(s.api, prod.api);
-        assert_eq!(s.stream, "http://h:2/x");
+        assert_eq!(s.stream, "https://h:2/x");
         // both, with trailing slashes tolerated
         let b = Endpoints::resolve(
             true,

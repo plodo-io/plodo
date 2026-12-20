@@ -4,8 +4,10 @@
 # Production: a tag `web-v*`. The `production` job waits for a manual approval: the GitHub environment `production` has required
 #     reviewers (Settings > Environments), so nothing reaches production until a reviewer approves the run.
 # Every deploy is also a GitHub release: QA keeps one rolling pre-release `web-qa` (the build that is on www-qa now), production
-#     gets one release per tag `web-v*`. Each carries the built `dist/` as an archive. Neither is ever marked "latest": the Worker
-#     serves the presenter downloads from the repo's latest release (`/v1/app/latest`), which must stay a presenter release.
+#     gets one release per tag `web-v*`. Each carries the built `dist/` as an archive. Both are published as PRE-releases on purpose:
+#     the Worker serves the presenter downloads from the repo's latest release (`/v1/app/latest`), and a pre-release can never
+#     become "latest". (`--latest=false` was not enough: GitHub still made web-v1.0.0 the latest release, which broke the download
+#     buttons for an hour on 2026-12-20.) Both smoke tests check `/v1/app/latest` so that this cannot go unnoticed again.
 # Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and
 # CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
 # Never approve a production deploy during an announced talk (a deploy can cut open streams after the 300 s drain, plan section 3.3).
@@ -93,6 +95,8 @@ jobs:
           curl -sf -m 10 -XPOST https://api-qa.plodo.io/v1/sessions -H 'content-type: application/json' \
             -d '{"votingOptions":["👍","❤️","🎉"]}' | grep -q '"sessionId"' || { echo "create session failed"; exit 1; }
           curl -sf -m 10 https://www-qa.plodo.io/ | grep -q '<title>' || { echo "www-qa did not serve the page"; exit 1; }
+          # The download links come from the repo's latest release: it must still be a presenter release.
+          curl -sf -m 15 https://api-qa.plodo.io/v1/app/latest | grep -q '"windows"' || { echo "/v1/app/latest does not answer: is a web release marked latest?"; exit 1; }
       - name: Publish the QA build as a pre-release
         # One rolling pre-release: the tag moves to the commit that is deployed to QA.
         run: |
@@ -151,13 +155,14 @@ jobs:
           check() { for i in $(seq 1 12); do if eval "$1"; then return 0; fi; sleep 5; done; echo "failed: $2"; return 1; }
           check "curl -sf -m 10 https://www.plodo.io/ | grep -q 'live reactions'" "www.plodo.io is not serving the new site"
           check "[ \"\$(curl -s -m 10 https://api.plodo.io/health)\" = Healthy ]" "api.plodo.io health"
+          check "curl -sf -m 15 https://api.plodo.io/v1/app/latest | grep -q '\"windows\"'" "api.plodo.io /v1/app/latest (is a web release marked latest?)"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
       - name: Publish the production build as a release
-        # Never "latest": see the header. The notes cover the commits since the previous web release.
+        # A pre-release, so that it can never become "latest": see the header. The notes cover the commits since the previous web release.
         run: |
           tar -czf "$RUNNER_TEMP/plodo-web-$GITHUB_REF_NAME.tar.gz" -C dist .
           prev="$(git tag --list 'web-v*' --sort=-creatordate | grep -vx "$GITHUB_REF_NAME" | head -n 1 || true)"
-          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --generate-notes --title "web $GITHUB_REF_NAME")
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --generate-notes --title "web $GITHUB_REF_NAME")
           [ -n "$prev" ] && args+=(--notes-start-tag "$prev")
           gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/plodo-web-$GITHUB_REF_NAME.tar.gz" "${args[@]}"
         env:

@@ -34,15 +34,40 @@ export function isJsonContentType(value: string | null): boolean {
   return type === "application/json" || type === "text/json" || /^application\/.+\+json$/.test(type);
 }
 
-/** The JSON body, or `undefined` when it is empty, too large, or not JSON. */
+/**
+ * The JSON body, or `undefined` when it is empty, too large, or not JSON. A declared length over the limit is refused before
+ * a byte is read, and a body without one is read chunk by chunk and abandoned at the limit, so a large upload never sits in memory.
+ */
 export async function readJson(request: Request): Promise<unknown | undefined> {
-  const buf = await request.arrayBuffer();
-  if (buf.byteLength === 0 || buf.byteLength > MAX_BODY_BYTES) return undefined;
+  const declared = Number(request.headers.get("Content-Length"));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return undefined;
+  const reader = request.body?.getReader();
+  if (!reader) return undefined;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  if (total === 0) return undefined;
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
   try {
-    return JSON.parse(new TextDecoder().decode(buf));
+    return JSON.parse(new TextDecoder().decode(all));
   } catch {
     return undefined;
   }
 }
 
-export const APP_VERSION_RE = /^(latest|[A-Za-z0-9._-]{1,40})$/;
+/** `latest` or a release tag: it goes into a GitHub URL, so it starts with a letter or digit and has no `..`. */
+export const APP_VERSION_RE = /^(latest|[A-Za-z0-9](?!.*\.\.)[A-Za-z0-9._-]{0,39})$/;

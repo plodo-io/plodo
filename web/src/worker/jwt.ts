@@ -14,6 +14,7 @@ export interface Claims {
 
 const ROLE_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role";
 const MAX_TOKEN_BYTES = 4096;
+const MIN_SECRET_BYTES = 32;
 
 function b64urlEncode(bytes: Uint8Array): string {
   let s = "";
@@ -31,6 +32,8 @@ function b64urlDecode(text: string): Uint8Array<ArrayBuffer> {
 
 async function importKey(secretB64: string, usage: "sign" | "verify"): Promise<CryptoKey> {
   const bin = atob(secretB64);
+  // A key shorter than the hash output is weaker than the algorithm: refuse to sign or verify with one.
+  if (bin.length < MIN_SECRET_BYTES) throw new Error(`JWT secret must be at least ${MIN_SECRET_BYTES} random bytes (base64)`);
   const raw = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
   return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, [usage]);
