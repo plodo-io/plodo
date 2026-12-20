@@ -1,26 +1,25 @@
 # web-deploy.yml: deploys web/ to Cloudflare (docs/web/PLAN.md section 8.6).
+# QA: every push to the branch below that touches web/ is deployed through the `qa` GitHub environment (www-qa.plodo.io,
+#     api-qa.plodo.io) and smoke-tested.
+# Production: a tag `web-v*`. The `production` job waits for a manual approval: the GitHub environment `production` has required
+#     reviewers (Settings > Environments), so nothing reaches production until a reviewer approves the run.
 # Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and
 # CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
-# Staging: every push to the branch below. Production: a tag `web-v*`. Never deploy production during an announced talk
-# (a deploy can cut open streams after the 300 s drain, plan section 3.3).
+# Never approve a production deploy during an announced talk (a deploy can cut open streams after the 300 s drain, plan section 3.3).
 name: web-deploy
 
 on:
   push:
     branches: [rust-presenter]
-    paths: ['web/**']
+    paths: ['web/**', '.github/workflows/web-deploy.yml']
     tags: ['web-v*']
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: web-deploy-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -33,9 +32,33 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
-      - name: Deploy staging
-        if: ${{ !startsWith(github.ref, 'refs/tags/web-v') }}
+      - run: npm run test:client
+
+  qa:
+    # Branch pushes and manual runs go to QA; a tag goes to production only.
+    if: ${{ !startsWith(github.ref, 'refs/tags/web-v') }}
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: qa
+      url: https://www-qa.plodo.io
+    concurrency:
+      group: web-deploy-qa
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Deploy QA
         # With the Vite plugin the environment is chosen at build time (CLOUDFLARE_ENV); wrangler then deploys that build.
         run: |
           CLOUDFLARE_ENV=staging npm run build
@@ -43,8 +66,42 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Smoke test QA
+        # A new version takes a few seconds to reach every location, so retry for up to a minute.
+        run: |
+          for i in $(seq 1 12); do
+            if [ "$(curl -s -m 10 https://api-qa.plodo.io/health)" = "Healthy" ]; then ok=1; break; fi
+            sleep 5
+          done
+          [ "${ok:-0}" = 1 ] || { echo "api-qa health check failed"; exit 1; }
+          curl -sf -m 10 -XPOST https://api-qa.plodo.io/v1/sessions -H 'content-type: application/json' \
+            -d '{"votingOptions":["👍","❤️","🎉"]}' | grep -q '"sessionId"' || { echo "create session failed"; exit 1; }
+          curl -sf -m 10 https://www-qa.plodo.io/ | grep -q '<title>' || { echo "www-qa did not serve the page"; exit 1; }
+
+  production:
+    if: ${{ startsWith(github.ref, 'refs/tags/web-v') }}
+    needs: test
+    runs-on: ubuntu-latest
+    # The manual approval gate: the `production` environment lists required reviewers, so this job pauses until one approves.
+    environment:
+      name: production
+      url: https://www.plodo.io
+    concurrency:
+      group: web-deploy-production
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
       - name: Deploy production
-        if: ${{ startsWith(github.ref, 'refs/tags/web-v') }}
+        # No smoke test yet: until the cutover (plan section 8) api.plodo.io still points at the old backend and would pass vacuously.
         run: |
           npm run build
           npx wrangler deploy
