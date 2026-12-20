@@ -113,3 +113,20 @@ Every second: if more than 1 % of the frames were late, the limit falls by 20 % 
 
 About 60 MB of the memory is the bare full-screen overlay (its surface at scale 2 is 2940x1912 px). A smaller overlay window (`OverlayPlacement::Rect`) or a lower backing scale would cut it, but the particles' start positions are relative to the full screen, so that is a larger change; not done. Decision for the owner: the default cap (400, plan B7) is above what this Mac holds at 60 frames per second; with the throttle it settles by itself.
 
+### P3 addendum: native emoji, rotation, area, hiding (2026-12-20, Apple M2, release build of `p3-sprites`, 100 sprites, pool mode, percent of one core, samples 2 to 5)
+
+| variant | CPU | memory |
+|---|---|---|
+| bitmap sprites | 10.3 % | 94 MB |
+| bitmap, animated opacity | 10.5 % | 95 MB |
+| native emoji as text | 12.9 % | 102 MB |
+| native text, animated opacity | 13.2 % | 102 MB |
+| native text, opacity and live rotation | 14.1 % | 102 MB |
+| overlay at 65 % of the width | 10.9 % | 69 MB |
+| overlay at 40 % of the width | 11.1 % | 52 MB |
+| overlay shown, idle | 0.0 % | 60 MB |
+| overlay hidden after 4 s, idle | 0.0 % | 38 MB |
+| overlay never shown | 0.0 % | 11 MB |
+
+So native text, fading and tilt cost about 3 to 4 points together; the area changes memory and not CPU; hiding a shown overlay saves 22 MB. Updating the live values at 30 or 20 Hz (`P3_HZ`) left the presented rate at 60 and the CPU unchanged (14.2, 14.0, 13.8 %).
+

@@ -26,6 +26,14 @@ Driving the live app from the shell (what worked): `screencapture -x f.png` need
 synthesized clicks via a small Swift `CGEvent` helper need Accessibility (`osascript` System Events hangs). The tray
 icon cannot be found in a crowded menu bar: ask the owner to click it. There is no flag to show the window at launch.
 
+## UI (2026-12-20, D40)
+Liquid Glass look: native glass bars on macOS, in-window fallback elsewhere; grouped lists; native emoji (Twemoji on Linux);
+motion in `plodo_core::motion`; dark colours mapped from the light tokens. Environment switches: `PLODO_SHOW_WINDOW=1` opens
+the window at launch (no tray click needed), `PLODO_APPEARANCE=light|dark`, `PLODO_EMOJI=twemoji|native`,
+`PLODO_UI_ZOOM=<k>`. Each rebuilt binary triggers a keychain prompt on macOS: decline it (see PROGRESS Owner review 95).
+Live driving worked with `screencapture` and small Swift CGEvent helpers (click, scroll, key). The reference-screenshot
+parity test is `#[ignore]`d (the references are the old look). Not verified: Windows, Reduce Transparency, light live.
+
 ## Layout (`presenter/`)
 `plodo-core` pure logic (no Rune/tokio) · `plodo-api` REST+SSE client · `plodo-mock` stub backend (the real API is
 offline; use it) · `plodo-legacy` hand-over from the old install · `plodo-ui` Rune screens/theme/overlay ·
