@@ -13,6 +13,10 @@ export interface Env {
   RELEASE_REPO: string;
   TOKEN_LIFETIME_MIN: string;
   KEEPALIVE_SECONDS: string;
+  /** Hard lifetime of a session, from its creation (default 30). */
+  SESSION_TTL_DAYS?: string;
+  /** A session whose presenter has not opened the stream within this many minutes is deleted (default 15). */
+  UNACTIVATED_MINUTES?: string;
   JWT_SECRET: string;
   JWT_SECRET_PREVIOUS?: string;
 }

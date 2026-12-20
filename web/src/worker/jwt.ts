@@ -41,6 +41,10 @@ async function importKey(secretB64: string, usage: "sign" | "verify"): Promise<C
 
 const enc = new TextEncoder();
 
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
 export async function issueToken(
   secretB64: string,
   claims: { sessionId: string; audienceId: string; role: Role; epoch: string },
@@ -71,8 +75,8 @@ export async function verifyToken(
   if (token.length > MAX_TOKEN_BYTES) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
-  let header: { alg?: unknown };
-  let payload: Record<string, unknown>;
+  let header: unknown;
+  let payload: unknown;
   let sig: Uint8Array<ArrayBuffer>;
   try {
     header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
@@ -81,6 +85,8 @@ export async function verifyToken(
   } catch {
     return null;
   }
+  // `null`, a number or an array is valid JSON and would throw on the property reads below: only objects are tokens.
+  if (!isObject(header) || !isObject(payload)) return null;
   if (header.alg !== "HS256") return null;
   const signed = enc.encode(`${parts[0]}.${parts[1]}`);
   let valid = false;
@@ -89,7 +95,7 @@ export async function verifyToken(
   }
   if (!valid) return null;
   const role = payload.role ?? payload[ROLE_URI];
-  const { session_id, audience_id, epoch, iat, nbf, exp } = payload as Record<string, unknown>;
+  const { session_id, audience_id, epoch, iat, nbf, exp } = payload;
   if (typeof session_id !== "string" || typeof audience_id !== "string") return null;
   if (role !== "Host" && role !== "Audience") return null;
   if (typeof exp !== "number" || exp <= now) return null;

@@ -1,4 +1,4 @@
-# plodo security and capacity review (2026-12-21)
+# plodo security and capacity review (2026-12-21, second pass the same day)
 
 Scope: the Worker and Durable Object in `web/src/worker`, the static site in `web/src/client`, the presenter app in `presenter/`, and the
 CI/CD that ships them. Method: a read of every request path and every algorithm, plus `npm audit` and `cargo audit`. **Nothing was load
@@ -12,18 +12,34 @@ tested**: the capacity figures below are derived from the code and from Cloudfla
 | Audience member | An Audience token: vote in one session | Send votes (10 a second each) |
 | Presenter | A Host token: read the stream and end one session | Open up to 100 streams |
 
-A session code is 6 characters from a 34-letter alphabet (30.5 bits). It is a join code, not a secret: it only ever lets someone vote.
+A session code is 8 characters from a 34-letter alphabet (`XXXX-XXXX`, 40.7 bits; it was 6 characters and 30.5 bits in the first version of this review). It is a join code, not a secret: it only ever lets someone vote.
 
 ## Algorithms
 
-- **Tokens**: HS256 with Web Crypto. The algorithm is fixed (a token naming another `alg` is rejected, so there is no `none` or RS/HS
-  confusion), verification is `crypto.subtle.verify` (constant time), expiry and not-before are checked, tokens over 4 KB are refused
-  without parsing. The secret must decode to at least 32 bytes or signing and verifying throw (fails closed). A second secret
-  (`JWT_SECRET_PREVIOUS`) allows rotation without logging everyone out.
-- **Epoch claim**: every session has a random epoch that is inside each token, so a token cannot be replayed against a later session
-  that reuses the same code.
-- **Identifiers**: session codes come from `crypto.getRandomValues` with rejection sampling (no modulo bias); user, audience and epoch ids are
-  `crypto.randomUUID` (122 random bits). A collision on create is detected (`exists`) and retried.
+- **Tokens (JWT)**: HS256 with Web Crypto, claims `session_id`, `audience_id`, `role` (`Host` or `Audience`), `epoch`, `iat`, `nbf`, `exp`.
+  - Parsing is strict: at most 4 KB; header and payload must be JSON objects (a header of `null` used to make an unauthenticated request a
+    500; fixed with tests); the algorithm must be exactly `HS256` (so no `none`, no RS/HS confusion); the signature is checked
+    with `crypto.subtle.verify` (constant time) before any claim is trusted; `exp` and `nbf` are enforced; `role` must be one of the two.
+  - The secret must decode to at least 32 bytes or signing and verifying throw. A second secret (`JWT_SECRET_PREVIOUS`) allows rotation.
+  - **Lifetime**: 60 hours by default (`TOKEN_LIFETIME_MIN=3600` minutes; the first version of this document wrongly said one hour), and a
+    token never outlives its session: the lifetime is cut to the time the session has left.
+  - **Roles**, checked after authentication and before anything else is read from the request:
+
+    | Route | Needs | Wrong role | Also checked |
+    | --- | --- | --- | --- |
+    | `POST /v1/sessions` | nothing (anonymous) | n/a | 20 a minute per client key |
+    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 30 misses a minute per client key |
+    | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 403 | 10 a second per member, 800 a second per session |
+    | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 403 | |
+    | `GET /session-stream` | `Host`, epoch | 403 | 60 a minute per client key, 100 streams per session |
+
+    The two roles share one key, which is fine for HMAC: the role is inside the signed payload, so an audience token cannot be turned into
+    a host token. A host token is also useless against a later session that reuses its code (the epoch differs).
+- **Session codes**: there is no nanoid dependency. `generateSessionId` does what nanoid's `customAlphabet` does: bytes from
+  `crypto.getRandomValues`, a byte is used only if it is below 238 (the largest multiple of 34 within a byte), so all 34 characters are
+  equally likely. Tests check the alphabet, the format, that 20,000 codes contain no repeat, that each character's count is within 5.5
+  standard deviations of equal, and that refused bytes are skipped. 8 characters of 34 is 1.8e12 codes (40.7 bits). The `Math.random` family is not
+  used anywhere. User, audience and epoch ids are `crypto.randomUUID` (122 random bits).
 - **Vote limits**: token buckets, O(1) per vote, in memory in the Durable Object.
 - **Presenter**: tokens live in the operating system's credential store and never in the preferences file; every log line passes a mask
   that removes JWTs; TLS verification is on in every build; updates are Ed25519-signed with sequence numbers and the signature mode is
@@ -45,17 +61,29 @@ A session code is 6 characters from a 34-letter alphabet (30.5 bits). It is a jo
 | 10 | Low | The README told developers to use `local-secret-change-me` as `JWT_SECRET`, which is not valid base64, so every token request failed. | It now generates one with `openssl rand -base64 48`. |
 | 11 | Low | A release build would send its bearer token over plain `http` if `PLODO_API` or `PLODO_STREAM` said so. | Release builds accept `http` only for this machine (`localhost`, `127.0.0.1`, `::1`); debug builds are unchanged. |
 | 12 | High (availability) | **The production download buttons broke.** GitHub made the `web-v1.0.0` release "latest" even with `--latest=false`, and `/v1/app/latest` reads the repo's latest release. | `v1.0.1` was set as latest again; web releases are now published as pre-releases, which can never be "latest"; both smoke tests check `/v1/app/latest`. |
+| 13 | High | **Session codes were short enough to find by guessing.** 6 characters is 1.5e9 codes; a few hundred thousand sources at 30 misses a minute would find some live session every few minutes and could then flood it with votes. | 8 characters: 1.8e12 codes (1,200 times more). Nothing else in the contract ties clients to 6 characters; the web client's input and the presenter's display take 9 characters with the dash. |
+| 14 | Medium | **The audience could be filled.** Anyone with a code could join 5,000 times and every later person got "not found". | The audience is no longer stored at all: a token is valid if it is signed, names the session and carries its epoch. Joining writes nothing and no number of joins fills anything. The per-member bucket map is bounded (10,000, oldest dropped) and the session vote budget still holds when ids are rotated. |
+| 15 | Medium | **Rate limits per IPv6 address limit nobody**: one subscriber holds a /64 (2^64 addresses). | Client keys are the /64 for IPv6 (and the IPv4 address for IPv4 and IPv4-mapped IPv6). |
+| 16 | Medium | **Junk sessions stayed until their expiry** (60 hours), so a flood of creates could pile up storage and alarms. | A session whose presenter never opens the stream is deleted after 15 minutes (`UNACTIVATED_MINUTES`); a real presenter does that within seconds. |
+| 17 | Low | A token header of `null` (valid JSON) caused an unauthenticated 500. | Header and payload must be objects. |
+| 18 | Info | Sessions were never kept longer than the token lifetime and there was no separate bound. | A hard session lifetime of 30 days (`SESSION_TTL_DAYS`) from creation, enforced by the alarm and by every request, after which the Durable Object's storage and alarm are deleted. |
 
 ## Accepted or open
 
 - **Token in the URL of the stream** (`?access_token=`). It exists for the old Electron presenter. A URL can end up in logs, and Workers Logs
-  are on with full sampling. The token is a Host token that dies with the session and after an hour. The Rust presenter sends a header.
+  are on with full sampling. The token is a Host token that dies with its session and after 60 hours at the latest. The Rust presenter sends a header.
   Remove the query form when the old presenter is gone, or turn the log sampling down.
 - **Joining is anonymous and not limited per address on success** (a conference shares one address among hundreds). Someone who knows a
-  code can use up the 5,000 audience places. The presenter ends the session and starts another. There is no cheap fix without
-  asking the audience to prove something.
-- **Code guessing**: 30.5 bits. At 30 misses a minute per address, finding one of 1,000 live sessions takes about 50,000 address-minutes.
-  Fine for what a code allows.
+  code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
+  audience prove something there is no better answer; the length of the code is the defence.
+- **Code guessing**: 40.7 bits. At 30 misses a minute per client key, 100 live sessions and an attacker holding 100,000 distinct keys
+  (a botnet, or IPv6 /64s), one live session is found about every 100 hours. A single address needs about a thousand years.
+- **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
+  one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 15
+  minutes, nothing fills, no id space runs out: 30 million junk sessions occupy 0.002% of the codes) but does not make it free. The
+  defence for that belongs at the Cloudflare edge and needs account settings, not code: a rate limiting rule on the zone for
+  `POST /v1/sessions` and `POST /v1/sessions/*/audience` (for example 10 requests per 10 seconds per IP, block for 10 minutes), Bot Fight
+  Mode, and a billing alert. Requests blocked by a zone rule do not reach the Worker and are not billed as Worker requests.
 - **Rate limiting counts per Cloudflare location** and is approximate. The Cloudflare dashboard's own WAF rate limiting (per zone)
   would add a second layer in front of the Worker; it needs no code.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.
@@ -73,11 +101,11 @@ The design has no shared hot spot: a Worker is stateless, a session is its own D
 | --- | --- | --- |
 | Worker | Per request: one HMAC verify (microseconds), one Durable Object call | Scales out by itself |
 | One session (Durable Object) | In-memory vote path, O(1) per vote, broadcast to the open streams (normally one) | About 1,000 requests a second (Cloudflare soft limit); capped at 800 votes a second here |
-| Audience of one session | A set and a bucket map per member, about 100 bytes each | 5,000 members, under 2 MB |
+| Audience of one session | Not stored; a bucket per member who voted recently | At most 10,000 buckets, about 1 MB |
 | Streams of one session | A writer each, cut when not read | 100, Host only |
 | All sessions | Independent objects, no shared key | No account-wide limit besides cost |
 | `/v1/app/*` | Edge cache (60 s per version), GitHub only on a miss, misses limited | Bounded |
-| Storage | One SQLite database per live session, deleted at the end or by the alarm at expiry | Nothing outlives a session |
+| Storage | One small SQLite database per live session, one row; deleted at the end, after 15 minutes if the presenter never connects, or after 30 days at most | Nothing outlives a session |
 
 What a large talk looks like: 5,000 people tapping once every 5 seconds is 1,000 votes a second, so the session sheds a little at the very
 top, and the presenter's screen throttles the emoji long before that. A talk of 500 people is 100 votes a second, well inside the limit.

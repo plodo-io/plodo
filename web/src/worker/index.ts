@@ -38,8 +38,18 @@ function segment(raw: string): string | null {
 
 const unauthorized = () => empty(401, { "WWW-Authenticate": "Bearer" });
 
-function clientKey(request: Request): string {
-  return request.headers.get("CF-Connecting-IP") ?? "unknown";
+/**
+ * The key rate limits are counted by. An IPv4 address is its own key. A person with IPv6 holds a whole /64 (2^64 addresses), so a limit
+ * per address would not limit anyone: IPv6 is counted per /64.
+ */
+export function clientKey(request: Request): string {
+  const ip = (request.headers.get("CF-Connecting-IP") ?? "unknown").trim().toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1];
+  if (!ip.includes(":")) return ip;
+  const [head, tail = ""] = ip.split("::");
+  const groups = [...(head ? head.split(":") : []), ...Array(Math.max(0, 8 - (head ? head.split(":").length : 0) - (tail ? tail.split(":").length : 0))).fill("0"), ...(tail ? tail.split(":") : [])];
+  return `v6:${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}`;
 }
 
 function secrets(env: Env): string[] {
@@ -48,6 +58,11 @@ function secrets(env: Env): string[] {
 
 function lifetimeSeconds(env: Env): number {
   return (Number(env.TOKEN_LIFETIME_MIN) || 3600) * 60;
+}
+
+/** The hard lifetime of a session: after this long it is deleted whatever happens (default 30 days). */
+function sessionTtlMs(env: Env): number {
+  return (Number(env.SESSION_TTL_DAYS) || 30) * 24 * 3600 * 1000;
 }
 
 /** The bearer token of the Authorization header, if any. */
@@ -75,13 +90,14 @@ async function createSession(request: Request, env: Env): Promise<Response> {
 
   const hostId = crypto.randomUUID();
   const epoch = crypto.randomUUID();
-  const expiresAt = Date.now() + lifetimeSeconds(env) * 1000;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const expiresAt = Date.now() + sessionTtlMs(env);
+  const lifetime = Math.min(lifetimeSeconds(env), Math.floor(sessionTtlMs(env) / 1000));
+  for (let attempt = 0; attempt < 6; attempt++) {
     const sessionId = generateSessionId();
     const r = await stubFor(env, sessionId).create({ sessionId, hostId, options: parsed.value, epoch, expiresAt });
     if (r === "exists") continue;
-    const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId: hostId, role: "Host", epoch }, lifetimeSeconds(env));
-    return json({ sessionId, userId: hostId, accessToken: { token, type: "Bearer", expires: lifetimeSeconds(env) } });
+    const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId: hostId, role: "Host", epoch }, lifetime);
+    return json({ sessionId, userId: hostId, accessToken: { token, type: "Bearer", expires: lifetime } });
   }
   return problem(500, "An error occured on our side. Please try again.");
 }
@@ -92,11 +108,14 @@ async function joinSession(request: Request, env: Env, sessionId: string): Promi
     return problem(404, SESSION_NOT_FOUND, `The session '${sessionId}' does not exist.`);
   };
   if (!ID_RE.test(sessionId)) return miss();
-  const audienceId = crypto.randomUUID();
-  const r = await stubFor(env, sessionId).join(audienceId);
+  const r = await stubFor(env, sessionId).join();
   if (r.status !== "ok") return miss();
-  const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId, role: "Audience", epoch: r.epoch }, lifetimeSeconds(env));
-  return json({ votingOptions: r.options, userId: audienceId, accessToken: { token, type: "Bearer", expires: lifetimeSeconds(env) } });
+  // A token never outlives its session.
+  const lifetime = Math.min(lifetimeSeconds(env), Math.floor((r.expiresAt - Date.now()) / 1000));
+  if (lifetime < 1) return miss();
+  const audienceId = crypto.randomUUID();
+  const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId, role: "Audience", epoch: r.epoch }, lifetime);
+  return json({ votingOptions: r.options, userId: audienceId, accessToken: { token, type: "Bearer", expires: lifetime } });
 }
 
 async function castVote(request: Request, env: Env, sessionId: string): Promise<Response> {

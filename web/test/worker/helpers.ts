@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { expect } from "vitest";
 
 export const BASE = "https://api.example.test";
-const ID_RE = /^[1-9A-NP-Z]{3}-[1-9A-NP-Z]{3}$/;
+const ID_RE = /^[1-9A-NP-Z]{4}-[1-9A-NP-Z]{4}$/;
 
 const rand = () => Math.floor(Math.random() * 255);
 

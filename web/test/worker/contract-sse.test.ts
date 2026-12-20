@@ -164,12 +164,17 @@ describe("limits", () => {
 });
 
 describe("expiry alarm (I5)", () => {
-  it("terminates open streams, empties storage and clears the alarm", async () => {
+  it("at the hard limit: terminates open streams, empties storage and clears the alarm", async () => {
     const { sessionId, token } = await createSession();
     const host = await open(token);
     const stub = sessionStub(sessionId);
     const hadAlarm = await runInDurableObject(stub, async (_i: unknown, state: DurableObjectState) => (await state.storage.getAlarm()) !== null);
     expect(hadAlarm).toBe(true);
+    // Move the end of the session into the past: the alarm that fires now finds it due.
+    await runInDurableObject(stub, async (instance: unknown, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE session SET expires_at = ?", Date.now() - 1);
+      (instance as { cached: unknown }).cached = undefined;
+    });
     const first = host.nextEvent();
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await first).toBe("event: terminate\ndata:\n\n");
