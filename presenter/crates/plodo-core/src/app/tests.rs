@@ -407,10 +407,17 @@ fn app_copy_and_open_url() {
     let mut s = State::new();
     assert!(apply(&mut s, Intent::CopySessionId).is_empty());
     assert!(apply(&mut s, Intent::OpenJoinPage).is_empty());
+    assert!(apply(&mut s, Intent::CopyJoinQr).is_empty());
     let mut s = running();
     assert_eq!(
         apply(&mut s, Intent::CopySessionId),
         vec![AppEffect::CopyText("ZIT-JH7".into())]
+    );
+    assert_eq!(
+        apply(&mut s, Intent::CopyJoinQr),
+        vec![AppEffect::CopyJoinQr(
+            "https://www.plodo.io/#/start/ZIT-JH7".into()
+        )]
     );
     assert_eq!(
         apply(&mut s, Intent::OpenJoinPage),
@@ -517,6 +524,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::CloseDropdown,
         Intent::Start,
         Intent::CopySessionId,
+        Intent::CopyJoinQr,
         Intent::OpenJoinPage,
         Intent::SetCelebrate(true),
         Intent::SetCelebrate(false),

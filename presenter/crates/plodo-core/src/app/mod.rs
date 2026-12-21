@@ -190,6 +190,8 @@ pub enum Intent {
     Start,
     /// Copy the session id.
     CopySessionId,
+    /// Copy the join QR code (a picture) to the clipboard.
+    CopyJoinQr,
     /// Open the join page.
     OpenJoinPage,
     /// The celebration switch.
@@ -266,6 +268,8 @@ pub enum AppEffect {
     Overlay(OverlayCmd),
     /// Put text on the clipboard.
     CopyText(String),
+    /// Put a branded QR code of this join link on the clipboard as a picture.
+    CopyJoinQr(String),
     /// Open a URL in the browser.
     OpenUrl(String),
     /// Save the preferences (celebrate, display).
@@ -310,6 +314,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::CopySessionId => {
             if let Some(s) = state.machine.session() {
                 fx.push(AppEffect::CopyText(s.id.clone()));
+            }
+        }
+        Intent::CopyJoinQr => {
+            if let Some(s) = state.machine.session() {
+                fx.push(AppEffect::CopyJoinQr(strings::join_url(&s.id)));
             }
         }
         Intent::OpenJoinPage => {

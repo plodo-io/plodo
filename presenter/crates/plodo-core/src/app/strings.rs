@@ -35,6 +35,8 @@ pub const SESSION_ID_LABEL: &str = "Session ID";
 /// Tooltip of the id button and the copy button.
 pub const SESSION_COPY_TOOLTIP: &str = "Copy to clipboard";
 /// Tooltip of the open button.
+/// Tooltip of the button that copies the join QR code as a picture.
+pub const SESSION_QR_TOOLTIP: &str = "Copy QR code for your slides";
 pub const SESSION_OPEN_TOOLTIP: &str = "Open in browser";
 /// Row label of the display select.
 pub const SESSION_SCREEN_LABEL: &str = "Screen";

@@ -46,9 +46,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             "session-group",
             &session.id,
             icon(Icons::Copy, ICON_PX, secondary),
+            icon(Icons::Qrcode, ICON_PX, secondary),
             icon(Icons::ExternalLinkAlt, ICON_PX, T.colors.muted.color()),
             copy,
             go(dispatch, Intent::CopySessionId),
+            go(dispatch, Intent::CopyJoinQr),
             go(dispatch, Intent::OpenJoinPage),
         ),
     );

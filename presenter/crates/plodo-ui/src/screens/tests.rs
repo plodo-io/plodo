@@ -344,6 +344,7 @@ fn keyboard_reaches_every_control_of_the_session_in_visual_order() {
         "tabs-session",
         "session-group-id",
         "session-group-copy",
+        "session-group-qr",
         "session-group-open",
         "session-select-trigger",
         "session-switch",

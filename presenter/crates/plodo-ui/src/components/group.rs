@@ -1,4 +1,4 @@
-//! Button group: the session id, the copy button and the open-in-browser button, joined.
+//! Button group: the session id, the copy button, the copy-QR-code button and the open-in-browser button, joined.
 
 use rune::{El, Tx, row, text};
 
@@ -59,22 +59,27 @@ fn button<S: 'static>(
 
 /// The three joined buttons of the "Session ID" row.
 ///
-/// - `key`: key of the group; the buttons are `{key}-id`, `{key}-copy` and `{key}-open`.
+/// - `key`: key of the group; the buttons are `{key}-id`, `{key}-copy`, `{key}-qr` and `{key}-open`.
 /// - `id`: the session id, shown in the mono face, bold, secondary colour.
 /// - `copy_icon`: the copy icon, ready made (secondary colour; the caller sizes it).
+/// - `qr_icon`: the QR-code icon, ready made (secondary colour).
 /// - `open_icon`: the external-link icon, ready made (grey `#7A7A7A`).
 /// - `on_id`: runs when the id is pressed; the old app copies the id, so the caller passes its copy action.
 /// - `on_copy`: runs when the copy icon is pressed.
+/// - `on_qr`: runs when the QR icon is pressed (copies the join QR code as a picture).
 /// - `on_open`: runs when the open icon is pressed.
 ///
-/// Tooltips are `strings::SESSION_COPY_TOOLTIP` (id and copy) and `strings::SESSION_OPEN_TOOLTIP`.
+/// Tooltips are `strings::SESSION_COPY_TOOLTIP` (id and copy), `strings::SESSION_QR_TOOLTIP` and `strings::SESSION_OPEN_TOOLTIP`.
+#[allow(clippy::too_many_arguments)]
 pub fn button_group<S: 'static>(
     key: &str,
     id: &str,
     copy_icon: El,
+    qr_icon: El,
     open_icon: El,
     on_id: impl Fn(&mut S, &mut Tx) + 'static,
     on_copy: impl Fn(&mut S, &mut Tx) + 'static,
+    on_qr: impl Fn(&mut S, &mut Tx) + 'static,
     on_open: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let r = T.radius.control;
@@ -104,6 +109,15 @@ pub fn button_group<S: 'static>(
             on_copy,
         ))
         .child(button(
+            format!("{key}-qr"),
+            "Copy QR code for the join page".to_string(),
+            strings::SESSION_QR_TOOLTIP,
+            [0.0, 0.0, 0.0, 0.0],
+            Kind::Icon,
+            qr_icon.a11y_hidden(),
+            on_qr,
+        ))
+        .child(button(
             format!("{key}-open"),
             "Open session in browser".to_string(),
             strings::SESSION_OPEN_TOOLTIP,
@@ -124,6 +138,7 @@ mod tests {
     struct St {
         id: u32,
         copy: u32,
+        qr: u32,
         open: u32,
     }
 
@@ -132,9 +147,11 @@ mod tests {
             "grp",
             "ZIT-JH7",
             el().size(14.0, 14.0).fill(T.colors.secondary.color()),
+            el().size(14.0, 14.0).fill(T.colors.secondary.color()),
             el().size(14.0, 14.0).fill(T.colors.muted.color()),
             |s: &mut St, _: &mut Tx| s.id += 1,
             |s: &mut St, _: &mut Tx| s.copy += 1,
+            |s: &mut St, _: &mut Tx| s.qr += 1,
             |s: &mut St, _: &mut Tx| s.open += 1,
         ))
     }
@@ -165,6 +182,12 @@ mod tests {
             info(&rt, "grp-copy").help.as_deref(),
             Some(strings::SESSION_COPY_TOOLTIP)
         );
+        let q = info(&rt, "grp-qr");
+        assert_eq!(
+            q.accessible_name.as_deref(),
+            Some("Copy QR code for the join page")
+        );
+        assert_eq!(q.help.as_deref(), Some(strings::SESSION_QR_TOOLTIP));
         let o = info(&rt, "grp-open");
         assert_eq!(
             o.accessible_name.as_deref(),
@@ -177,10 +200,13 @@ mod tests {
     fn each_button_runs_its_own_handler() {
         let mut rt = rt();
         rt.click("grp-id");
-        assert_eq!((rt.state.id, rt.state.copy, rt.state.open), (1, 0, 0));
+        let n = |rt: &Runtime<St>| (rt.state.id, rt.state.copy, rt.state.qr, rt.state.open);
+        assert_eq!(n(&rt), (1, 0, 0, 0));
         rt.click("grp-copy");
-        assert_eq!((rt.state.id, rt.state.copy, rt.state.open), (1, 1, 0));
+        assert_eq!(n(&rt), (1, 1, 0, 0));
+        rt.click("grp-qr");
+        assert_eq!(n(&rt), (1, 1, 1, 0));
         rt.click("grp-open");
-        assert_eq!((rt.state.id, rt.state.copy, rt.state.open), (1, 1, 1));
+        assert_eq!(n(&rt), (1, 1, 1, 1));
     }
 }

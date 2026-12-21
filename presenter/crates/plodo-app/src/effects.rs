@@ -65,7 +65,7 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
         }
         AppEffect::Overlay(_) => Some(Group::Overlay),
         AppEffect::SavePrefs | AppEffect::SaveSession => Some(Group::Saving),
-        AppEffect::CopyText(_) | AppEffect::OpenUrl(_) => None,
+        AppEffect::CopyText(_) | AppEffect::CopyJoinQr(_) | AppEffect::OpenUrl(_) => None,
     }
 }
 
@@ -98,6 +98,11 @@ pub fn dispatch(s: &mut State, intent: Intent, tx: &mut Tx) {
 fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) {
     match effect {
         AppEffect::CopyText(text) => tx.copy(text.as_str()),
+        AppEffect::CopyJoinQr(url) => {
+            if let Err(err) = crate::qr::copy_to_clipboard(&for_this_backend(url)) {
+                log::warn(&format!("could not copy the QR code: {err}"));
+            }
+        }
         AppEffect::OpenUrl(url) => open_url(url, tx),
         _ => {
             if let Some(group) = group_of(effect) {

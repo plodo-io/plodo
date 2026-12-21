@@ -212,6 +212,16 @@
       "license_text": "licenses/FontAwesome-Free-LICENSE.txt"
     },
     {
+      "path": "icons/solid/qrcode.svg",
+      "sha256": "731a39588adfe9294e304a7a9d1933e959965f33d2462766a3837c02f74b1b45",
+      "bytes": 299,
+      "source": "https://github.com/FortAwesome/Font-Awesome/blob/5.13.0/svgs/solid/qrcode.svg",
+      "tag": "5.13.0",
+      "commit": "4e6402443679e0a9d12c7401ac8783ef4646657f",
+      "license": "CC-BY-4.0",
+      "license_text": "licenses/FontAwesome-Free-LICENSE.txt"
+    },
+    {
       "path": "icons/solid/question.svg",
       "sha256": "b0127710296f197de2408d1d92c805c29c2f4078ca608769872b2676854d6b8b",
       "bytes": 660,

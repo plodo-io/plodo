@@ -856,3 +856,13 @@ Disk: `/srv/dev` has 26 GB free after wave 11b and `cargo clean` in `presenter/`
 floor with four agents building test targets of `plodo-app` (T33 stopped there): batch 12 is dispatched from 19 GB or more after warming. A whole-workspace `cargo xtask ci` leaves 11.5 GB in `presenter/target`. Rule for batches 10 and 11: D28 and
 the table at the top of `batch-10.md` (20 GB free and a cleaned target at the start of each wave). What fills the disk is listed in D12. The reaper
 deletes free slots' `target/` below 15 % free (the case today); our held slot is safe.
+
+## 2026-12-22: "Copy QR code" button (session ID box)
+A fourth button beside copy: puts a branded QR code of the join link (`https://www.plodo.io/#/start/<code>`, the site of the backend the build
+talks to) on the clipboard as a picture, to paste into a slide (`plodo-app/src/qr.rs`: `qrcode` for the matrix, `tiny-skia` for the drawing,
+`arboard` for the clipboard, since Rune's own clipboard holds text only). Level H, the square logo on a white badge in the middle, plodo blues,
+white card with the standard quiet zone and transparent rounded corners, 1170 px. Verified: a strict independent decoder (`rqrr`) reads it back
+in a test; on macOS the real clipboard holds the picture (PNG/TIFF) and Apple's Vision detector reads the pasted PNG. Choices: modules touch and
+the finder patterns keep square geometry, because `rqrr` refuses gaps and round finders (phones would likely cope; not tried). NOT verified:
+the Windows clipboard (arboard/clipboard-win) and pasting into Keynote or PowerPoint. Owner: `deny.toml` now allows BSL-1.0 (clipboard-win,
+error-code; Windows only). No code text under the QR yet (no text drawing in the picture; the code is on the slide anyway if the owner adds it).

@@ -1,4 +1,4 @@
-//! The 13 Font Awesome 5 Free icons (one colour), the plodo logo and the empty-state illustration, all drawn from the
+//! The 14 Font Awesome 5 Free icons (one colour), the plodo logo and the empty-state illustration, all drawn from the
 //! SVG files in `presenter/assets/` through Rune's SVG rasteriser.
 //!
 //! Icons are square boxes; the logo and the illustration are wider than tall, so they sit in a box of the right
@@ -30,11 +30,12 @@ pub enum Icons {
     AngleDown,
     Question,
     Heart,
+    Qrcode,
 }
 
 impl Icons {
-    /// All 13 icons, in the order of the plan's component table.
-    pub const ALL: [Icons; 13] = [
+    /// All 14 icons, in the order of the plan's component table.
+    pub const ALL: [Icons; 14] = [
         Icons::Bullhorn,
         Icons::Cog,
         Icons::Play,
@@ -48,6 +49,7 @@ impl Icons {
         Icons::AngleDown,
         Icons::Question,
         Icons::Heart,
+        Icons::Qrcode,
     ];
 
     /// The icon's name as Font Awesome spells it.
@@ -66,6 +68,7 @@ impl Icons {
             Icons::AngleDown => "angle-down",
             Icons::Question => "question",
             Icons::Heart => "heart",
+            Icons::Qrcode => "qrcode",
         }
     }
 
@@ -84,6 +87,7 @@ impl Icons {
             Icons::AngleDown => &ANGLE_DOWN,
             Icons::Question => &QUESTION,
             Icons::Heart => &HEART,
+            Icons::Qrcode => &QRCODE,
         }
     }
 }
@@ -135,6 +139,10 @@ static ANGLE_DOWN: Icon = Icon::svg(
 static QUESTION: Icon = Icon::svg(
     "fa-question",
     include_str!("../../../../assets/icons/solid/question.svg"),
+);
+static QRCODE: Icon = Icon::svg(
+    "fa-qrcode",
+    include_str!("../../../../assets/icons/solid/qrcode.svg"),
 );
 static HEART: Icon = Icon::svg(
     "fa-heart",

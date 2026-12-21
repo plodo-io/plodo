@@ -22,6 +22,10 @@ plodo-ui.workspace = true
 rune.workspace = true
 rune-update = { workspace = true, features = ["native-dialog"] }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
+# The join QR code: the matrix, the drawing, and the clipboard (a picture, which Rune's own clipboard cannot hold).
+qrcode = { version = "0.15", default-features = false }
+tiny-skia = "0.12"
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 # R5-2: SupervisorConfig::product and the installer dispatch exist only with `win-install`.
 [target.'cfg(windows)'.dependencies]
@@ -33,6 +37,7 @@ embed-resource = "3.0"
 [dev-dependencies]
 plodo-mock.workspace = true
 png = "0.18.1"
+rqrr = "0.11"
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
