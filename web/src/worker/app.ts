@@ -8,8 +8,7 @@ import { RESOURCE_NOT_FOUND, SERVER_ERROR, problem } from "./problem";
  *
  *   downloads.json  { "version": "2.0.0", "releaseDate": "2026-12-21T10:00:00Z",
  *                     "windows": { "path": "https://github.com/<repo>/releases/download/v2.0.0/plodo-2.0.0-setup.exe" },
- *                     "macOS":   { "path": ".../plodo-macos-aarch64.dmg" },       (Apple silicon)
- *                     "macOSIntel": { "path": ".../plodo-macos-x86_64.dmg" } }    (optional)
+ *                     "macOS":   { "path": ".../plodo-macos-aarch64.dmg" } }      (Apple silicon)
  *
  * The presenter's own updater does not use this: it reads the signed `latest.json` from the release. This is for the site's download
  * buttons and for the presenter's fallback (open the download page when the signed update cannot be used).
@@ -30,10 +29,7 @@ function platform(value: unknown, prefix: string, releaseDate: string): Platform
   return { path, releaseDate };
 }
 
-export function parseDownloads(
-  text: string,
-  repo: string,
-): { version: string; windows?: Platform; macOS?: Platform; macOSIntel?: Platform } | null {
+export function parseDownloads(text: string, repo: string): { version: string; windows?: Platform; macOS?: Platform } | null {
   let raw: Record<string, unknown>;
   try {
     const v = JSON.parse(text);
@@ -48,9 +44,8 @@ export function parseDownloads(
   const releaseDate = date.toISOString();
   const windows = platform(raw.windows, prefix, releaseDate);
   const macOS = platform(raw.macOS, prefix, releaseDate);
-  const macOSIntel = platform(raw.macOSIntel, prefix, releaseDate);
-  if (windows === "invalid" || macOS === "invalid" || macOSIntel === "invalid" || (!windows && !macOS)) return null;
-  return { version: raw.version, ...(windows && { windows }), ...(macOS && { macOS }), ...(macOSIntel && { macOSIntel }) };
+  if (windows === "invalid" || macOS === "invalid" || (!windows && !macOS)) return null;
+  return { version: raw.version, ...(windows && { windows }), ...(macOS && { macOS }) };
 }
 
 export async function appLatest(env: Env, ctx: ExecutionContext): Promise<Response> {

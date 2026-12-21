@@ -111,14 +111,12 @@ describe("download links", () => {
   it("accepts the shape the release workflow writes", () => {
     expect(parseDownloads(JSON.stringify(ok), repo)?.version).toBe("2.0.0");
     expect(parseDownloads(JSON.stringify({ ...ok, macOS: undefined }), repo)?.macOS).toBeUndefined();
-    expect(parseDownloads(JSON.stringify({ ...ok, macOSIntel: { path: `${base}/i.dmg` } }), repo)?.macOSIntel?.path).toBe(`${base}/i.dmg`);
   });
 
   it.each([
     ["a path on another host", { ...ok, windows: { path: "https://evil.example/a.exe" } }],
     ["a path in another repository", { ...ok, windows: { path: "https://github.com/someone/else/releases/download/v1/a.exe" } }],
     ["a path with ..", { ...ok, windows: { path: `${base}/../../../x.exe` } }],
-    ["an Intel path on another host", { ...ok, macOSIntel: { path: "https://evil.example/i.dmg" } }],
     ["a javascript: path", { ...ok, windows: { path: "javascript:alert(1)" } }],
     ["no platform at all", { version: "2.0.0", releaseDate: "2026-12-21T10:00:00Z" }],
     ["a version that is not a version", { ...ok, version: "latest" }],

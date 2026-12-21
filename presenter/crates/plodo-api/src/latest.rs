@@ -18,8 +18,6 @@ struct Body {
     windows: Option<Platform>,
     #[serde(rename = "macOS")]
     macos: Option<Platform>,
-    #[serde(rename = "macOSIntel")]
-    macos_intel: Option<Platform>,
 }
 
 /// What the API says about the newest release.
@@ -29,10 +27,8 @@ pub struct Latest {
     pub version: String,
     /// Download URL of the Windows installer.
     pub windows_path: Option<String>,
-    /// Download URL of the macOS disk image for Apple silicon.
+    /// Download URL of the macOS disk image (Apple silicon).
     pub macos_path: Option<String>,
-    /// Download URL of the macOS disk image for Intel Macs, when there is one.
-    pub macos_intel_path: Option<String>,
 }
 
 impl Latest {
@@ -42,7 +38,8 @@ impl Latest {
     pub fn download_for(&self, os: &str, arch: &str) -> Option<&str> {
         match os {
             "windows" => self.windows_path.as_deref(),
-            "macos" if arch == "x86_64" => self.macos_intel_path.as_deref(),
+            // The macOS build is for Apple silicon only: an Intel Mac is told there is no download, not given one that will not run.
+            "macos" if arch == "x86_64" => None,
             "macos" => self.macos_path.as_deref(),
             _ => None,
         }
@@ -89,7 +86,6 @@ fn parse(body: &[u8]) -> Result<Latest, ApiError> {
         version: b.version,
         windows_path: b.windows.map(|p| p.path),
         macos_path: b.macos.map(|p| p.path),
-        macos_intel_path: b.macos_intel.map(|p| p.path),
     })
 }
 
@@ -124,7 +120,7 @@ mod tests {
                 .unwrap()
                 .ends_with(".dmg")
         );
-        // The stub has no Intel disk image: an Intel Mac is told there is none, not given the Apple silicon one.
+        // The macOS build is for Apple silicon only: an Intel Mac is told there is no download.
         assert_eq!(got.download_for("macos", "x86_64"), None);
         assert_eq!(got.download_for("linux", "x86_64"), None);
     }

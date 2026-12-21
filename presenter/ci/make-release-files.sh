@@ -31,16 +31,15 @@ rune-update-sign manifest --app plodo --artifact desktop --channel "$channel" \
 
 # The installer links for the API (`GET /v1/app/latest`). Each is a file of this release.
 pick() { (cd "$out" && compgen -G "$1" | head -n 1) || true; }
-win="$(pick '*setup*.exe')"; mac_arm="$(pick '*macos-aarch64*.dmg')"; mac_x64="$(pick '*macos-x86_64*.dmg')"
+win="$(pick '*setup*.exe')"; mac_arm="$(pick '*macos-aarch64*.dmg')"
 if [ "${ALLOW_MISSING:-0}" != 1 ]; then
-  # The Intel Mac installer is optional: there is no Intel build at the moment (the API and the site cope without it).
   [ -n "$win" ] && [ -n "$mac_arm" ] || { echo "missing an installer: windows='$win' macos-arm='$mac_arm'" >&2; exit 1; }
 fi
 jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg base "$base" \
-  --arg win "$win" --arg arm "$mac_arm" --arg x64 "$mac_x64" '
+  --arg win "$win" --arg arm "$mac_arm" '
   {version: $version, releaseDate: $date}
   + (if $win != "" then {windows: {path: ($base + $win)}} else {} end)
   + (if $arm != "" then {macOS: {path: ($base + $arm)}} else {} end)
-  + (if $x64 != "" then {macOSIntel: {path: ($base + $x64)}} else {} end)' > "$out/downloads.json"
+  ' > "$out/downloads.json"
 
 echo "release files:"; ls -l "$out"; cat "$out/downloads.json"

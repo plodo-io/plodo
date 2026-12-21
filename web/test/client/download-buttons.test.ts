@@ -19,23 +19,6 @@ describe("DownloadButtons", () => {
     expect(w.text()).toContain("v1.2.3");
   });
 
-  it("offers the Intel installer under the buttons when the release has one", async () => {
-    mockFetch(() => ({
-      json: {
-        version: "2.0.0",
-        windows: { path: "https://x/win.exe" },
-        macOS: { path: "https://x/arm.dmg" },
-        macOSIntel: { path: "https://x/intel.dmg" },
-      },
-    }));
-    const { pinia } = setup();
-    const w = mount(DownloadButtons, { global: { plugins: [pinia] } });
-    await flush();
-    const links = w.findAll("a").map((a) => a.attributes("href"));
-    expect(links).toEqual(["https://x/arm.dmg", "https://x/win.exe", "https://x/intel.dmg"]);
-    expect(w.text()).toContain("Intel");
-  });
-
   it("links to the GitHub releases page when the request fails", async () => {
     mockFetch(() => ({ status: 404, json: { title: "Not found" } }));
     const { pinia } = setup();

@@ -14,9 +14,6 @@
           <span class="meta">v{{ store.latestDownload.version }}</span>
         </span>
       </a>
-      <p v-if="store.latestDownload.macOSIntel" class="fine-print intel-note">
-        Mac with an Intel chip? <a :href="store.latestDownload.macOSIntel.path">Download for Intel</a>.
-      </p>
     </div>
     <div v-else-if="failed" class="download-status glass">
       Could not fetch the latest version. Get it from the
