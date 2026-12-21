@@ -128,15 +128,15 @@ pub fn pill_button<S: 'static>(
     // brand colour that reads as broken.
     let (fill, label_color) = if enabled {
         // A tinted fill under a white label: the dark appearance lifts the brand colours as text and icons, which would
-        // leave white on pale lavender, so the fill is its own darker indigo there.
+        // leave white on pale blue, so the fill is its own darker blue there.
         let fill = match (variant, crate::theme::dark()) {
-            (PillVariant::Secondary, true) => rune::Color::srgba_u8(84, 88, 224, 255),
+            (PillVariant::Secondary, true) => rune::Color::srgba_u8(58, 92, 220, 255),
             _ => fill.color(),
         };
         (fill, rune::Color::WHITE)
     } else {
         (
-            rune::Color::srgba_u8(120, 120, 128, 46),
+            rune::Color::srgba_u8(110, 120, 170, 46),
             T.colors.footnote.color(),
         )
     };

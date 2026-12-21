@@ -76,23 +76,23 @@ impl Rgba {
     }
 
     /// The dark-appearance equivalent of this light-theme colour, alpha kept. The tokens map to hand-picked values
-    /// (the system's dark greys and lifted brand blues); a colour that is none of them is a neutral grey turned over, or
+    /// (deep navy surfaces and lifted brand blues, the CVI in CLAUDE.md); a colour that is none of them is a neutral grey turned over, or
     /// kept when it has a hue.
     pub fn in_dark(self) -> Self {
         let mapped = match self.hex() {
-            0xFFFFFF => 0x2C2C2E, // surface
-            0xFAFAFA => 0x1C1C1E, // bg
-            0xF5F5F5 => 0x38383A, // footer band, tag backgrounds
-            0x4A4A4A => 0xE5E5EA, // text
-            0x363636 => 0xF5F5F7, // strong text
-            0x7A7A7A => 0xA1A1A6, // muted
-            0x86868B => 0x98989D, // footnote
-            0xDBDBDB => 0x48484A, // border
-            0xB5B5B5 => 0x636366, // switch off, hover border
-            0x1B1464 => 0x7C7EEA, // primary
-            0x2E3192 => 0x9396FF, // secondary
-            0xE5E3F9 => 0x34344F, // lightblue
-            0xD1CEF5 => 0x5A5A86, // lightblue_darker
+            0xFFFFFF => 0x151B47, // surface
+            0xF5F7FF => 0x0A0D2A, // bg
+            0xEDF1FF => 0x1B2255, // footer band, tag backgrounds
+            0x3F466B => 0xD5DBF5, // text
+            0x1E2450 => 0xF2F5FF, // strong text
+            0x6A75A0 => 0x9AA6D6, // muted
+            0x7882AB => 0x8E9AC9, // footnote
+            0xD6DCF0 => 0x2C3578, // border
+            0xB3BBD6 => 0x4B5699, // switch off, hover border
+            0x1B1464 => 0x7D92FF, // primary
+            0x2E3192 => 0x8FA9FF, // secondary
+            0xE3EAFF => 0x1E2766, // lightblue
+            0xC9D6FF => 0x34408A, // lightblue_darker
             _ => {
                 let (r, g, b) = (i32::from(self.r), i32::from(self.g), i32::from(self.b));
                 let neutral = (r - g).abs() < 12 && (g - b).abs() < 12;
@@ -277,11 +277,11 @@ pub struct Theme {
 
 const PRIMARY: Rgba = Rgba::rgb(0x1B1464);
 const SECONDARY: Rgba = Rgba::rgb(0x2E3192);
-const BORDER: Rgba = Rgba::rgb(0xDBDBDB);
-const GREY_LIGHT: Rgba = Rgba::rgb(0xB5B5B5);
-/// Apple's secondary label grey (light): footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
-const FOOTNOTE: Rgba = Rgba::rgb(0x86868B);
-const TEXT: Rgba = Rgba::rgb(0x4A4A4A);
+const BORDER: Rgba = Rgba::rgb(0xD6DCF0);
+const GREY_LIGHT: Rgba = Rgba::rgb(0xB3BBD6);
+/// Footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
+const FOOTNOTE: Rgba = Rgba::rgb(0x7882AB);
+const TEXT: Rgba = Rgba::rgb(0x3F466B);
 
 /// The one theme (light only).
 pub const T: Theme = Theme {
@@ -291,16 +291,16 @@ pub const T: Theme = Theme {
         success: Rgba::rgb(0x22D56D),
         danger: Rgba::rgb(0xF02B5C),
         highlight: Rgba::rgb(0x97F2F1),
-        lightblue: Rgba::rgb(0xE5E3F9),
-        lightblue_darker: Rgba::rgb(0xD1CEF5),
-        bg: Rgba::rgb(0xFAFAFA),
+        lightblue: Rgba::rgb(0xE3EAFF),
+        lightblue_darker: Rgba::rgb(0xC9D6FF),
+        bg: Rgba::rgb(0xF5F7FF),
         surface: Rgba::rgb(0xFFFFFF),
-        footer: Rgba::rgb(0xF5F5F5),
+        footer: Rgba::rgb(0xEDF1FF),
         switch_off: GREY_LIGHT,
         text: TEXT,
-        text_strong: Rgba::rgb(0x363636),
+        text_strong: Rgba::rgb(0x1E2450),
         border: BORDER,
-        muted: Rgba::rgb(0x7A7A7A),
+        muted: Rgba::rgb(0x6A75A0),
         footnote: FOOTNOTE,
         focus_ring: Rgba::with_alpha(46, 49, 146, 0.25),
         switch_glow: Rgba::with_alpha(27, 20, 100, 0.8),

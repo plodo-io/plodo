@@ -24,7 +24,7 @@ pub fn footer(key: &str, logo: El, pill: El, _reduced: bool) -> El {
         .px(T.space.footer_x)
         .items_center()
         .justify_between()
-        .fill(glass::ink((246, 246, 248, 238), (28, 28, 30, 238)))
+        .fill(glass::ink((237, 241, 255, 238), (18, 23, 62, 238)))
         .child(el().key(format!("{key}-logo")).w(LOGO_W).child(glint::over(
             logo,
             LOGO_W,
@@ -35,7 +35,7 @@ pub fn footer(key: &str, logo: El, pill: El, _reduced: bool) -> El {
             el().key(format!("{key}-hairline"))
                 .pin(Some(0.0), Some(0.0), Some(0.0), None)
                 .h(1.0)
-                .fill(glass::ink((60, 60, 90, 36), (255, 255, 255, 30))),
+                .fill(glass::ink((40, 50, 120, 36), (255, 255, 255, 30))),
         )
 }
 

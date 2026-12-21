@@ -71,7 +71,7 @@ fn tab<S: 'static>(
         .child(label);
     if selected {
         r = r
-            .fill(glass::ink((255, 255, 255, 235), (99, 99, 104, 255)))
+            .fill(glass::ink((255, 255, 255, 235), (52, 66, 140, 255)))
             .box_shadow(Shadow {
                 x: 0.0,
                 y: 1.0,
@@ -114,7 +114,7 @@ pub fn tab_bar<S: 'static>(
             .h(TAG_HEIGHT_EM * style.size)
             .px(TAG_PAD_EM * style.size)
             .ml(TAG_MARGIN_EM * style.size)
-            .fill(glass::ink((46, 49, 146, 22), (147, 150, 255, 40)))
+            .fill(glass::ink((46, 49, 146, 22), (143, 169, 255, 40)))
             .radius(glass::capsule_radius(TAG_HEIGHT_EM * style.size))
             .items_center()
             .justify_center()

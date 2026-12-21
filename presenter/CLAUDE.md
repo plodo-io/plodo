@@ -10,6 +10,8 @@ effort). UI framework **Rune** (pinned git rev in `presenter/Cargo.toml`, enforc
 (a Cloudflare Worker: API, event stream and the audience website). The previous Electron app, Vue client and .NET API are gone from
 the tree; they are in git history before the merge of PR #79 if anyone needs them.
 
+The colours and the look of the app follow the repository's visual identity: see the CVI section in `../CLAUDE.md`.
+
 ## Layout (`presenter/`)
 `plodo-core` pure logic (no Rune/tokio) · `plodo-api` REST+SSE client · `plodo-mock` stub backend that speaks the same contract
 (use it for development and tests) · `plodo-ui` Rune screens, theme, overlay · `plodo-app` the shell (tray, windows, overlay, net
