@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use plodo_api::config::Endpoints;
+use plodo_api::error::ApiError;
 use plodo_api::latest::fetch_latest;
 use plodo_api::rest::DEFAULT_TIMEOUT;
 use plodo_core::app::State;
@@ -45,9 +46,9 @@ pub const STABLE_FEED_URL: &str =
 pub const BETA_FEED_URL: &str =
     "https://github.com/plodo-io/plodo-beta/releases/latest/download/latest.json";
 /// The Ed25519 public key that release manifests are signed with: 64 hex digits.
-// While this is empty every check says so in the log and uses the API fallback (it opens the download page).
+// The release key. If it were empty every check would say so in the log and use the API fallback (it opens the download page).
 // The matching private key is the GitHub secret `UPDATE_SIGNING_KEY` of the release workflow; see docs/web/UPDATES.md.
-pub const PUBLIC_KEY_HEX: &str = "";
+pub const PUBLIC_KEY_HEX: &str = "40dfd50b33e43f7bc43f87b57e2beb32c0257d2067f2174813c7dc100dbe5e13";
 /// Debug builds only: replaces the manifest URL (an `https` URL or an `http` one on this machine), to try an update on this
 /// machine against a local server. A release build ignores it.
 pub const DEBUG_FEED_ENV: &str = "PLODO_UPDATE_FEED";
@@ -539,9 +540,12 @@ fn fallback_check(
         .enable_all()
         .build()
         .map_err(|e| format!("no runtime: {e}"))?;
-    let latest = runtime
-        .block_on(fetch_latest(endpoints, current, DEFAULT_TIMEOUT))
-        .map_err(|e| e.user_message())?;
+    let latest = match runtime.block_on(fetch_latest(endpoints, current, DEFAULT_TIMEOUT)) {
+        Ok(latest) => latest,
+        // The API answers 404 while no presenter release has been published: there is nothing newer, not a failure.
+        Err(ApiError::Status { status: 404, .. }) => return Ok(Found::Nothing),
+        Err(e) => return Err(e.user_message()),
+    };
     match is_newer(&latest.version, current) {
         None => Err(format!(
             "the newest version is unreadable: {}",
@@ -1106,12 +1110,13 @@ mod tests {
     }
 
     #[test]
-    fn update_build_without_a_key_uses_the_fallback() {
-        // OPEN: flips when the owner puts the release key into PUBLIC_KEY_HEX.
-        assert_eq!(public_key(), None);
+    fn update_build_carries_the_release_key() {
+        assert_eq!(PUBLIC_KEY_HEX.len(), 64);
+        assert!(public_key().is_some(), "PUBLIC_KEY_HEX parses");
+        // Without a data folder there is nowhere to keep the updater's state: the check says so instead of going to the network.
         let keep = Mutex::new(None);
         let err = feed_check(Channel::Stable, None, &keep).unwrap_err();
-        assert!(err.contains("no update key"), "{err}");
+        assert!(err.contains("no data folder"), "{err}");
     }
 
     #[test]
@@ -1293,6 +1298,18 @@ mod tests {
             fallback_check(&e, "2.0.0-beta.3", "windows", "aarch64"),
             Ok(Found::Newer { .. })
         ));
+    }
+
+    #[test]
+    fn update_fallback_with_no_release_yet_finds_nothing() {
+        let (_rt, mock) = stub("2.1.0");
+        mock.control().fail_rest(
+            plodo_mock::RestRoute::App,
+            1,
+            plodo_mock::RestFault::problem(404),
+        );
+        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "macos", "aarch64");
+        assert_eq!(got, Ok(Found::Nothing));
     }
 
     #[test]
