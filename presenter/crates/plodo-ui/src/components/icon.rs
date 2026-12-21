@@ -162,6 +162,8 @@ pub fn select_arrow(colour: Color) -> El {
 }
 
 const LOGO_SVG: &str = include_str!("../../../../assets/brand/plodo-logo.svg");
+/// The same logo with its two blues lifted, for dark surfaces: the dark navy of the stems is invisible on a dark footer.
+const LOGO_DARK_SVG: &str = include_str!("../../../../assets/brand/plodo-logo-dark.svg");
 const ILLUSTRATION_SVG: &str = include_str!("../../../../assets/brand/communication.svg");
 
 /// Rune decides that an SVG "has its own colours" by looking for `fill="#` (also `stroke="#`) in the text. The logo
@@ -226,14 +228,16 @@ fn attributes(declarations: &str) -> String {
         + " "
 }
 
-/// The two colour SVGs after [`flatten_css`], built once; the text is leaked once because `Icon` wants `&'static str`.
-fn colour_svgs() -> &'static (Icon, Icon) {
-    static SVGS: OnceLock<(Icon, Icon)> = OnceLock::new();
+/// The colour SVGs (logo, illustration, dark logo) after [`flatten_css`], built once; the text is leaked once because `Icon` wants
+/// `&'static str`.
+fn colour_svgs() -> &'static (Icon, Icon, Icon) {
+    static SVGS: OnceLock<(Icon, Icon, Icon)> = OnceLock::new();
     SVGS.get_or_init(|| {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         (
             Icon::svg("plodo-logo", leak(flatten_css(LOGO_SVG))),
             Icon::svg("plodo-communication", leak(flatten_css(ILLUSTRATION_SVG))),
+            Icon::svg("plodo-logo-dark", leak(flatten_css(LOGO_DARK_SVG))),
         )
     })
 }
@@ -251,9 +255,19 @@ fn wide(svg: &'static Icon, width_px: f32, aspect: f32) -> El {
         .a11y_hidden()
 }
 
-/// The plodo logo, `width_px` wide (height follows 363.58:119.34), in its own three colours.
+/// The plodo logo, `width_px` wide (height follows 363.58:119.34), in its own colours: the artwork's, or on a dark surface the
+/// same artwork with its blues lifted.
 pub fn logo(width_px: f32) -> El {
-    wide(&colour_svgs().0, width_px, LOGO_ASPECT)
+    let svgs = colour_svgs();
+    wide(
+        if crate::theme::dark() {
+            &svgs.2
+        } else {
+            &svgs.0
+        },
+        width_px,
+        LOGO_ASPECT,
+    )
 }
 
 /// The set-up illustration, `width_px` wide (height follows 256:145.5), in its own flat colours.
@@ -268,7 +282,7 @@ mod tests {
 
     #[test]
     fn icon_flatten_css_moves_every_colour_into_attributes() {
-        for (svg, colours) in [(LOGO_SVG, 3), (ILLUSTRATION_SVG, 12)] {
+        for (svg, colours) in [(LOGO_SVG, 3), (LOGO_DARK_SVG, 3), (ILLUSTRATION_SVG, 12)] {
             let flat = flatten_css(svg);
             assert!(flat.starts_with("<svg"), "prolog dropped");
             assert!(flat.contains("viewBox=\"0 0 "), "viewBox kept");

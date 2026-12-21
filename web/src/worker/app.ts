@@ -1,68 +1,82 @@
-import { parse } from "yaml";
 import type { Env } from "./env";
 import { RESOURCE_NOT_FOUND, SERVER_ERROR, problem } from "./problem";
-import { APP_VERSION_RE } from "./validate";
 
-/** `GET /v1/app/{version}`: the download links of a release, from the GitHub release files, cached 60 s at the edge. */
+/**
+ * `GET /v1/app/latest`: where to download the newest presenter. The release workflow attaches `downloads.json` to every presenter
+ * release; this reads it from the repository's latest release and answers with the links, cached for 60 s at the edge (failures for
+ * 30 s, so that a missing release cannot be used to make the Worker call GitHub on every request).
+ *
+ *   downloads.json  { "version": "2.0.0", "releaseDate": "2026-12-21T10:00:00Z",
+ *                     "windows": { "path": "https://github.com/<repo>/releases/download/v2.0.0/plodo-2.0.0-setup.exe" },
+ *                     "macOS":   { "path": ".../plodo-macos-aarch64.dmg" },       (Apple silicon)
+ *                     "macOSIntel": { "path": ".../plodo-macos-x86_64.dmg" } }    (optional)
+ *
+ * The presenter's own updater does not use this: it reads the signed `latest.json` from the release. This is for the site's download
+ * buttons and for the presenter's fallback (open the download page when the signed update cannot be used).
+ */
 
-interface Asset {
+const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]{1,40})?$/;
+
+interface Platform {
   path: string;
   releaseDate: string;
 }
 
-/** `2020-05-12T16:28:53.878Z` → `2020-05-12T16:28:53.878+00:00`: how System.Text.Json writes a DateTimeOffset. */
-function dotnetDate(value: unknown): string {
-  const d = new Date(String(value));
-  if (Number.isNaN(d.getTime())) throw new Error("bad releaseDate");
-  return d.toISOString().replace("Z", "+00:00");
+function platform(value: unknown, prefix: string, releaseDate: string): Platform | undefined | "invalid" {
+  if (value === undefined) return undefined;
+  const path = (value as { path?: unknown } | null)?.path;
+  // Only files of this repository's releases: a wrong file cannot send people anywhere else.
+  if (typeof path !== "string" || !path.startsWith(prefix) || path.includes("..") || /[\s"<>]/.test(path)) return "invalid";
+  return { path, releaseDate };
 }
 
-async function getText(url: string): Promise<string | null> {
+export function parseDownloads(
+  text: string,
+  repo: string,
+): { version: string; windows?: Platform; macOS?: Platform; macOSIntel?: Platform } | null {
+  let raw: Record<string, unknown>;
   try {
-    const res = await fetch(url, { redirect: "follow" });
-    return res.ok ? await res.text() : null;
+    const v = JSON.parse(text);
+    if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+    raw = v as Record<string, unknown>;
   } catch {
     return null;
   }
+  const date = new Date(String(raw.releaseDate));
+  if (typeof raw.version !== "string" || !VERSION_RE.test(raw.version) || Number.isNaN(date.getTime())) return null;
+  const prefix = `https://github.com/${repo}/releases/download/`;
+  const releaseDate = date.toISOString();
+  const windows = platform(raw.windows, prefix, releaseDate);
+  const macOS = platform(raw.macOS, prefix, releaseDate);
+  const macOSIntel = platform(raw.macOSIntel, prefix, releaseDate);
+  if (windows === "invalid" || macOS === "invalid" || macOSIntel === "invalid" || (!windows && !macOS)) return null;
+  return { version: raw.version, ...(windows && { windows }), ...(macOS && { macOS }), ...(macOSIntel && { macOSIntel }) };
 }
 
-export async function appVersion(request: Request, version: string, env: Env, ctx: ExecutionContext): Promise<Response> {
-  // Every unknown version costs two requests to GitHub, so misses are limited per client like failed joins.
-  const miss = async (detail?: string) => {
-    const key = `app:${request.headers.get("CF-Connecting-IP") ?? "unknown"}`;
-    if (!(await env.RL_JOIN_MISS.limit({ key })).success) return problem(429, "Too many requests.");
-    return problem(404, RESOURCE_NOT_FOUND, detail);
-  };
-  if (!APP_VERSION_RE.test(version)) return miss();
-  const cacheKey = new Request(`https://cache.plodo.internal/v1/app/${version}`);
+export async function appLatest(env: Env, ctx: ExecutionContext): Promise<Response> {
+  const cacheKey = new Request("https://cache.plodo.internal/v1/app/latest");
   const cache = (caches as unknown as { default: Cache }).default;
   const hit = await cache.match(cacheKey);
   if (hit) return hit;
 
-  const base =
-    version === "latest"
-      ? `https://github.com/${env.RELEASE_REPO}/releases/latest/download`
-      : `https://github.com/${env.RELEASE_REPO}/releases/download/${version}`;
-  const [winText, macText] = await Promise.all([getText(`${base}/latest.yml`), getText(`${base}/latest-mac.yml`)]);
-  if (winText === null || macText === null) return miss(`App version '${version}' not found.`);
+  const answer = (res: Response, seconds: number) => {
+    res.headers.set("cache-control", `public, max-age=${seconds}`);
+    ctx.waitUntil(cache.put(cacheKey, res.clone()));
+    return res;
+  };
 
-  let body: { version: string; windows: Asset; macOS: Asset };
+  let text: string | null = null;
   try {
-    const win = parse(winText) as Record<string, unknown>;
-    const mac = parse(macText) as Record<string, unknown>;
-    const dmg = (mac.files as Array<{ url?: string }>).map((f) => String(f.url)).find((u) => u.endsWith("dmg"));
-    if (!dmg || typeof win.path !== "string") throw new Error("unexpected release file");
-    body = {
-      version: String(win.version),
-      windows: { path: `${base}/${win.path}`, releaseDate: dotnetDate(win.releaseDate) },
-      macOS: { path: `${base}/${dmg}`, releaseDate: dotnetDate(mac.releaseDate) },
-    };
+    const res = await fetch(`https://github.com/${env.RELEASE_REPO}/releases/latest/download/downloads.json`, { redirect: "follow" });
+    text = res.ok ? await res.text() : null;
   } catch {
-    return problem(500, SERVER_ERROR);
+    text = null;
   }
-  const res = new Response(JSON.stringify(body), {
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=60" },
-  });
-  ctx.waitUntil(cache.put(cacheKey, res.clone()));
-  return res;
+  if (text === null) return answer(problem(404, RESOURCE_NOT_FOUND, "No presenter release was found."), 30);
+  const parsed = parseDownloads(text, env.RELEASE_REPO);
+  if (!parsed) return answer(problem(500, SERVER_ERROR), 30);
+  return answer(
+    new Response(JSON.stringify(parsed), { headers: { "content-type": "application/json; charset=utf-8" } }),
+    60,
+  );
 }

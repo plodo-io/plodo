@@ -1,10 +1,11 @@
-/** The plodo Worker: the REST API and the event stream of the .NET API, byte-compatible (docs/web/PLAN.md). */
-import { appVersion } from "./app";
+/** The plodo Worker: the REST API, the event stream and the static site. */
+import { appLatest } from "./app";
 import { preflight, withCors } from "./cors";
 import type { Env } from "./env";
 import { ID_RE, generateSessionId } from "./ids";
 import { type Claims, type Role, issueToken, verifyToken } from "./jwt";
 import {
+  SERVER_ERROR,
   SESSION_NOT_FOUND,
   forbiddenForSession,
   problem,
@@ -99,7 +100,7 @@ async function createSession(request: Request, env: Env): Promise<Response> {
     const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId: hostId, role: "Host", epoch }, lifetime);
     return json({ sessionId, userId: hostId, accessToken: { token, type: "Bearer", expires: lifetime } });
   }
-  return problem(500, "An error occured on our side. Please try again.");
+  return problem(500, SERVER_ERROR);
 }
 
 async function joinSession(request: Request, env: Env, sessionId: string): Promise<Response> {
@@ -148,9 +149,8 @@ async function endSession(request: Request, env: Env, sessionId: string): Promis
   return r === "ok" ? empty(200) : forbiddenForSession();
 }
 
-async function sessionStream(request: Request, env: Env, url: URL): Promise<Response> {
-  const token = bearer(request) ?? url.searchParams.get("access_token"); // I1: the Electron presenter sends the query form
-  const claims = await authenticate(request, env, token);
+async function sessionStream(request: Request, env: Env): Promise<Response> {
+  const claims = await authenticate(request, env, bearer(request));
   if (!claims) return unauthorized();
   // Only the presenter reads the stream. Audience tokens are handed to anyone who types a session code, so letting them
   // open streams would let one of them take all the stream slots of the session and lock the presenter out.
@@ -158,7 +158,7 @@ async function sessionStream(request: Request, env: Env, url: URL): Promise<Resp
   if (!(await env.RL_STREAM.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
   return stubFor(env, claims.session_id).fetch(
     new Request("https://session.plodo.internal/stream", {
-      headers: { "x-plodo-epoch": claims.epoch },
+      headers: { "x-plodo-epoch": claims.epoch, "x-plodo-exp": String(claims.exp) },
       signal: request.signal,
     }),
   );
@@ -166,21 +166,13 @@ async function sessionStream(request: Request, env: Env, url: URL): Promise<Resp
 
 // ---- routing --------------------------------------------------------------------------------------------------
 
-const ALLOW: Array<[RegExp, string]> = [
-  [/^\/v1\/sessions$/, "POST"],
-  [/^\/v1\/sessions\/[^/]+$/, "DELETE"],
-  [/^\/v1\/sessions\/[^/]+\/audience$/, "POST"],
-  [/^\/v1\/sessions\/[^/]+\/votes$/, "POST"],
-  [/^\/v1\/app\/[^/]+$/, "GET"],
-];
-
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const m = request.method;
 
   if (path === "/health") return m === "GET" ? new Response("Healthy", { headers: { "content-type": "text/plain; charset=utf-8" } }) : empty(405, { Allow: "GET" });
-  if (path === "/session-stream") return m === "GET" ? sessionStream(request, env, url) : empty(405, { Allow: "GET" });
+  if (path === "/session-stream") return m === "GET" ? sessionStream(request, env) : empty(405, { Allow: "GET" });
 
   if (path === "/v1/sessions") return m === "POST" ? createSession(request, env) : empty(405, { Allow: "POST" });
   let g = /^\/v1\/sessions\/([^/]+)$/.exec(path);
@@ -201,12 +193,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (id === null) return empty(404);
     return m === "POST" ? castVote(request, env, id) : empty(405, { Allow: "POST" });
   }
-  g = /^\/v1\/app\/([^/]+)$/.exec(path);
-  if (g) {
-    const version = segment(g[1]);
-    if (version === null) return empty(404);
-    return m === "GET" ? appVersion(request, version, env, ctx) : empty(405, { Allow: "GET" });
-  }
+  if (path === "/v1/app/latest") return m === "GET" ? appLatest(env, ctx) : empty(405, { Allow: "GET" });
 
   if (path.startsWith("/v1/")) return empty(404);
   return env.ASSETS.fetch(request);
@@ -222,7 +209,7 @@ export default {
       res = await route(request, env, ctx);
     } catch (e) {
       console.error("unhandled", e);
-      res = problem(500, "An error occured on our side. Please try again.");
+      res = problem(500, SERVER_ERROR);
     }
     if (!isApi) return res;
     if (url.pathname !== "/session-stream") res = withCors(res, request, env);

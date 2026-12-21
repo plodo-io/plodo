@@ -1,8 +1,8 @@
-use plodo_mock::{Config, StreamAuth, start};
+use plodo_mock::{Config, start};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: plodo-mock [--port N] [--stream-port N] [--stream-auth both|header-only]\n\
+        "usage: plodo-mock [--port N] [--stream-port N]\n\
          \x20                 [--token-lifetime-secs N] [--demo-votes RATE] [--keepalive-ms N]"
     );
     std::process::exit(2)
@@ -24,12 +24,6 @@ async fn main() {
                 config.keepalive = Some(std::time::Duration::from_millis(
                     value().parse().unwrap_or_else(|_| usage()),
                 ))
-            }
-            "--stream-auth" => {
-                config.stream_auth = value().parse::<StreamAuth>().unwrap_or_else(|e| {
-                    eprintln!("{e}");
-                    usage()
-                })
             }
             "--token-lifetime-secs" => {
                 config.token_lifetime_secs = value().parse().unwrap_or_else(|_| usage())

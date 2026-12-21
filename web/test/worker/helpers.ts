@@ -162,10 +162,8 @@ export class SseReader {
   }
 }
 
-export function openStream(token: string, via: "header" | "query" = "header") {
-  return via === "header"
-    ? call("/session-stream", { token, headers: { Accept: "text/event-stream" } })
-    : call(`/session-stream?access_token=${encodeURIComponent(token)}`, { headers: { Accept: "text/event-stream" } });
+export function openStream(token: string) {
+  return call("/session-stream", { token, headers: { Accept: "text/event-stream" } });
 }
 
 /** The Durable Object stub of a session, for the tests that look inside (storage, alarm, stream count). */

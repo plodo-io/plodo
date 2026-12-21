@@ -22,8 +22,9 @@ Nobody needs an account, and the audience needs no app.
 ## Get the presenter app
 
 The download buttons on [plodo.io](https://www.plodo.io) link to the latest release under
-[Releases](https://github.com/plodo-io/plodo/releases), which is still the Electron presenter 1.0.1 for macOS and Windows.
-Installers of the Rust presenter are not published yet; until they are, build it from `presenter/` (see below).
+[Releases](https://github.com/plodo-io/plodo/releases): a `.dmg` for macOS (Apple silicon and Intel) and a `-setup.exe` for
+Windows. The app updates itself from the same releases (tray menu, *Check for updates*); `docs/presenter/RELEASING.md` explains how.
+The first release of the Rust presenter has not been published yet; until it is, build it from `presenter/` (see below).
 
 ## What is in this repository
 
@@ -31,12 +32,11 @@ Installers of the Rust presenter are not published yet; until they are, build it
 | --- | --- |
 | [`presenter/`](presenter) | The presenter app, written in Rust. It runs on macOS and Windows; Linux is best effort. It draws the floating emoji in a click-through overlay above other apps. |
 | [`web/`](web) | The website, the audience page and the API in one Vite app that runs as a Cloudflare Worker. Each session is one Durable Object. |
-| [`docs/`](docs) | Plans, status and decisions for both ([web](docs/web), [presenter](docs/migration)). |
+| [`docs/`](docs) | Architecture, security and release notes ([web](docs/web), [presenter](docs/presenter)); the history of the rewrite is in [docs/migration](docs/migration). |
 | [`artwork/`](artwork) | Logos, icons and screenshots. |
 
-The presenter app and the website talk over a small REST and server-sent-events API. The `web/` Worker answers it byte for
-byte like the .NET API it replaced, so presenter apps that are already installed keep working. The old .NET API, Vue 2 client and
-Electron presenter are no longer in the tree; they are in the git history before the merge of the Rust rewrite.
+The presenter app and the website talk over a small REST and server-sent-events API, which the `web/` Worker serves. The earlier .NET API, Vue 2 client and Electron presenter are no longer in the tree; they are in the git
+history before the merge of the Rust rewrite.
 
 ## Run it locally
 
@@ -80,6 +80,9 @@ Each deploy is also published under [Releases](https://github.com/plodo-io/plodo
 QA has one rolling pre-release called `web-qa`, which always matches what is on www-qa. Production gets one release per
 `web-v*` tag. Both are published as pre-releases on purpose: the site's download buttons read the presenter app downloads
 from the repository's latest release, and a pre-release can never become it.
+
+The presenter app ships separately: a tag `v<version>` builds it for macOS and Windows and, after your approval, publishes the release
+that the app updates itself from (`docs/presenter/RELEASING.md`).
 
 To ship the site, push a tag and approve the run:
 

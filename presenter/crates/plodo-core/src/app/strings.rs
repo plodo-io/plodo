@@ -1,5 +1,4 @@
-//! Every user-visible text of the three screens, copied from the Vue templates of the old app
-//! (`presenter-app/src/views/*.vue`, `components/*.vue`). Whitespace of the templates is collapsed
+//! Every user-visible text of the three screens. Whitespace of the original templates is collapsed
 //! to single spaces. Inline links and emoji split a paragraph into consecutive segments.
 
 // --- Tab bar (components/TabMenu.vue) ---
@@ -69,7 +68,7 @@ pub const SETTINGS_ISSUE_LABEL: &str = "Open an issue on GitHub";
 /// Text of the issue button.
 pub const SETTINGS_ISSUE_BUTTON: &str = "Open issue";
 /// Target of the issue button.
-pub const SETTINGS_ISSUE_URL: &str = "https://github.com/larsbaunwall/plodo/issues/new";
+pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/new";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.
@@ -83,7 +82,7 @@ pub const SETTINGS_INVOLVED_BEFORE: &str = "This project is";
 /// Get-involved paragraph, link text.
 pub const SETTINGS_INVOLVED_LINK: &str = "open source";
 /// Get-involved paragraph, link target.
-pub const SETTINGS_INVOLVED_URL: &str = "https://github.com/larsbaunwall/plodo";
+pub const SETTINGS_INVOLVED_URL: &str = "https://github.com/plodo-io/plodo";
 /// Get-involved paragraph, between link and first emoji.
 pub const SETTINGS_INVOLVED_MIDDLE: &str = ". If you like it, help us by";
 /// Get-involved paragraph, first inline emoji.

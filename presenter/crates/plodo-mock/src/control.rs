@@ -33,7 +33,7 @@ pub enum RestRoute {
     Join,
     /// `POST /v1/sessions/{id}/votes`
     Vote,
-    /// `GET /v1/app/{version}`
+    /// `GET /v1/app/latest`
     App,
 }
 

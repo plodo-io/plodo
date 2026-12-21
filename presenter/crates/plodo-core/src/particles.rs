@@ -210,7 +210,7 @@ impl Particles {
 mod tests {
     use super::*;
 
-    /// The old loop (CelebrationScreen.vue:34-40): returns state after `n` updates.
+    /// The per-frame loop the closed form must equal: returns the state after `n` updates.
     fn old_loop(p: &Particle, n: u32) -> (f64, f64, f64) {
         let (mut x, mut y, vx, mut vy, mut s) = (p.x0, p.y0, p.vx, p.vy, 1.0f64);
         for _ in 0..n {

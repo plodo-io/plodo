@@ -14,7 +14,7 @@ pub struct PaletteEmoji {
     pub asset_id: &'static str,
 }
 
-/// Palette order and names: presenter-app/src/components/VotingConfigurator.vue:73-82.
+/// Palette order and names.
 pub const PALETTE: [PaletteEmoji; 8] = [
     PaletteEmoji {
         id: "\u{1F600}",

@@ -115,7 +115,7 @@ async fn forced_status_problem_and_empty_then_normal_again() {
     ctl.fail_rest(RestRoute::App, 1, RestFault::problem(404));
     ctl.fail_rest(RestRoute::Join, 1, RestFault::empty(502));
     ctl.fail_rest(RestRoute::Vote, 1, RestFault::problem(400));
-    let r = c.get(url(&m, "/app/1.0.0")).send().await.unwrap();
+    let r = c.get(url(&m, "/app/latest")).send().await.unwrap();
     assert_eq!(r.status(), 404);
     let r = c
         .post(url(&m, "/sessions/ABC-DEF/audience"))
@@ -131,7 +131,7 @@ async fn forced_status_problem_and_empty_then_normal_again() {
         .unwrap();
     assert_eq!(r.status(), 400);
     assert_eq!(
-        c.get(url(&m, "/app/1.0.0")).send().await.unwrap().status(),
+        c.get(url(&m, "/app/latest")).send().await.unwrap().status(),
         200
     );
     m.shutdown().await;

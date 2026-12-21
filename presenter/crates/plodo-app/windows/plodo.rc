@@ -1,0 +1,2 @@
+// The app icon: the square plodo logo (packaging/make-icons.py). Resource id 1 is the icon Windows shows for plodo.exe.
+1 ICON "../../../packaging/plodo.ico"

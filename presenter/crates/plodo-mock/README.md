@@ -1,13 +1,13 @@
 # plodo-mock
 
-A local stand-in for the plodo backend (the .NET API, which is offline). It speaks the wire contract of
-`docs/migration/03-api-contract.md` exactly, including its odd corners (403 vs 401 shapes, `expires: 3600` for a token that
-lives 3600 minutes, a vote that need not be one of the options). The Rust client's contract tests and day-to-day development
-run against it. In-memory state only. It shares no types with the client on purpose.
+A local stand-in for the plodo backend (`web/`, the Cloudflare Worker). It speaks the same wire contract: the REST routes, the
+event stream, problem+json errors, 401/403 shapes. The Rust client's contract tests and day-to-day development run against it.
+In-memory state only. It shares no types with the client on purpose. It is simpler than the real server: it has no rate limits,
+no session lifetime, and it does not check that a vote is one of the options.
 
 ## Start
 
-    cargo run -p plodo-mock -- [--port N] [--stream-port N] [--stream-auth both|header-only]
+    cargo run -p plodo-mock -- [--port N] [--stream-port N]
                               [--token-lifetime-secs N] [--demo-votes RATE] [--keepalive-ms N]
 
 It prints both URLs and a line `PLODO_API=... PLODO_STREAM=...` that points a client at it. Ctrl-C shuts it down.
@@ -18,8 +18,7 @@ It prints both URLs and a line `PLODO_API=... PLODO_STREAM=...` that points a cl
 | `--stream-port N` | off | serve `/session-stream` only on a second listener (N=0: free port); 404 on the REST port, as the two real hosts |
 | `--demo-votes RATE` | off | random `vote` events from each live session's own options, RATE per second per session |
 | `--keepalive-ms N` | off | a comment line on new streams every N ms |
-| `--stream-auth` | `both` | `both`: header or `?access_token=`; `header-only`: the query token is ignored (net8 build without the fix) |
-| `--token-lifetime-secs N` | 216000 | real JWT lifetime (3600 minutes); `expires` in bodies stays 3600 |
+| `--token-lifetime-secs N` | 216000 | JWT lifetime in seconds (60 hours), also the `expires` of the bodies |
 
 As a library: `plodo_mock::start(Config::default()).await` returns a `MockHandle` with `api_url()`, `rest_base()`,
 `stream_url()`, `control()` and `shutdown()`.
@@ -38,14 +37,13 @@ As a library: `plodo_mock::start(Config::default()).await` returns a `MockHandle
 
 ## Differences from the real server
 
-- In memory: no Cassandra, nothing survives a restart; sessions never expire except by DELETE.
-- `GET /v1/app/{version}` returns configured values for any version; it does not fetch GitHub (no 404/500 upstream cases).
-- `/health` is always `Healthy`; there is no `Unhealthy` 503.
-- No HTTPS, HSTS or redirection; REST and stream share one port unless `--stream-port` is given.
-- Errors are problem+json as in the contract; `instance` is a made-up trace id; the 500 handler does not exist.
-- Rejoining creates a new audience id each time (as the real server); votes are not stored, only broadcast.
-- No keep-alive by default (the real server sends none in a container); the bytes it would send are unknown: the default
-  text `: keep-alive` is INFERRED. A forced stream 503 has no body (INFERRED).
+- In memory: nothing survives a restart; sessions never expire except by DELETE, and there are no rate limits or 30-day lifetime.
+- `GET /v1/app/latest` returns configured values; it does not read GitHub (no 404/500 upstream cases).
+- `/health` is always `Healthy`.
+- No HTTPS or redirection; REST and stream share one port unless `--stream-port` is given.
+- Errors are problem+json; `instance` is a made-up trace id; there is no 500 handler.
+- Joining creates a new audience id each time; votes are not stored, only broadcast.
+- No keep-alive by default; with `--keepalive-ms` the line is `: keep-alive`. A forced stream 503 has no body.
 - `/__stub/*` (below) does not exist on the real server.
 
 ## Faults and control API

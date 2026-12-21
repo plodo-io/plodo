@@ -22,6 +22,16 @@
       "license_text": "licenses/AGPL-3.0-or-later.txt"
     },
     {
+      "path": "brand/plodo-logo-dark.svg",
+      "sha256": "6f8ac456e59cd90ccdaadfc85d578e00324cb0abd1f63ae55e759ce9d806ea16",
+      "bytes": 1459,
+      "source": "plodo repository: artwork/logo/SVG/plodo-logo.svg with its two blues lifted (#1b1464 to #e4e5ff, #2e3192 to #b4b7ff) for dark surfaces",
+      "tag": "none (project file)",
+      "commit": "691163d895eb05a633a4b2247c4328e8c5e0be48",
+      "license": "AGPL-3.0-or-later",
+      "license_text": "licenses/AGPL-3.0-or-later.txt"
+    },
+    {
       "path": "brand/tray-icon.png",
       "sha256": "f1ca18aa2c81c8f59014143427fe78a3c1d79cfe85751ac39ce45a9894f1e407",
       "bytes": 1339,

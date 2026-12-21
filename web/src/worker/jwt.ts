@@ -1,4 +1,4 @@
-/** HS256 tokens with Web Crypto (plan section 5.1). Claims are the .NET API's: session_id, audience_id, role, + epoch. */
+/** HS256 tokens with Web Crypto. Claims: session_id, audience_id, role, epoch, iat, nbf, exp. */
 
 export type Role = "Host" | "Audience";
 
@@ -12,7 +12,6 @@ export interface Claims {
   exp: number;
 }
 
-const ROLE_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role";
 const MAX_TOKEN_BYTES = 4096;
 const MIN_SECRET_BYTES = 32;
 
@@ -94,7 +93,7 @@ export async function verifyToken(
     if (secret && (await crypto.subtle.verify("HMAC", await importKey(secret, "verify"), sig, signed))) valid = true;
   }
   if (!valid) return null;
-  const role = payload.role ?? payload[ROLE_URI];
+  const role = payload.role;
   const { session_id, audience_id, epoch, iat, nbf, exp } = payload;
   if (typeof session_id !== "string" || typeof audience_id !== "string") return null;
   if (role !== "Host" && role !== "Audience") return null;

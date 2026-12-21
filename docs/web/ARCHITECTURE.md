@@ -1,0 +1,70 @@
+# plodo web: architecture
+
+One npm package, `web/`, one Vite config, one `wrangler.jsonc`, one deploy. Vite builds the Vue 3 client into static assets and the
+Worker (`src/worker`) through `@cloudflare/vite-plugin` (pinned to 1.x). The Worker serves `/v1/*`, `/session-stream` and `/health`;
+everything else is a static asset with single-page-app fallback. One Durable Object class, `SessionObject` (SQLite-backed), one
+instance per session code.
+
+Two hostnames per environment, the same Worker on both: `www.plodo.io` and `api.plodo.io` (QA: `www-qa.plodo.io`, `api-qa.plodo.io`).
+The client calls the API on its own origin (`/cfg.json`: `/v1`), so there is no CORS for the site; the presenter uses the `api` host.
+
+## API
+
+| Route | Who | What |
+| --- | --- | --- |
+| `POST /v1/sessions` | anyone | Creates a session from 0 to 64 emoji options. Answers the session code, a host id and a Host token. |
+| `POST /v1/sessions/{code}/audience` | anyone with a code | Answers the options and an Audience token. Stores nothing. |
+| `POST /v1/sessions/{code}/votes` | Audience token | One vote (one of the options). 429 over the per-member or per-session rate. |
+| `DELETE /v1/sessions/{code}` | Host token | Ends the session; open streams get `terminate` first. |
+| `GET /session-stream` | Host token (header) | Server-sent events: `vote` frames, `terminate`, keepalive comments. |
+| `GET /v1/app/latest` | anyone | Download links of the newest presenter release (`downloads.json` of the GitHub release), cached 60 s. |
+| `GET /health` | anyone | `Healthy`. |
+
+Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and what each failure looks like are in `SECURITY.md`.
+
+## The session object
+
+- **Identity**: `idFromName(code)`. A code is `XXX-XXX` from 34 characters (no 0, no O) by rejection sampling on `crypto.getRandomValues`.
+- **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected) and, in memory, the open streams
+  and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
+- **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 15 minutes if the presenter never opens the
+  stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
+- **Streams**: a stream is a streaming response; each one counts its waiting writes and is cut when they pile up, and is cut when the
+  token it was opened with expires (60 hours). The presenter reconnects and, with an expired token, ends the session on its side.
+- **Order guarantees**: `terminate` is on every open stream before `DELETE` answers; a stream for an ended session gets `terminate`
+  and closes instead of staying silent.
+
+## Cost model
+
+Prices as on developers.cloudflare.com when this was written; the Workers Paid plan ($5 a month) is assumed.
+
+| Dimension | Included on Paid | Beyond |
+| --- | --- | --- |
+| Worker requests | 10 M a month | $0.30 per million |
+| Worker CPU | 30 M ms a month | $0.02 per million ms |
+| Static asset requests | unlimited | free |
+| Durable Object requests (HTTP, RPC, alarm) | 1 M a month | $0.15 per million |
+| Durable Object duration (128 MB, while active) | 400,000 GB-s a month | $12.50 per million GB-s |
+| SQLite rows written / read | 50 M / 25 B a month | $1.00 / $0.001 per million |
+
+An open stream keeps its object active, so a presenter costs **450 GB-s per hour** (0.125 GB for 3,600 s): the included allowance is about
+888 presenter-hours a month. A page load costs no Worker request; create, join, vote and stream connect are one Worker request and one
+object request each; `/v1/app/latest` is one Worker request and no object request (edge cache).
+
+A 500-person talk of one hour with 2,000 votes: about 3,000 Worker requests, 2,500 object requests, 450 GB-s, a handful of row
+writes (the audience is not stored): inside the included allowances. Idle cost is zero: with no stream the object is evicted within
+minutes and an abandoned session costs one alarm request when it is deleted.
+
+**A forgotten presenter** (the app left running) holds its stream until the token expires, 60 hours: at most 27,000 GB-s, about 7% of a
+month's allowance, then the server cuts the stream and the app is refused. The 30-day session lifetime is a storage bound, not a
+streaming one.
+
+Set a billing alert in Cloudflare. The expected cost at the expected load is the plan's $5 a month.
+
+## Environments and releases
+
+- **QA**: every push to `master` that changes `web/` deploys `plodo-web-staging` (`www-qa`, `api-qa`) after the tests pass, then smoke-tests it.
+- **Production**: a tag `web-v*` on a commit on `master` deploys `plodo-web` after a reviewer approves the run.
+- The QA build bakes in the QA origin and `noindex`; the production build the production origin. CI fails a build that carries the other
+  environment's host. Details of both workflows: `.github/workflows/web-deploy.yml`.
+- The presenter app has its own release workflow: `docs/presenter/RELEASING.md`.
