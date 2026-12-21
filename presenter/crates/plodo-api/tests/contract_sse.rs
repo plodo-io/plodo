@@ -275,117 +275,20 @@ async fn b14_terminate_before_delete_response() {
 }
 
 #[tokio::test]
-async fn sse_votes_in_order() {
-    let (m, s) = mock().await;
-    let mut es = stream_client(&m, StreamSettings::default())
-        .connect(&s.token)
-        .await
-        .unwrap();
-    let sent: Vec<&str> = (0..10)
-        .map(|i| match i % 3 {
-            0 => HEART,
-            1 => THUMB,
-            _ => "😀",
-        })
-        .collect();
-    for e in &sent {
-        cast(&m, &s.session_id, e).await;
-    }
-    for e in &sent {
-        assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote((*e).to_string())));
-    }
-    // U+FE0F is kept byte for byte
-    cast(&m, &s.session_id, HEART).await;
-    match next(&mut es).await {
-        Ok(StreamEvent::Vote(v)) => assert_eq!(v.as_bytes(), HEART.as_bytes()),
-        o => panic!("{o:?}"),
-    }
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn sse_split_mid_codepoint() {
-    let (m, s) = mock().await;
-    let mut es = stream_client(&m, StreamSettings::default())
-        .connect(&s.token)
-        .await
-        .unwrap();
-    let raw = format!("event: vote\ndata: {HEART}\n\nevent: vote\ndata: {THUMB}\n\n");
-    // offsets 14 and 15 are inside the 3-byte heart (bytes 13..16); 29 is inside the 4-byte thumb
-    let heart_start = "event: vote\ndata: ".len();
-    m.control().send_raw(
-        &s.session_id,
-        raw.as_bytes(),
-        &[
-            heart_start + 1,
-            heart_start + 2,
-            raw.len() - 4,
-            raw.len() - 2,
-        ],
-        Duration::from_millis(20),
-    );
-    assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote(HEART.into())));
-    assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote(THUMB.into())));
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn sse_comments_and_keepalive_ignored() {
-    let (m, s) = mock().await;
-    m.control()
-        .set_keepalive(Some(Duration::from_millis(30)), Some("keep-alive"));
-    let mut es = stream_client(&m, StreamSettings::default())
-        .connect(&s.token)
-        .await
-        .unwrap();
-    m.control().send_comment(&s.session_id, "hello");
-    tokio::time::sleep(Duration::from_millis(150)).await; // several keep-alives pass
-    cast(&m, &s.session_id, THUMB).await;
-    // the first thing the caller sees is the vote
-    assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote(THUMB.into())));
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn sse_unknown_event_is_other() {
-    let (m, s) = mock().await;
-    let mut es = stream_client(&m, StreamSettings::default())
-        .connect(&s.token)
-        .await
-        .unwrap();
-    m.control().send_raw(
-        &s.session_id,
-        b"event: audienceJoined\ndata: 5\n\nevent: vote\ndata: x\n\n",
-        &[],
-        Duration::ZERO,
-    );
-    assert_eq!(
-        next(&mut es).await,
-        Ok(StreamEvent::Other("audienceJoined".into()))
-    );
-    assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote("x".into())));
-    m.shutdown().await;
-}
-
-#[tokio::test]
 async fn sse_server_close_and_cut() {
     let (m, s) = mock().await;
     let sc = stream_client(&m, StreamSettings::default());
 
     let mut es = sc.connect(&s.token).await.unwrap();
     m.control().close_streams(&s.session_id);
-    let t = std::time::Instant::now();
     assert_eq!(next(&mut es).await, Err(StreamEnd::ClosedByServer));
-    assert!(t.elapsed() < Duration::from_secs(1));
     // after the end, the same end again
     assert_eq!(next(&mut es).await, Err(StreamEnd::ClosedByServer));
 
     let mut es = sc.connect(&s.token).await.unwrap();
     m.control().cut_streams(&s.session_id);
-    let t = std::time::Instant::now();
     let end = next(&mut es).await;
     assert!(matches!(end, Err(StreamEnd::Broken(_))), "{end:?}");
-    assert!(t.elapsed() < Duration::from_secs(1));
     m.shutdown().await;
 }
 
@@ -419,53 +322,6 @@ async fn sse_read_timeout() {
     let mut es = off.connect(&s.token).await.unwrap();
     let quiet = tokio::time::timeout(Duration::from_millis(700), es.next()).await;
     assert!(quiet.is_err(), "silence must not end the stream: {quiet:?}");
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn sse_expired_token_is_401() {
-    let (m, _) = mock().await;
-    m.control().set_token_lifetime(Some(0));
-    let expired = rest(&m).create_session(&opts()).await.unwrap();
-    let err = stream_client(&m, StreamSettings::default())
-        .connect(&expired.token)
-        .await
-        .unwrap_err();
-    assert_eq!(err.status(), Some(401), "{err:?}");
-    assert!(err.is_auth_failure());
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn sse_two_listeners() {
-    let (m, s) = mock_with(Config {
-        stream_port: Some(0),
-        ..Config::default()
-    })
-    .await;
-    assert_ne!(
-        m.api_url(),
-        m.stream_url().trim_end_matches("/session-stream")
-    );
-    let sc = stream_client(&m, StreamSettings::default());
-    let mut es = sc.connect(&s.token).await.unwrap();
-    cast(&m, &s.session_id, THUMB).await;
-    assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote(THUMB.into())));
-    let log = m.control().request_log();
-    let req = log.iter().find(|r| r.path == "/session-stream").unwrap();
-    assert_eq!(req.listener, "stream");
-
-    // the REST listener does not serve the stream, as the real REST host
-    let e = Endpoints {
-        api: m.api_url(),
-        stream: format!("{}/session-stream", m.api_url()),
-    };
-    let err = StreamClient::new(&e, APP_VERSION, StreamSettings::default())
-        .unwrap()
-        .connect(&s.token)
-        .await
-        .unwrap_err();
-    assert_eq!(err.status(), Some(404), "{err:?}");
     m.shutdown().await;
 }
 

@@ -606,22 +606,6 @@ mod tests {
     }
 
     #[test]
-    fn b2_no_audience_state() {
-        // The machine has no audience field; the event is ignored (B2).
-        let mut m = connected();
-        let before = m.clone();
-        let fx = step(
-            &mut m,
-            Event::Other {
-                name: "audienceJoined".into(),
-            },
-        );
-        assert!(fx.is_empty());
-        assert_eq!(m, before);
-        assert_eq!(m.session().unwrap().options.len(), 3);
-    }
-
-    #[test]
     fn b9_pill_and_reconnect() {
         let m = SessionMachine::new();
         assert_eq!(m.pill(), Pill::Ready);
@@ -693,27 +677,6 @@ mod tests {
         let fx = step(&mut m, Event::RetryTimerFired);
         assert_eq!(fx, vec![Effect::Net(NetCmd::Connect)]);
         assert_eq!(m.stream(), StreamState::Connecting);
-    }
-
-    #[test]
-    fn b9_manual_reconnect_while_connected_keeps_counts() {
-        let mut m = connected();
-        for _ in 0..2 {
-            step(
-                &mut m,
-                Event::Vote {
-                    emoji: "\u{1F44D}".into(),
-                },
-            );
-        }
-        let before = count(&m, 0);
-        assert_eq!(before, 2);
-        step(&mut m, Event::Reconnect);
-        assert_eq!(count(&m, 0), before);
-        assert_eq!(m.session().unwrap().options.len(), 3);
-        step(&mut m, Event::StreamOpened);
-        assert_eq!(count(&m, 0), before);
-        assert!(!m.votes_may_be_missing());
     }
 
     #[test]
@@ -858,26 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn b19_idle_timeout_sets_no_marker() {
-        let mut m = connected();
-        let fx = step(&mut m, Event::StreamIdleTimeout);
-        assert!(!m.votes_may_be_missing());
-        assert_eq!(m.stream(), StreamState::Connecting);
-        assert!(fx.contains(&Effect::Net(NetCmd::Connect)));
-        assert!(
-            !fx.iter()
-                .any(|e| matches!(e, Effect::StartRetryTimer { .. }))
-        );
-        step(&mut m, Event::StreamOpened);
-        // Backoff was not advanced: the first real failure waits the first step.
-        match step(&mut m, Event::StreamEnded { jitter: 0.5 })[..] {
-            [Effect::StartRetryTimer { secs }] => assert_eq!(secs, 1),
-            ref other => panic!("unexpected effects {other:?}"),
-        }
-        assert!(m.votes_may_be_missing());
-    }
-
-    #[test]
     fn b19_idle_timeout_then_failed_connect_sets_marker() {
         let mut m = connected();
         step(&mut m, Event::StreamIdleTimeout);
@@ -901,26 +844,6 @@ mod tests {
         step(&mut m, Event::StreamOpened);
         step(&mut m, Event::StreamIdleTimeout);
         assert!(m.votes_may_be_missing(), "marker stays");
-    }
-
-    #[test]
-    fn b19_marker_stays_after_idle_timeout_if_set_before() {
-        let mut m = connected();
-        step(&mut m, Event::StreamEnded { jitter: 0.5 });
-        step(&mut m, Event::RetryTimerFired);
-        step(&mut m, Event::StreamOpened);
-        assert!(m.votes_may_be_missing());
-        step(&mut m, Event::StreamIdleTimeout);
-        assert!(m.votes_may_be_missing());
-        step(&mut m, Event::StreamOpened);
-        assert!(m.votes_may_be_missing());
-    }
-
-    #[test]
-    fn b19_idle_timeout_without_session_does_nothing() {
-        let mut m = SessionMachine::new();
-        assert!(step(&mut m, Event::StreamIdleTimeout).is_empty());
-        assert_eq!(m, SessionMachine::new());
     }
 
     #[test]

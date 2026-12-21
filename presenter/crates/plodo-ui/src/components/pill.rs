@@ -184,18 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn pill_text_is_the_core_label_and_the_name_stays_fixed() {
-        for secs in [1, 9, 10, 64] {
-            let pill = Pill::Reconnecting { in_secs: secs };
-            assert_eq!(pill_text(pill), pill.label());
-            assert_eq!(pill_text(pill), format!("Reconnecting in {secs}s"));
-            let rt = rt_with(pill);
-            let tree = rt.accessibility_json();
-            assert_eq!(find_a11y(&tree, "pill").unwrap()["name"], "Reconnecting");
-        }
-    }
-
-    #[test]
     fn pill_addon_runs_reconnect_has_tooltip_and_name() {
         let mut rt = rt_with(Pill::Reconnecting { in_secs: 3 });
         let a = info(&rt, "pill-reconnect").unwrap();

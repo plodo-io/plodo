@@ -85,12 +85,6 @@ mod tests {
     }
 
     #[test]
-    fn channel_identity_strings() {
-        assert_eq!(Channel::Stable.identity(), "stable");
-        assert_eq!(Channel::Beta.identity(), "beta");
-    }
-
-    #[test]
     fn channel_stable_build_accepts_only_stable_manifest() {
         for pref in [None, Some("beta"), Some("stable"), Some("")] {
             assert!(accepts(Channel::Stable, "stable", pref));

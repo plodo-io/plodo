@@ -752,11 +752,4 @@ mod tests {
         assert!(!o.exclude_from_capture);
         assert_eq!(spec.name, NAME);
     }
-
-    #[test]
-    fn overlay_wire_cap_follows_the_painter() {
-        assert_eq!(cap_for(Some(true)), CPU_PAINTER_CAP);
-        assert_eq!(cap_for(Some(false)), DEFAULT_CAP);
-        assert_eq!(cap_for(None), DEFAULT_CAP);
-    }
 }

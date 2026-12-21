@@ -249,46 +249,6 @@ mod tests {
         }
     }
 
-    /// The arrow follows the rate and its unit, with a little space before it; the columns before it do not move, and
-    /// it stays inside the card (the old arrow hung left of the number with a negative margin and ran into the digits).
-    #[test]
-    fn stat_card_arrow_follows_the_unit_without_touching_the_digits() {
-        let flat = laid_out(Args {
-            trend: Trend::Flat,
-            ..base(5, 9)
-        });
-        for (trend, key) in [(Trend::Up, "trend-up"), (Trend::Down, "trend-down")] {
-            let all = laid_out(Args {
-                trend,
-                ..base(5, 9)
-            });
-            let (arrow, value, unit, card) = (
-                by_key(&all, key).expect("arrow").rect,
-                by_key(&all, "rate-value").expect("value").rect,
-                by_key(&all, "rate-unit").expect("unit").rect,
-                by_key(&all, "card").expect("card").rect,
-            );
-            let flat_value = by_key(&flat, "rate-value").expect("value").rect;
-            assert!(
-                (value[0] - flat_value[0]).abs() < 0.01 || value[0] > flat_value[0] - 20.0,
-                "{trend:?}: the number stays near where it was"
-            );
-            assert!(
-                arrow[0] >= unit[0] + unit[2] - 0.01,
-                "{trend:?}: after the unit: arrow {arrow:?} unit {unit:?}"
-            );
-            assert!(
-                arrow[0] >= value[0] + value[2],
-                "{trend:?}: clear of the digits"
-            );
-            assert!(
-                arrow[0] + arrow[2] <= card[0] + card[2],
-                "{trend:?}: inside the card"
-            );
-            assert!((arrow[2] - rem(1.0)).abs() < 0.05, "{trend:?}: a 1 rem box");
-        }
-    }
-
     #[test]
     fn stat_card_marker_only_when_asked() {
         let off = laid_out(base(1, 1));

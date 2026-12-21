@@ -421,28 +421,6 @@ fn app_copy_and_open_url() {
 }
 
 #[test]
-fn app_notice_shown_and_dismissed() {
-    let mut s = running();
-    assert!(s.notice().is_none());
-    apply(&mut s, Intent::Session(Event::Terminate));
-    assert_eq!(s.notice().unwrap().text, "Session was closed");
-    apply(&mut s, Intent::DismissNotice);
-    assert!(s.notice().is_none());
-    // end failed keeps the session and shows a notice
-    let mut s = running();
-    apply(&mut s, Intent::EndSession { now: NOW });
-    apply(
-        &mut s,
-        Intent::Session(Event::EndFailed { status: Some(500) }),
-    );
-    assert_eq!(s.notice().unwrap().text, machine::NOTICE_END_FAILED);
-    assert_eq!(s.route, Route::Session);
-    assert!(s.session().is_some());
-    apply(&mut s, Intent::DismissNotice);
-    assert!(s.notice().is_none());
-}
-
-#[test]
 fn app_restore_at_start() {
     let mut s = State::new();
     apply(&mut s, Intent::DisplaysChanged(two_displays()));
@@ -679,13 +657,4 @@ fn invariants(s: &State) {
     seen.sort();
     seen.dedup();
     assert_eq!(seen.len(), s.setup.chosen_count());
-}
-
-#[test]
-fn app_strings_match_the_vue_templates() {
-    // A later test compares these with the files; here only a spot check of the wording.
-    assert_eq!(strings::SETUP_TITLE, "Welcome to plodo");
-    assert_eq!(strings::SESSION_END, "End session");
-    assert_eq!(strings::SETTINGS_INVOLVED_EMOJI_2.chars().count(), 1);
-    assert!(strings::SETTINGS_ABOUT_P1.ends_with("presentations."));
 }

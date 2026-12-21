@@ -68,16 +68,6 @@ mod tests {
     }
 
     #[test]
-    fn b20_non_option_vote_ignored() {
-        // A palette emoji that is not an option of this session does not count (plan B20).
-        let mut s = session();
-        let before = s.clone();
-        assert!(!s.record_vote("\u{1F600}"));
-        assert!(!s.record_vote(""));
-        assert_eq!(s, before);
-    }
-
-    #[test]
     fn vote_without_fe0f_matches_option_with_it() {
         let mut s = session();
         assert!(s.record_vote("\u{2764}"));

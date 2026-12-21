@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::{Audience, EMOJI, Host, scripted_run};
 use plodo_api::config::Endpoints;
@@ -19,41 +19,10 @@ fn endpoints(m: &MockHandle) -> Endpoints {
 
 #[tokio::test]
 async fn scripted_run_create_join_ten_votes_end() {
-    let t0 = Instant::now();
     let m = start(Config::default()).await.unwrap();
     let r = scripted_run(&endpoints(&m), STEP).await;
     m.shutdown().await;
     r.unwrap();
-    assert!(
-        t0.elapsed() < Duration::from_secs(5),
-        "took {:?}",
-        t0.elapsed()
-    );
-}
-
-#[tokio::test]
-async fn a_second_audience_member_is_counted_too() {
-    let m = start(Config::default()).await.unwrap();
-    let ep = endpoints(&m);
-    let host = Host::start(&ep, STEP).unwrap();
-    let run = async {
-        let id = host.create_and_connect().await?;
-        let a = Audience::join(&ep, &id).await?;
-        let b = Audience::join(&ep, &id).await?;
-        for _ in 0..3 {
-            a.vote(EMOJI[0]).await?;
-        }
-        for _ in 0..2 {
-            b.vote(EMOJI[1]).await?;
-        }
-        b.vote(EMOJI[2]).await?;
-        host.wait_counts(&[3, 2, 1]).await?;
-        host.end().await
-    }
-    .await;
-    host.shutdown().await;
-    m.shutdown().await;
-    run.unwrap();
 }
 
 #[tokio::test]

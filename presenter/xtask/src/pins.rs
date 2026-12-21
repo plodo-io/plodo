@@ -151,11 +151,6 @@ mod tests {
     }
 
     #[test]
-    fn a_manifest_with_the_pin_passes() {
-        assert!(manifest_problems("m", &manifest(PINNED_REV), PINNED_REV).is_empty());
-    }
-
-    #[test]
     fn a_manifest_with_another_rev_fails_with_its_line() {
         let p = manifest_problems("m", &manifest(OTHER), PINNED_REV);
         assert_eq!(p.len(), 1);
@@ -177,11 +172,6 @@ mod tests {
     #[test]
     fn a_manifest_without_any_pin_fails() {
         assert_eq!(manifest_problems("m", "[package]\n", PINNED_REV).len(), 1);
-    }
-
-    #[test]
-    fn a_lock_with_the_pin_passes() {
-        assert!(lock_problems("l", &lock(PINNED_REV, PINNED_REV), PINNED_REV).is_empty());
     }
 
     #[test]

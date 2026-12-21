@@ -240,17 +240,6 @@ mod tests {
     }
 
     #[test]
-    fn effects_unhandled_list_is_bounded() {
-        let mut s = fresh();
-        let mut tx = Tx::default();
-        for i in 0..(UNHANDLED_CAP * 2) {
-            dispatch(&mut s, Intent::SetCelebrate(i % 2 == 0), &mut tx);
-        }
-        assert!(unhandled_count() > UNHANDLED_CAP);
-        assert_eq!(unhandled().len(), UNHANDLED_CAP);
-    }
-
-    #[test]
     fn effects_second_registration_replaces_the_first() {
         let mut s = fresh();
         let (first, second): (Seen, Seen) = (Rc::default(), Rc::default());

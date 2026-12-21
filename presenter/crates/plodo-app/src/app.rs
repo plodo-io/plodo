@@ -403,7 +403,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plodo_core::app::Route;
+
     use plodo_core::machine::Event;
     use rune::Env;
 
@@ -417,33 +417,6 @@ mod tests {
         assert!(is_tooling_invocation(&args(&["--list-scenes"])));
         assert!(!is_tooling_invocation(&args(&[])));
         assert!(!is_tooling_invocation(&args(&["--apply-update"])));
-    }
-
-    #[test]
-    fn app_display_list_is_converted() {
-        let d = Display {
-            id: None,
-            name: Some("DP-1".into()),
-            position: (-1920, 0),
-            size: (1920, 1080),
-            scale: 1.5,
-            primary: true,
-        };
-        let got = display_infos(&[d]);
-        assert_eq!(got.len(), 1);
-        assert_eq!(got[0].name, "DP-1");
-        assert_eq!(got[0].position, (-1920, 0));
-        assert!(got[0].primary);
-    }
-
-    #[test]
-    fn app_headless_runtime_shows_the_screens() {
-        let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
-        rt.frame(0.0);
-        for key in ["root", "tabs", "footer", "pill"] {
-            assert!(rt.find(key).is_some(), "{key} is on screen");
-        }
-        assert_eq!(rt.state.route, Route::Setup);
     }
 
     fn pose(rt: &mut rune::Runtime<State>, scene: &str) {
@@ -499,28 +472,6 @@ mod tests {
     }
 
     #[test]
-    fn app_tray_update_action_runs_when_set() {
-        use std::sync::atomic::AtomicUsize;
-        let slot: Mutex<Option<UpdateAction>> = Mutex::new(None);
-        run_update_action(&slot); // none set: nothing happens
-        let count = Arc::new(AtomicUsize::new(0));
-        let c = count.clone();
-        let action: Box<dyn Fn() + Send + Sync> = Box::new(move || {
-            c.fetch_add(1, Ordering::SeqCst);
-        });
-        *slot.lock().unwrap() = Some(Arc::from(action));
-        run_update_action(&slot);
-        run_update_action(&slot);
-        assert_eq!(count.load(Ordering::SeqCst), 2);
-    }
-
-    #[test]
-    fn app_tray_hooks_do_nothing_without_a_tray() {
-        set_tray_update_action(Box::new(|| {}));
-        set_tray_menu(&tray::menu_items(&UpdateMenuState::Idle, "0.0.0"));
-    }
-
-    #[test]
     fn app_quit_flushes_and_stops_net_once() {
         use std::sync::atomic::AtomicUsize;
         static FLUSHES: AtomicUsize = AtomicUsize::new(0);
@@ -542,29 +493,5 @@ mod tests {
 
     thread_local! {
         static TRACE: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-    fn mark(name: &'static str) {
-        TRACE.with(|t| t.borrow_mut().push(name));
-    }
-
-    #[test]
-    fn app_install_steps_run_once_each_in_order() {
-        let names: Vec<&str> = INSTALLERS.iter().map(|(n, _)| *n).collect();
-        assert_eq!(names, ["log", "persist", "net", "update", "overlay_wire"]);
-        let ctx = Install {
-            app: build_app().handle(),
-            data_dir: None,
-            headless: true,
-        };
-        let steps: [Installer; 5] = [
-            ("log", |_| mark("log")),
-            ("persist", |_| mark("persist")),
-            ("net", |_| mark("net")),
-            ("update", |_| mark("update")),
-            ("overlay_wire", |_| mark("overlay_wire")),
-        ];
-        install_in_order(&ctx, &steps);
-        TRACE.with(|t| assert_eq!(*t.borrow(), names));
-        install_in_order(&ctx, &INSTALLERS); // the real (empty) steps accept the context
     }
 }

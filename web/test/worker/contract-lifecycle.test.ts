@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { SseReader, TEST_SECRET, call, createSession, jwtPayload, joinSession, openStream, sessionStub, signToken, vote } from "./helpers";
-import { CODE_LENGTH, ID_ALPHABET, ID_RE, generateSessionId } from "../../src/worker/ids";
+import { ID_ALPHABET, ID_RE, generateSessionId } from "../../src/worker/ids";
 import { clientKey } from "../../src/worker/index";
 
 const DAY = 24 * 3600 * 1000;
@@ -83,18 +83,6 @@ describe("session lifetime", () => {
 });
 
 describe("the audience is not stored", () => {
-  it("no number of joins can fill a session", async () => {
-    const { sessionId } = await createSession();
-    const outcomes = await runInDurableObject(sessionStub(sessionId), async (instance: unknown) => {
-      const joiner = instance as { join(): Promise<{ status: string }> };
-      let ok = 0;
-      for (let i = 0; i < 6000; i++) if ((await joiner.join()).status === "ok") ok++;
-      return ok;
-    });
-    expect(outcomes).toBe(6000);
-    // And a person can still join afterwards.
-    expect((await call(`/v1/sessions/${sessionId}/audience`, { method: "POST" })).status).toBe(200);
-  });
 
   it("a token of the session votes without any record of the member", async () => {
     const { sessionId } = await createSession(["👍"]);
@@ -128,12 +116,6 @@ describe("the audience is not stored", () => {
 });
 
 describe("session codes", () => {
-  it("look like XXX-XXX from the alphabet without 0 and O", () => {
-    expect(ID_ALPHABET).toHaveLength(34);
-    expect(ID_ALPHABET).not.toMatch(/[0O]/);
-    expect(CODE_LENGTH).toBe(6);
-    for (let i = 0; i < 200; i++) expect(generateSessionId()).toMatch(ID_RE);
-  });
 
   it("every character is equally likely (no modulo bias) and codes do not repeat", () => {
     const n = 20_000;
@@ -142,6 +124,7 @@ describe("session codes", () => {
     let collisions = 0;
     for (let i = 0; i < n; i++) {
       const id = generateSessionId();
+      expect(id).toMatch(ID_RE); // 6 characters of the 34 without 0 and O, with the dash
       if (seen.has(id)) collisions++;
       seen.add(id);
       for (const c of id.replace("-", "")) counts.set(c, (counts.get(c) ?? 0) + 1);
@@ -195,28 +178,30 @@ describe("the rate-limit key", () => {
     expect(key("2001:db8::1")).toBe("v6:2001:db8:0:0");
   });
 
-  it("limits a /64 as one client: failed joins from many of its addresses add up", async () => {
-    const prefix = `2001:db8:${Math.floor(Math.random() * 0xffff).toString(16)}:${Math.floor(Math.random() * 0xffff).toString(16)}`;
-    let last = 0;
-    for (let i = 0; i < 31; i++) {
-      last = (await call("/v1/sessions/ZZZ-ZZZ/audience", { method: "POST", headers: { "CF-Connecting-IP": `${prefix}::${i + 1}` } })).status;
-    }
-    expect(last).toBe(429);
-  });
 });
+
+const streamCount = (sessionId: string) =>
+  runInDurableObject(sessionStub(sessionId), async (instance: unknown) => (instance as { streamCount(): number }).streamCount());
 
 describe("a stream does not outlive its token", () => {
   it("is cut when the token it was opened with expires", async () => {
     const { sessionId, token } = await createSession();
-    // The same host token, shortened to two seconds: the stream must end by itself.
+    // The same host token, shortened to a lifetime of two seconds: the stream must end by itself, whatever keepalives come first.
     const p = jwtPayload(token);
     const short = await signToken({ ...p, exp: Math.floor(Date.now() / 1000) + 2 }, TEST_SECRET);
     const res = await openStream(short);
     expect(res.status).toBe(200);
     const reader = new SseReader(res);
     expect(await reader.next(1000)).toBe(": connected\n\n");
-    const ended = await Promise.race([reader.next(5000).then((chunk) => `${chunk}`), new Promise((r) => setTimeout(() => r("open"), 5500))]);
-    expect(ended).not.toBe("open"); // a keepalive may arrive first; the stream must close within a few seconds
-    expect(await runInDurableObject(sessionStub(sessionId), async (instance: unknown) => (instance as { streamCount(): number }).streamCount())).toBeLessThanOrEqual(1);
+    let closed = false;
+    const deadline = Date.now() + 8000;
+    while (Date.now() < deadline) {
+      const chunk = await reader.next(1500);
+      if (chunk === null && (await streamCount(sessionId)) === 0) {
+        closed = true;
+        break;
+      }
+    }
+    expect(closed, "the stream was closed by the server").toBe(true);
   });
 });

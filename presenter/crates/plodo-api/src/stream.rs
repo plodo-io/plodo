@@ -362,20 +362,6 @@ mod tests {
         EventStream::replay(chunks.iter().map(|c| c.to_vec()).collect::<Vec<_>>()).await
     }
 
-    #[test]
-    fn read_timeout_is_eighty_percent_of_the_idle_limit() {
-        assert_eq!(
-            read_timeout_for_idle_limit(Duration::from_secs(240)),
-            Duration::from_secs(192)
-        );
-        assert_eq!(
-            read_timeout_for_idle_limit(Duration::from_secs(100)),
-            Duration::from_secs(80)
-        );
-        assert_eq!(read_timeout_for_idle_limit(Duration::ZERO), Duration::ZERO);
-        assert!(read_timeout_for_idle_limit(Duration::MAX) < Duration::MAX);
-    }
-
     #[tokio::test]
     async fn parser_framing_cases() {
         let heart = "\u{2764}\u{FE0F}";

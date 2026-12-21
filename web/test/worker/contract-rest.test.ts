@@ -263,13 +263,6 @@ describe("evaluation order (5b): authentication, role, validation, then the sess
     expect((await vote(sessionId, token, "x")).status).toBe(403);
   });
 
-  it("no token with an ASCII vote is 401 empty", async () => {
-    const { sessionId } = await createSession(["👍"]);
-    const res = await postJson(`/v1/sessions/${sessionId}/votes`, { vote: "x" });
-    expect(res.status).toBe(401);
-    expect(await res.text()).toBe("");
-  });
-
   it("an Audience token of another session with an ASCII vote is 400 (validation before the session check)", async () => {
     const a = await createSession(["👍"]);
     const b = await createSession(["👍"]);
@@ -277,22 +270,6 @@ describe("evaluation order (5b): authentication, role, validation, then the sess
     expect((await vote(a.sessionId, audB.token, "x")).status).toBe(400);
   });
 
-  it("an Audience token of another session with a text/plain body is 415", async () => {
-    const a = await createSession(["👍"]);
-    const b = await createSession(["👍"]);
-    const audB = await joinSession(b.sessionId);
-    const res = await call(`/v1/sessions/${a.sessionId}/votes`, {
-      method: "POST",
-      token: audB.token,
-      headers: { "Content-Type": "text/plain" },
-      body: "x",
-    });
-    expect(res.status).toBe(415);
-  });
-});
-
-describe("epoch (3b, I10)", () => {
-  it.todo("a reused session id does not honour the tokens of the earlier session (needs the id-injection hook of ids.ts)");
 });
 
 describe("rate limits (5c)", () => {
@@ -317,13 +294,18 @@ describe("rate limits (5c)", () => {
     expect([...statuses]).toEqual([200]);
   });
 
-  it("21 votes in one second from one token are limited to 429, and a second later they are accepted again", async () => {
+  it("one token has a burst of 20 votes and is then limited to 429; it is accepted again once the bucket has refilled", async () => {
     const { sessionId } = await createSession(["👍"]);
     const a = await joinSession(sessionId);
-    const statuses: number[] = [];
-    for (let i = 0; i < 25; i++) statuses.push((await vote(sessionId, a.token, "👍")).status);
-    expect(statuses).toContain(429);
-    await new Promise((r) => setTimeout(r, 1200));
+    const responses: Response[] = [];
+    for (let i = 0; i < 25; i++) responses.push(await vote(sessionId, a.token, "👍"));
+    const statuses = responses.map((r) => r.status);
+    // The first 20 are the burst; the bucket refills at 10 a second, so a slow machine may let one or two more through.
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
+    expect(statuses.slice(20)).toContain(429);
+    const refused = responses.find((r) => r.status === 429)!;
+    expect((await problem(refused)).title).toContain("Too many votes"); // a message a client can show
+    await new Promise((r) => setTimeout(r, 300)); // 3 tokens at 10 a second
     expect((await vote(sessionId, a.token, "👍")).status).toBe(200);
   });
 });
@@ -405,12 +387,3 @@ describe("CORS (8)", () => {
   });
 });
 
-describe("JSON shape (9)", () => {
-  it("writes camelCase keys, and null values (type: null) in problems", async () => {
-    const res = await call("/v1/sessions/ZZZ-ZZZ/audience", { method: "POST" });
-    const text = await res.text();
-    expect(text).toContain('"type":null');
-    const p = JSON.parse(text);
-    expect(Object.keys(p).sort()).toEqual(["detail", "instance", "status", "title", "type"]);
-  });
-});

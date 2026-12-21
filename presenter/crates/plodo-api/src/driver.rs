@@ -558,6 +558,11 @@ mod tests {
     const NOW: i64 = 4_102_444_800 - 1_000_000;
 
     fn harness(fake: Fake) -> Harness {
+        harness_at(fake, NOW)
+    }
+
+    /// The same, with the clock at `now` (Unix seconds).
+    fn harness_at(fake: Fake, now: i64) -> Harness {
         let state: Shared = Arc::new(Mutex::new((SessionMachine::new(), vec![])));
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let sink = MachineSink {
@@ -566,7 +571,7 @@ mod tests {
             tx: tx.clone(),
         };
         let env = Env {
-            now: NOW,
+            now,
             jitter: JITTER,
         };
         let task = tokio::spawn(Driver::new(fake, sink, env).run(rx));
@@ -660,6 +665,51 @@ mod tests {
         tokio::time::sleep_until(t0 + retry + Duration::from_millis(1)).await;
         let at = fake.attempts();
         assert_eq!(at[expect.len()..], [opened, retry]);
+        h.shutdown().await;
+    }
+
+    /// The fake token expires in the year 2100: a clock past that is a presenter left running for the token's whole life.
+    const AFTER_EXPIRY: i64 = 4_102_444_800 + 1;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_after_the_token_expired_ends_the_session_and_stops_retrying() {
+        let fake = Fake::new();
+        // The stream is cut (the server closes it when the token expires), and the reconnect is refused with 401.
+        fake.push(Connect::Open(vec![], Some(StreamEnd::ClosedByServer)));
+        fake.push(Connect::Fail(ConnectError::Status {
+            status: 401,
+            problem: None,
+        }));
+        let h = harness_at(fake.clone(), AFTER_EXPIRY);
+        h.create();
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        assert_eq!(h.phase(), Phase::NoSession, "the session is over");
+        assert_eq!(
+            h.state.lock().unwrap().0.notice().map(|n| n.text.clone()),
+            Some(plodo_core::machine::NOTICE_TOKEN_EXPIRED.to_string()),
+            "the user is told why"
+        );
+        assert_eq!(
+            fake.attempts().len(),
+            2,
+            "no third attempt, however long we wait"
+        );
+        h.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refusal_with_a_live_token_is_retried_like_any_failure() {
+        let fake = Fake::new();
+        fake.push(Connect::Fail(ConnectError::Status {
+            status: 401,
+            problem: None,
+        }));
+        fake.push(Connect::Open(vec![], None));
+        let h = harness(fake.clone());
+        h.create();
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(fake.attempts().len(), 2, "the second attempt came");
+        assert_eq!(h.stream_state(), StreamState::Connected);
         h.shutdown().await;
     }
 
@@ -771,22 +821,6 @@ mod tests {
         assert_eq!(h.phase(), Phase::NoSession);
         assert_eq!(*fake.ends.lock().unwrap(), 1);
         assert!(h.count(|e| matches!(e, Event::Vote { .. })) > 0);
-        h.shutdown().await;
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn auth_refusal_with_a_live_token_retries() {
-        let fake = Fake::new();
-        fake.push(Connect::Fail(ConnectError::Status {
-            status: 401,
-            problem: None,
-        }));
-        let h = harness(fake.clone());
-        h.create();
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        assert_eq!(h.count(|e| matches!(e, Event::StreamRefused { .. })), 1);
-        assert!(matches!(h.stream_state(), StreamState::Retrying { .. }));
-        assert_eq!(h.phase(), Phase::Active);
         h.shutdown().await;
     }
 

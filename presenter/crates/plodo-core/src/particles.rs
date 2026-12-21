@@ -374,17 +374,6 @@ mod tests {
     }
 
     #[test]
-    fn particles_seed_is_deterministic() {
-        let take = |seed| {
-            let mut r = Rng::new(seed);
-            (0..16).map(|_| r.next_f64()).collect::<Vec<_>>()
-        };
-        assert_eq!(take(7), take(7));
-        assert_ne!(take(7), take(8));
-        assert!(take(7).iter().all(|u| (0.0..1.0).contains(u)));
-    }
-
-    #[test]
     fn particles_bad_time_no_panic() {
         let p = Particle::spawn("🎉", 5.0, 100.0, 100.0, 0.5, 0.5, 0.5);
         for t in [

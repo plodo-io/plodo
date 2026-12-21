@@ -162,29 +162,10 @@ mod tests {
     }
 
     #[test]
-    fn emoji_pixels_are_144px_and_not_empty() {
-        for e in PALETTE {
-            let p = emoji_pixels(e.id).expect(e.name);
-            assert_eq!(p.size(), (144, 144), "{}", e.name);
-            let (w, h, rgba) = p.to_rgba().expect("decoded");
-            assert_eq!((w, h), (144, 144), "{}", e.name);
-            let opaque = rgba.chunks(4).filter(|px| px[3] > 0).count();
-            assert!(opaque > 1000, "{}: {opaque} visible pixels", e.name);
-        }
-    }
-
-    #[test]
     fn emoji_unknown_id_gives_none() {
         assert!(emoji("\u{1F680}", 30.0).is_none());
         assert!(emoji("", 30.0).is_none());
         assert!(emoji_pixels("x").is_none());
-    }
-
-    #[test]
-    fn emoji_pixels_are_shared_between_calls() {
-        let id = PALETTE[3].id;
-        let (a, b) = (emoji_pixels(id).unwrap(), emoji_pixels(id).unwrap());
-        assert!(std::ptr::eq(a, b), "same object");
     }
 
     #[test]

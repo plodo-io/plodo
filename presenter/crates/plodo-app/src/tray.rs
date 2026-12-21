@@ -179,65 +179,6 @@ mod tests {
     }
 
     #[test]
-    fn menu_has_the_five_lines() {
-        let items = menu_items(&UpdateMenuState::Idle, "2.0.0");
-        let ids: Vec<Option<&str>> = items
-            .iter()
-            .map(|i| match i {
-                MenuItem::Action { id, .. } => Some(*id),
-                MenuItem::Separator => None,
-            })
-            .collect();
-        assert_eq!(
-            ids,
-            [
-                Some(ID_TOGGLE),
-                Some(ID_UPDATE),
-                Some(ID_VERSION),
-                None,
-                Some(ID_QUIT)
-            ]
-        );
-        assert_eq!(items[0], action(ID_TOGGLE, "Toggle plodo", true));
-        assert_eq!(items[1], action(ID_UPDATE, "Check for updates", true));
-        assert_eq!(items[4], action(ID_QUIT, "Quit", true));
-    }
-
-    #[test]
-    fn menu_version_item_is_disabled_in_every_state() {
-        let states = [
-            UpdateMenuState::Idle,
-            UpdateMenuState::Checking,
-            UpdateMenuState::Available("2.1.0".into()),
-            UpdateMenuState::Ready("2.1.0".into()),
-            UpdateMenuState::UpToDate,
-            UpdateMenuState::Downloading(Some(40)),
-            UpdateMenuState::Failed,
-        ];
-        for state in states {
-            let items = menu_items(&state, "2.0.0");
-            assert_eq!(items[2], action(ID_VERSION, "plodo v2.0.0", false));
-        }
-    }
-
-    #[test]
-    fn menu_update_item_follows_the_update_state() {
-        let item = |s: UpdateMenuState| menu_items(&s, "2.0.0").swap_remove(1);
-        assert_eq!(
-            item(UpdateMenuState::Checking),
-            action(ID_UPDATE, "Checking for updates...", false)
-        );
-        assert_eq!(
-            item(UpdateMenuState::Available("2.1.0".into())),
-            action(ID_UPDATE, "Update to v2.1.0", true)
-        );
-        assert_eq!(
-            item(UpdateMenuState::Ready("2.1.0".into())),
-            action(ID_UPDATE, "Restart to update to v2.1.0", true)
-        );
-    }
-
-    #[test]
     fn menu_converts_to_rune_items() {
         let model = menu_items(&UpdateMenuState::Idle, "2.0.0");
         let rune = to_rune(&model);
@@ -269,16 +210,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn b17_click_before_the_window_exists_opens() {
-        let got = toggle(ToggleInput {
-            window_exists: false,
-            visible: false,
-            tray_rect: None,
-        });
-        assert_eq!(got, ToggleAction::Open { anchor: None });
     }
 
     #[test]

@@ -332,26 +332,6 @@ mod tests {
     }
 
     #[test]
-    fn b21_history_survives_route_change() {
-        // Plan B21: sampling continues while nothing reads the output (SmileyCounter.vue:88-97 reset it).
-        let mut h = RateHistory::new();
-        let mut count = 0;
-        for k in 0..60 {
-            let t = tick(k); // 30 s, nobody reads
-            if k % 6 == 0 {
-                count += 1;
-                h.on_vote(t, count);
-            }
-            h.sample(t, count);
-        }
-        let line = h.sparkline();
-        assert_eq!(line.max, count);
-        assert_eq!(h.rate(), count);
-        let distinct: std::collections::BTreeSet<_> = line.points.iter().collect();
-        assert!(distinct.len() > 2, "history is real, not flat: {line:?}");
-    }
-
-    #[test]
     fn stats_time_backwards_ignored() {
         let mut h = RateHistory::new();
         h.sample(10.0, 5);

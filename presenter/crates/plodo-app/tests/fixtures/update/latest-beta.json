@@ -10,10 +10,10 @@
     "notes": "test fixture",
     "targets": {
       "windows-x86_64": {
-        "url": "https://example.invalid/plodo/releases/plodo-2.1.0-win.zip",
-        "size": 2048,
-        "sha256": "2fdb15a2090d37f625f21b5a5021fa5858798f0853cd96dbca74ee948f4f9c3d",
-        "signature": "aOvh4Z0jxfliZNHafih3rbM+Jg3FQGuDky5hKD4POHUVdN3tHYiE8GuWMHP4LZaVz0q89yWvlDtWm23UD8dTAw=="
+        "url": "https://example.invalid/plodo/releases/plodo-2.1.0-beta.1-win.zip",
+        "size": 3000,
+        "sha256": "e1630f843370f402870799e14abbf2b06af2d23b0153658e1211dffabc61ad8f",
+        "signature": "uXPcOyJq93SI8ZIN4qCgIn+Z69Rx9LRIAS2HJ7wV3VjcizbGX2NI1xj0vWJb+U1m14/sW/FjEgp4eE2RexUvDw=="
       }
     }
   }

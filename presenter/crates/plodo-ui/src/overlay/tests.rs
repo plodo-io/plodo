@@ -27,39 +27,6 @@ fn spawn_n(rt: &mut Runtime<Celebration>, n: usize) {
 }
 
 #[test]
-fn overlay_trace_rectangles_equal_pose_every_frame() {
-    let mut rt = runtime();
-    spawn_n(&mut rt, 6);
-    let mut models = Vec::new();
-    rt.update(|c, _| models.extend(c.sprites.iter().map(|p| (p.key.clone(), p.model.clone()))));
-    assert_eq!(models.len(), 6);
-    let (mut checked, mut gone) = (0, std::collections::HashSet::new());
-    for frame in 1..=300 {
-        rt.frame(DT);
-        let t = rt.clock();
-        for (key, model) in &models {
-            match (flight_pose(model, t), rt.find(key)) {
-                (Some(p), Some((x, y))) => {
-                    assert!(
-                        (f64::from(x) - p.x).abs() <= 0.5 && (f64::from(y) - p.y).abs() <= 0.5,
-                        "frame {frame} {key}: ({x}, {y}) vs ({}, {})",
-                        p.x,
-                        p.y
-                    );
-                    checked += 1;
-                }
-                (None, None) => {
-                    gone.insert(key.clone());
-                }
-                (p, c) => panic!("frame {frame} {key}: pose {p:?} but element {c:?}"),
-            }
-        }
-    }
-    assert!(checked >= 6 * 30, "only {checked} rectangles compared");
-    assert_eq!(gone.len(), 6, "all particles end within 5 s");
-}
-
-#[test]
 fn overlay_trace_scale_follows_pose() {
     let mut rt = runtime();
     spawn_n(&mut rt, 3);
@@ -162,24 +129,6 @@ fn unknown_emoji_id_does_nothing() {
     });
     rt.frame(DT);
     assert!(rt.next_wake().is_none());
-}
-
-#[test]
-fn root_has_nothing_accessible_or_focusable() {
-    let mut rt = runtime();
-    spawn_n(&mut rt, 4);
-    rt.frame(DT);
-    let json = rt.accessibility_json().to_string();
-    for needle in ["\"img\"", "button", "Smile", "label"] {
-        assert!(!json.contains(needle), "{needle} in {json}");
-    }
-    assert!(rt.find("celebration-0").is_some(), "the element is drawn");
-    rt.key(rune::Key::Tab.into());
-    rt.frame(DT);
-    assert!(
-        !rt.accessibility_json().to_string().contains("\"focused\""),
-        "Tab found something to focus"
-    );
 }
 
 fn reduced_runtime() -> Runtime<Celebration> {

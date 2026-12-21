@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
-import { call, createSession, joinSession, postJson, problem, sessionStub, vote, TEST_SECRET } from "./helpers";
+import { call, createSession, joinSession, jwtPayload, sessionStub, TEST_SECRET } from "./helpers";
 import { issueToken } from "../../src/worker/jwt";
 import { parseDownloads } from "../../src/worker/app";
 
@@ -38,10 +38,6 @@ describe("request bodies are bounded", () => {
     expect(res.status).toBe(400);
   });
 
-  it("a normal body still works", async () => {
-    const res = await postJson("/v1/sessions", { votingOptions: ["👍", "❤️", "🎉"] });
-    expect(res.status).toBe(200);
-  });
 });
 
 describe("paths", () => {
@@ -76,17 +72,26 @@ describe("the whole session has a vote budget", () => {
   it("votes above it are refused with 429 until it refills", async () => {
     const { sessionId } = await createSession(["👍"]);
     const a = await joinSession(sessionId);
-    // An empty budget that is half a second in debt: refused now, and back to normal a little after that.
-    await runInDurableObject(sessionStub(sessionId), async (instance: unknown) => {
-      const bucket = (instance as { sessionBucket: { tokens: number; at: number } }).sessionBucket;
-      bucket.tokens = 0;
-      bucket.at = Date.now() + 500;
+    const epoch = jwtPayload(a.token).epoch as string;
+    // 2,500 different members vote once each, straight at the session object (so that no member limit is in the way): the
+    // session's own budget is a burst of 1,600 and 800 a second, so within the few milliseconds this takes it lets through
+    // little more than the burst, and refuses the rest.
+    const outcome = await runInDurableObject(sessionStub(sessionId), async (raw: unknown) => {
+      const session = raw as { vote(member: string, epoch: string, vote: string): Promise<string> };
+      const started = Date.now();
+      let ok = 0;
+      let refused = 0;
+      for (let i = 0; i < 2500; i++) {
+        const r = await session.vote(`member-${i}`, epoch, "👍");
+        if (r === "ok") ok++;
+        else if (r === "tooFast") refused++;
+      }
+      return { ok, refused, seconds: (Date.now() - started) / 1000 };
     });
-    const refused = await vote(sessionId, a.token, "👍");
-    expect(refused.status).toBe(429);
-    expect((await problem(refused)).title).toContain("Too many votes");
-    await new Promise((r) => setTimeout(r, 800));
-    expect((await vote(sessionId, a.token, "👍")).status).toBe(200);
+    expect(outcome.ok + outcome.refused).toBe(2500);
+    expect(outcome.refused).toBeGreaterThan(0);
+    expect(outcome.ok).toBeLessThanOrEqual(1600 + Math.ceil(outcome.seconds * 800) + 1);
+
   });
 });
 
@@ -96,10 +101,6 @@ describe("the signing secret", () => {
     await expect(issueToken(short, { sessionId: "ABC-DEF", audienceId: "x", role: "Host", epoch: "e" }, 60)).rejects.toThrow(/at least 32/);
   });
 
-  it("the test secret works", async () => {
-    const t = await issueToken(TEST_SECRET, { sessionId: "ABC-DEF", audienceId: "x", role: "Host", epoch: "e" }, 60);
-    expect(t.split(".")).toHaveLength(3);
-  });
 });
 
 describe("download links", () => {

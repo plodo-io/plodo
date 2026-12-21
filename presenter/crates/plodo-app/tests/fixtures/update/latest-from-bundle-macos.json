@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "app": "plodo",
+  "artifact": "desktop",
+  "channel": "stable",
+  "sequence": 7,
+  "release": {
+    "version": "2.0.0",
+    "rollout_percent": 100,
+    "targets": {
+      "darwin-aarch64": {
+        "url": "https://example.invalid/plodo/releases/plodo-macos-aarch64.app.zip",
+        "size": 24204246,
+        "sha256": "0d16b3e4ee408bcebd932b7053f73925ea64a6e48ce6fe46260024dd9aae3a32",
+        "signature": "7MOHEejdKjTNxf6DqWlCgwwAa/vzphKkKuoNODbl4FkStf/UxSocx3zo3DyYYM6fBu5RL8at8gHlIqPV12u5DQ=="
+      }
+    }
+  }
+}

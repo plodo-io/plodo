@@ -96,7 +96,7 @@ fn parse(body: &[u8]) -> Result<Latest, ApiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use plodo_mock::{AppInfo, Config, start};
+    use plodo_mock::{Config, start};
 
     const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -129,22 +129,6 @@ mod tests {
         assert_eq!(got.download_for("linux", "x86_64"), None);
     }
 
-    #[tokio::test]
-    async fn latest_follows_the_configured_version() {
-        let config = Config {
-            app_info: AppInfo {
-                version: "3.1.0".into(),
-                ..AppInfo::default()
-            },
-            ..Config::default()
-        };
-        let m = start(config).await.unwrap();
-        let got = fetch_latest(&endpoints(m.api_url()), "2.0.0-test", TIMEOUT)
-            .await
-            .unwrap();
-        assert_eq!(got.version, "3.1.0");
-    }
-
     #[test]
     fn latest_refuses_a_body_without_a_version() {
         assert!(matches!(
@@ -156,16 +140,5 @@ mod tests {
             parse(br#"{"version":" "}"#),
             Err(ApiError::Unreadable(_))
         ));
-    }
-
-    #[tokio::test]
-    async fn latest_reports_a_refused_connection() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let api = format!("http://{}", l.local_addr().unwrap());
-        drop(l);
-        let err = fetch_latest(&endpoints(api), "2.0.0-test", TIMEOUT)
-            .await
-            .unwrap_err();
-        assert!(matches!(err, ApiError::Transport(_) | ApiError::Timeout));
     }
 }

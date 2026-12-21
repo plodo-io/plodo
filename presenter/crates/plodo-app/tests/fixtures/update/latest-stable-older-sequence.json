@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "app": "plodo",
+  "artifact": "desktop",
+  "channel": "stable",
+  "sequence": 3,
+  "release": {
+    "version": "2.1.0",
+    "rollout_percent": 100,
+    "notes": "test fixture",
+    "targets": {
+      "windows-x86_64": {
+        "url": "https://example.invalid/plodo/releases/plodo-2.1.0-win.zip",
+        "size": 2048,
+        "sha256": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+        "signature": "JBx/NN7yWQVB/2xbt+FtadCmn5RaxBkOFZN9qqTZrO7686EENO2t67HayYAiwZfi3hxRLQ2/8QfsxyoxH/OkCQ=="
+      }
+    }
+  }
+}

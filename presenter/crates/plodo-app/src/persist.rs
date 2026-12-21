@@ -581,15 +581,6 @@ mod tests {
     }
 
     #[test]
-    fn persist_test_jwt_helper_is_decodable() {
-        assert!(!plodo_core::jwt::is_expired(
-            &jwt(2_000_000_000),
-            1_700_000_000
-        ));
-        assert!(plodo_core::jwt::is_expired(&jwt(1_000), 1_700_000_000));
-    }
-
-    #[test]
     fn f8_celebrate_and_display_round_trip() {
         let dir = TempDir::new("f8");
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
@@ -768,21 +759,5 @@ mod tests {
         store.delete("a").unwrap();
         store.delete("a").unwrap();
         assert_eq!(store.get("a").unwrap(), None);
-    }
-
-    #[test]
-    fn persist_system_store_on_this_box_answers_or_is_unavailable() {
-        // Building a headless runtime makes `Credentials::system()` hand out Rune's in-process
-        // memory store for the rest of the process, so this never reaches the user's real
-        // Keychain, Credential Manager or Secret Service.
-        let _rt = crate::build_app().headless_runtime(crate::CONTENT, rune::Env::new(true, 1.0));
-        let store = FallbackStore::new(Box::new(RuneStore::system()));
-        let set = store.set("sys-test", "tok");
-        assert!(
-            set.is_ok() || set == Err(StoreError::Unavailable),
-            "{set:?}"
-        );
-        assert_eq!(store.get("sys-test").unwrap().as_deref(), Some("tok"));
-        store.delete("sys-test").unwrap();
     }
 }

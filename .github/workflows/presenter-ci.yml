@@ -1,18 +1,13 @@
-# presenter-ci.yml: checks for the Rust presenter (plan section 12).
+# presenter-ci.yml: checks for the Rust presenter.
 #
 # Jobs:
-#   ubuntu         REQUIRED, live today. cargo xtask ci (fmt, clippy -D warnings, tests, Rune check, cargo deny
-#                  licenses), then cargo xtask assets --check. Builds no GUI crate.
-#   desktop-tests  REQUIRED, live today. cargo test --workspace on windows-2025 and macos-15. On macOS it also runs
-#                  the steps below that are guarded on presenter/crates/plodo-app/Cargo.toml: they are skipped until
-#                  that file exists and then run by themselves (`cargo xtask pins`, headless snapshot/tree/trace tests,
-#                  upload of diff images on failure).
-#   linux-build    NOT required (continue-on-error). cargo build --workspace on Ubuntu, so a broken Linux build is
-#                  noticed without blocking.
-# The guarded steps run by themselves because presenter/crates/plodo-app/Cargo.toml exists. Nothing has run on a
-# GitHub runner yet. The snapshot test compares boxes and flat colours, which hold on any painter; pixel goldens do
-# not exist yet (they are made on macos-15 after a human has accepted the pictures).
-# After the first push the owner marks "ubuntu" and "desktop-tests" (both matrix legs) as required checks.
+#   ubuntu         REQUIRED. cargo xtask ci (fmt, clippy -D warnings, all tests including xtask's, Rune check, licences), the asset
+#                  check, then the scenes rendered to PNG (artifact `screens-ubuntu-24.04`).
+#   desktop-tests  REQUIRED. The tests of the app crates on windows-2025 and macos-15 (xtask's tests are about files in the repository,
+#                  not about the OS, and run on Ubuntu only), then, on macOS, the scenes rendered to PNG (artifact `screens-macos-15`).
+# Speed: debug info is off (it is most of the link time and cache size, and nothing in CI reads it), incremental builds are off (a CI
+# build starts from the cache and incremental data only makes the cache bigger), and only master saves the cache.
+# `presenter-release` starts after this workflow has passed on master.
 
 name: presenter-ci
 
@@ -37,6 +32,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUST_BACKTRACE: "1"
 
 jobs:
   ubuntu:
@@ -57,12 +55,26 @@ jobs:
           workspaces: presenter
           # A new Rune rev in presenter/Cargo.toml gives a new cache.
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-deny
       - run: cargo xtask ci
-      - run: cargo xtask pins
       - run: cargo xtask assets --check
+      - name: System packages for running the app
+        working-directory: .
+        run: sudo apt-get install -y --no-install-recommends libxkbcommon0 libwayland-client0
+      - name: Render the scenes to PNG (for review)
+        run: |
+          cargo build -p plodo-app
+          ci/render-scenes.sh "$RUNNER_TEMP/screens"
+      - name: Upload the scene pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-ubuntu-24.04
+          path: ${{ runner.temp }}/screens/
+          if-no-files-found: warn
 
   desktop-tests:
     name: tests (${{ matrix.os }})
@@ -85,59 +97,20 @@ jobs:
         with:
           workspaces: presenter
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
-      - run: cargo test --workspace
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo test --workspace --exclude xtask
       - name: Render the scenes to PNG (for review)
-        # Not a test: the pictures are uploaded below so that a person can look at each platform. They are made even when a
-        # test above failed.
-        if: ${{ !cancelled() }}
+        # Not a test: the pictures are uploaded below so that a person can look at them. macOS and Linux only: on Windows the
+        # pictures take minutes on the CPU painter and show nothing the others do not. Made even when a test above failed.
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         shell: bash
         run: |
           cargo build -p plodo-app
           ci/render-scenes.sh "$RUNNER_TEMP/screens"
       - name: Upload the scene pictures
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-${{ matrix.os }}
-          path: ${{ runner.temp }}/screens/
-          if-no-files-found: warn
-      # Steps below are skipped until the app crate exists.
-      - name: Rune pin check
-        if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
-        # `cargo xtask pins` needs no `rune` CLI: it compares the rev in every manifest and lock file
-        # (presenter/ and presenter/spikes/) with the pinned rev in xtask/src/pins.rs.
-        run: cargo xtask pins
-
-  linux-build:
-    name: linux build (not required)
-    runs-on: ubuntu-24.04
-    continue-on-error: true
-    timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: presenter
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: System packages
-        working-directory: .
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon0 libwayland-client0
-      - name: Install the toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: presenter
-          key: rune-${{ hashFiles('presenter/Cargo.toml') }}
-      - run: cargo build --workspace
-      - name: Render the scenes to PNG (for review)
-        run: ci/render-scenes.sh "$RUNNER_TEMP/screens"
-      - name: Upload the scene pictures
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: screens-ubuntu-24.04
           path: ${{ runner.temp }}/screens/
           if-no-files-found: warn

@@ -155,8 +155,30 @@ jobs:
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
 
+  signer:
+    # The tool that signs the manifest is built here, before the approval is asked for, and handed on: a cold cache must not make the
+    # approved publish wait for minutes, nor a toolchain surprise fail it.
+    needs: plan
+    if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: The signer (cached by revision)
+        id: signer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /home/runner/.cargo/bin/rune-update-sign
+          key: rune-update-sign-ubuntu-${{ needs.plan.outputs.rune_rev }}
+      - name: Install rune-update-sign
+        if: steps.signer.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rune-update-sign
+          path: /home/runner/.cargo/bin/rune-update-sign
+          if-no-files-found: error
+
   publish:
-    needs: [plan, build]
+    needs: [plan, build, signer]
     if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
@@ -175,15 +197,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/bundles
-      - name: The signer
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: signer
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ~/.cargo/bin/rune-update-sign
-          key: rune-update-sign-ubuntu-${{ needs.plan.outputs.rune_rev }}
-      - name: Install rune-update-sign
-        if: steps.signer.outputs.cache-hit != 'true'
-        run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
+          name: rune-update-sign
+          path: ${{ runner.temp }}/signer
+      - name: Put the signer on the PATH
+        run: |
+          chmod +x "$RUNNER_TEMP/signer/rune-update-sign"
+          echo "$RUNNER_TEMP/signer" >> "$GITHUB_PATH"
       - name: Sign the manifest and write downloads.json
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}

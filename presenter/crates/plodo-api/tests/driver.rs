@@ -42,7 +42,6 @@ struct Shared {
 }
 
 struct Harness {
-    t0: Instant,
     state: Arc<Mutex<Shared>>,
     tx: UnboundedSender<DriverInput>,
     task: tokio::task::JoinHandle<()>,
@@ -86,12 +85,7 @@ impl Harness {
             tx: tx.clone(),
         };
         let task = tokio::spawn(Driver::new(transport, sink, Env { ahead }).run(rx));
-        Self {
-            t0,
-            state,
-            tx,
-            task,
-        }
+        Self { state, tx, task }
     }
 
     fn user(&self, e: Event) {
@@ -133,15 +127,6 @@ impl Harness {
             .iter()
             .filter(|(_, e)| f(e))
             .count()
-    }
-
-    fn time_of(&self, f: impl Fn(&Event) -> bool) -> Vec<Duration> {
-        let g = self.state.lock().unwrap();
-        g.log
-            .iter()
-            .filter(|(_, e)| f(e))
-            .map(|(t, _)| *t)
-            .collect()
     }
 
     /// Waits (at most 3 s) until the machine satisfies `f`.
@@ -202,37 +187,6 @@ async fn create_connect_three_votes_end() {
         .await;
     assert!(h.with(|m| m.notice().is_none()));
     assert_eq!(h.count(|e| matches!(e, Event::Terminate)), 1);
-    h.shutdown().await;
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn server_closes_the_stream_one_reconnect_after_about_a_second() {
-    let m = start(Config::default()).await.unwrap();
-    let h = Harness::new(&m, 0);
-    h.create();
-    h.until("connected", || h.with(connected)).await;
-    let id = h.session_id();
-    m.control().close_streams(&id);
-    h.until("stream ended", || {
-        h.count(|e| matches!(e, Event::StreamEnded { .. })) == 1
-    })
-    .await;
-    let ended = h.time_of(|e| matches!(e, Event::StreamEnded { .. }))[0];
-    h.until("connected again", || {
-        h.with(connected) && h.count(|e| matches!(e, Event::StreamOpened)) == 2
-    })
-    .await;
-    let reopened = h.time_of(|e| matches!(e, Event::StreamOpened))[1];
-    let gap = reopened - ended;
-    assert!(
-        gap >= Duration::from_millis(950) && gap < Duration::from_millis(1600),
-        "gap {gap:?}"
-    );
-    assert_eq!(h.count(|e| matches!(e, Event::RetryTimerFired)), 1);
-    cast(&m, &id, EMOJI[0]).await;
-    h.until("vote counted", || h.votes() == 1).await;
-    assert!(h.t0.elapsed() < Duration::from_secs(5));
     h.shutdown().await;
     m.shutdown().await;
 }

@@ -417,19 +417,34 @@ pub(crate) mod tests {
         assert_eq!(mask_tokens(""), "");
     }
 
+    /// The panic hook is process-wide: installing it in a test would swallow the message of any other test that fails at the same time. So the
+    /// test runs a copy of itself as a child process (marked by the environment variable) and reads the log file the child wrote.
     #[test]
     fn log_panic_hook_writes_the_message() {
+        const CHILD: &str = "PLODO_LOG_HOOK_TEST_DIR";
+        if let Some(dir) = std::env::var_os(CHILD) {
+            let dir = PathBuf::from(dir);
+            start(false, Some(&dir), MAX_BYTES);
+            install_panic_hook();
+            let _ = panic::catch_unwind(|| panic!("boom from a handler"));
+            *sink() = None;
+            return;
+        }
         let dir = temp_dir("hook");
-        start(false, Some(&dir), MAX_BYTES);
-        let original = panic::take_hook();
-        panic::set_hook(Box::new(|_| {})); // the "previous" hook: keeps the test output quiet
-        install_panic_hook();
-        // On this thread, so that the hook writes to this test's sink.
-        let joined = panic::catch_unwind(|| panic!("boom from a handler"));
-        let _ = panic::take_hook();
-        panic::set_hook(original);
-        *sink() = None;
-        assert!(joined.is_err());
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "log::tests::log_panic_hook_writes_the_message",
+                "--test-threads=1",
+            ])
+            .env(CHILD, &dir)
+            .output()
+            .unwrap();
+        assert!(
+            status.status.success(),
+            "{}",
+            String::from_utf8_lossy(&status.stdout)
+        );
         let text = read(&dir, LOG_FILE);
         assert!(
             text.contains("ERROR panic: boom from a handler at "),

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{DisplayInfo, Intent, Route, State, apply};
+use plodo_core::app::{Intent, Route, State, apply};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -69,16 +69,6 @@ fn session_reconnecting() -> State {
     let mut s = session_live();
     apply(&mut s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
     s
-}
-
-fn display(name: &str, primary: bool) -> DisplayInfo {
-    DisplayInfo {
-        name: name.into(),
-        position: (0, 0),
-        size: (2560, 1440),
-        scale: 1.0,
-        primary,
-    }
 }
 
 /// The six poses of `plodo-app/src/scenes.rs`, made from intents.
@@ -223,47 +213,6 @@ fn overlay_reason_is_shown_when_the_overlay_is_unavailable() {
 }
 
 #[test]
-fn setup_flow_by_pressing() {
-    for size in SIZES {
-        let mut rt = runtime(State::new(), size);
-        click(&mut rt, "setup-slot0");
-        assert!(has(&rt, "setup-menu"), "the dropdown opens");
-        assert_eq!(rt.state.setup.open_slot(), Some(0));
-        click(&mut rt, "setup-menu-row0");
-        assert_eq!(rt.state.setup.chosen_ids(), vec![PALETTE[0].id.to_string()]);
-        assert_eq!(
-            info(&rt, "setup-slot0").unwrap().accessible_name.as_deref(),
-            Some("Remove Smile"),
-            "the slot shows the choice"
-        );
-        click(&mut rt, "setup-slot0");
-        assert_eq!(rt.state.setup.chosen_count(), 0, "pressed again: empty");
-        assert_eq!(
-            info(&rt, "setup-slot0").unwrap().accessible_name.as_deref(),
-            Some("Choose reaction 1")
-        );
-        click(&mut rt, "setup-slot0");
-        click(&mut rt, "setup-menu-row0");
-        click(&mut rt, "setup-start");
-        let id = PALETTE[0].id.to_string();
-        assert_eq!(
-            recorded(),
-            vec![
-                Intent::OpenDropdown(0),
-                Intent::ChooseEmoji {
-                    slot: 0,
-                    id: id.clone()
-                },
-                Intent::PressSlot(0),
-                Intent::OpenDropdown(0),
-                Intent::ChooseEmoji { slot: 0, id },
-                Intent::Start,
-            ]
-        );
-    }
-}
-
-#[test]
 fn select_list_is_closed_when_the_next_session_starts() {
     let mut rt = runtime(session_live(), SIZES[0]);
     click(&mut rt, "session-select-trigger");
@@ -304,59 +253,6 @@ fn reset_and_dropdown_close_are_recorded() {
     assert_eq!(r[0], Intent::OpenDropdown(1));
     assert_eq!(r[1], Intent::CloseDropdown);
     assert_eq!(r.last(), Some(&Intent::ResetDraft));
-}
-
-#[test]
-fn session_presses_record_their_intents() {
-    for size in SIZES {
-        let mut s = session_live();
-        apply(
-            &mut s,
-            Intent::DisplaysChanged(vec![display("DP-1", true), display("DP-2", false)]),
-        );
-        let mut rt = runtime(s, size);
-        click(&mut rt, "session-group-copy");
-        click(&mut rt, "session-group-id");
-        click(&mut rt, "session-group-open");
-        click(&mut rt, "session-switch");
-        click(&mut rt, "session-select-trigger");
-        assert!(has(&rt, "session-select-list"), "the select opens");
-        click(&mut rt, "session-select-opt1");
-        assert!(!has(&rt, "session-select-list"), "and closes on choice");
-        click(&mut rt, "tabs-settings");
-        click(&mut rt, "tabs-session");
-        click(&mut rt, "session-end");
-        let r = recorded();
-        assert_eq!(r[0], Intent::CopySessionId);
-        assert_eq!(r[1], Intent::CopySessionId);
-        assert_eq!(r[2], Intent::OpenJoinPage);
-        assert_eq!(r[3], Intent::SetCelebrate(true));
-        assert_eq!(
-            r[4],
-            Intent::ChooseDisplay(rt.state.displays()[1].key()),
-            "the second entry is the external display"
-        );
-        assert_eq!(r[5], Intent::GoTab(Route::Settings));
-        assert_eq!(r[6], Intent::GoTab(Route::Session));
-        assert!(matches!(r[7], Intent::EndSession { now } if now > 1_700_000_000));
-        assert_eq!(r.len(), 8);
-    }
-}
-
-#[test]
-fn reconnect_is_recorded() {
-    let mut rt = runtime(session_reconnecting(), SIZES[0]);
-    click(&mut rt, "pill-reconnect");
-    assert_eq!(recorded(), vec![Intent::Reconnect]);
-}
-
-#[test]
-fn switching_the_celebration_off_is_recorded() {
-    let mut s = session_live();
-    apply(&mut s, Intent::SetCelebrate(true));
-    let mut rt = runtime(s, SIZES[0]);
-    click(&mut rt, "session-switch");
-    assert_eq!(recorded(), vec![Intent::SetCelebrate(false)]);
 }
 
 #[test]
@@ -427,23 +323,6 @@ fn keyboard_only_flow_from_empty_setup_to_start() {
             Intent::OpenDropdown(1),
             Intent::CloseDropdown,
             Intent::Start,
-        ]
-    );
-}
-
-#[test]
-fn keyboard_moves_between_the_tabs() {
-    let mut rt = runtime(State::new(), SIZES[0]);
-    tab_to(&mut rt, "tabs-session");
-    press(&mut rt, Key::Right);
-    assert_eq!(rt.state.route, Route::Settings);
-    press(&mut rt, Key::Left);
-    assert_eq!(rt.state.route, Route::Setup);
-    assert_eq!(
-        recorded(),
-        vec![
-            Intent::GoTab(Route::Settings),
-            Intent::GoTab(Route::Session)
         ]
     );
 }

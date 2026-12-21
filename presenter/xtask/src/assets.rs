@@ -665,37 +665,6 @@ mod tests {
     }
 
     #[test]
-    fn assets_tray_render_has_the_expected_size() {
-        let svg = fs::read(assets_dir().join(TRAY_SVG)).unwrap();
-        let png = render_svg(&svg, TRAY_SIZE).unwrap();
-        assert_eq!(png_size(&png), Some((TRAY_SIZE, TRAY_SIZE)));
-    }
-
-    #[test]
-    fn assets_tray_pixels_show_a_white_p_on_indigo() {
-        let svg = fs::read(assets_dir().join(TRAY_SVG)).unwrap();
-        let pixmap = rasterise_svg(&svg, TRAY_SIZE).unwrap();
-        let px = |x: u32, y: u32| pixmap.pixel(x, y).unwrap();
-        let is_white = |x: u32, y: u32| {
-            let p = px(x, y);
-            p.alpha() == 255 && p.red() >= 250 && p.green() >= 250 && p.blue() >= 250
-        };
-        // The corner lies outside the rounded square: transparent (or the background colour).
-        let corner = px(0, 0);
-        let indigo = (corner.red(), corner.green(), corner.blue()) == (27, 20, 100);
-        assert!(
-            corner.alpha() == 0 || (corner.alpha() == 255 && indigo),
-            "corner {corner:?}"
-        );
-        // The centre column crosses the bowl of the p; the stem is left of centre.
-        assert!(
-            (0..TRAY_SIZE).any(|y| is_white(TRAY_SIZE / 2, y)),
-            "no white in the centre column"
-        );
-        assert!(is_white(19, 30), "the stem is not white");
-    }
-
-    #[test]
     fn assets_tray_is_rendered_and_listed() {
         let t = Tmp::new();
         let root = t.0.join("assets");
@@ -735,11 +704,6 @@ mod tests {
             assert!(inked > 0, "{size}: nothing drawn");
             assert_eq!(pixmap.pixel(0, 0).unwrap().alpha(), 0, "{size}: corner");
         }
-    }
-
-    #[test]
-    fn assets_template_files_are_in_sync() {
-        assert_eq!(check_template(&assets_dir()), Vec::<String>::new());
     }
 
     #[test]

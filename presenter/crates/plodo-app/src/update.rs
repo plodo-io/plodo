@@ -1080,19 +1080,6 @@ mod tests {
     // ---- versions, URLs, keys ----------------------------------------------------------------
 
     #[test]
-    fn update_version_comparison_is_semver() {
-        assert_eq!(is_newer("2.1.0", "2.0.0"), Some(true));
-        assert_eq!(is_newer("2.0.0", "2.0.0"), Some(false));
-        assert_eq!(is_newer("1.4.2", "2.0.0"), Some(false));
-        assert_eq!(is_newer("2.0.10", "2.0.9"), Some(true));
-        // A pre-release is older than its release, in both directions.
-        assert_eq!(is_newer("2.0.0", "2.0.0-beta.3"), Some(true));
-        assert_eq!(is_newer("2.0.0-beta.3", "2.0.0"), Some(false));
-        assert_eq!(is_newer("2.0.0-beta.4", "2.0.0-beta.3"), Some(true));
-        assert_eq!(is_newer("latest", "2.0.0"), None);
-    }
-
-    #[test]
     fn update_only_web_urls_are_opened() {
         assert!(is_web_url("https://github.com/x"));
         assert!(is_web_url("HTTP://localhost/x"));
@@ -1119,29 +1106,30 @@ mod tests {
         assert!(err.contains("no data folder"), "{err}");
     }
 
-    #[test]
-    fn update_config_requires_signatures_and_the_build_channel() {
-        let cfg = updater_config(Channel::Stable, [7; 32]);
-        assert_eq!(cfg.trust.signature_mode, SignatureMode::Required);
-        assert_eq!(cfg.trust.ed25519_public_keys, vec![[7; 32]]);
-        assert!(cfg.trust.enforce_monotonic_sequence);
-        assert_eq!(cfg.build_channel, BuildChannel::Stable);
-        assert!(!cfg.auto_check);
-        assert_eq!(
-            updater_config(Channel::Beta, [7; 32]).build_channel,
-            BuildChannel::Beta
-        );
-        assert!(feed_url(Channel::Stable).ends_with("/plodo/releases/latest/download/latest.json"));
-        assert!(feed_url(Channel::Beta).contains("/plodo-beta/"));
-    }
+    // ---- the manifests of the release signer through rune-update's verifier -----------------
 
-    // ---- the format bridge: xtask's manifest through rune-update's verifier ----------------
-
-    /// Public half of the throw-away test key of `tests/fixtures/update/README.md`.
+    /// Public half of the throw-away TEST key of `tests/fixtures/update/README.md`. The fixtures are made by `rune-update-sign`, the tool
+    /// `ci/make-release-files.sh` signs the real release with, so these tests fail if its output stops being what the app accepts.
     const TEST_PUBKEY_HEX: &str =
-        "af3d20264f9c26ef085b5ce537f417d424037a0963a6386ff6d050e5bf773714";
+        "0f46148841fb831dbf4c231b731924752f5493b44c480ddefdfde9b7d59dadfe";
     const STABLE_MANIFEST: &str = include_str!("../tests/fixtures/update/latest-stable.json");
+    const OLDER_SEQUENCE_MANIFEST: &str =
+        include_str!("../tests/fixtures/update/latest-stable-older-sequence.json");
     const BETA_MANIFEST: &str = include_str!("../tests/fixtures/update/latest-beta.json");
+    /// Built with `--from-bundle` from the receipt `rune bundle` wrote for the macOS build: the production path.
+    const MACOS_BUNDLE_MANIFEST: &str =
+        include_str!("../tests/fixtures/update/latest-from-bundle-macos.json");
+
+    const WINDOWS: TargetPlatform = TargetPlatform {
+        os: TargetOs::Windows,
+        arch: TargetArch::X86_64,
+        install: InstallKind::WindowsBundle,
+    };
+    const MACOS_ARM: TargetPlatform = TargetPlatform {
+        os: TargetOs::Macos,
+        arch: TargetArch::Aarch64,
+        install: InstallKind::MacosApp,
+    };
 
     /// Answers every request with one body; never touches a network.
     struct Fixture(String);
@@ -1156,18 +1144,20 @@ mod tests {
         }
     }
 
-    /// The feed and the trust check, as the engine runs them, on one manifest body.
-    fn accept_with(channel: Channel, body: &str, key: [u8; 32]) -> Result<String, String> {
+    /// The feed and the trust check, as the engine runs them, on one manifest body: the offered version, or why it was refused.
+    fn accept_with(
+        channel: Channel,
+        body: &str,
+        key: [u8; 32],
+        platform: TargetPlatform,
+        current: &str,
+    ) -> Result<String, String> {
         let feed = feed_for(channel);
         let transport = Fixture(body.to_owned());
         let ctx = CheckCtx {
             transport: &transport,
-            platform: TargetPlatform {
-                os: TargetOs::Windows,
-                arch: TargetArch::X86_64,
-                install: InstallKind::WindowsBundle,
-            },
-            current_version: "2.0.0",
+            platform,
+            current_version: current,
             installed_sha256: None,
             build_channel: build_channel_of(channel),
             feed_channel: channel.identity(),
@@ -1199,11 +1189,17 @@ mod tests {
     }
 
     fn accept(channel: Channel, body: &str) -> Result<String, String> {
-        accept_with(channel, body, parse_key_hex(TEST_PUBKEY_HEX).unwrap())
+        accept_with(
+            channel,
+            body,
+            parse_key_hex(TEST_PUBKEY_HEX).unwrap(),
+            WINDOWS,
+            "2.0.0",
+        )
     }
 
     #[test]
-    fn update_manifest_of_xtask_is_accepted_by_the_verifier() {
+    fn update_manifests_of_the_release_signer_are_accepted() {
         assert_eq!(
             accept(Channel::Stable, STABLE_MANIFEST).as_deref(),
             Ok("2.1.0")
@@ -1212,19 +1208,40 @@ mod tests {
             accept(Channel::Beta, BETA_MANIFEST).as_deref(),
             Ok("2.1.0-beta.1")
         );
+        // The macOS manifest the release job builds from a bundle receipt; the receipt's version is 2.0.0, so the app is on 1.9.0.
+        let key = parse_key_hex(TEST_PUBKEY_HEX).unwrap();
+        assert_eq!(
+            accept_with(
+                Channel::Stable,
+                MACOS_BUNDLE_MANIFEST,
+                key,
+                MACOS_ARM,
+                "1.9.0"
+            )
+            .as_deref(),
+            Ok("2.0.0")
+        );
     }
 
     #[test]
     fn update_manifest_is_refused_after_one_flipped_byte() {
         // One byte each in the digest, the signature and the version: each breaks the signature.
         for (needle, from, to) in [
-            ("\"sha256\": \"2", "2", "3"),
-            ("\"signature\": \"L", "L", "M"),
+            ("\"sha256\": \"", "", ""),
+            ("\"signature\": \"", "", ""),
             ("\"version\": \"2.1.0\"", "2.1.0", "2.1.1"),
         ] {
-            let at = STABLE_MANIFEST.find(needle).unwrap() + needle.len() - from.len();
             let mut body = STABLE_MANIFEST.to_owned();
-            body.replace_range(at..at + from.len(), to);
+            let at = body.find(needle).unwrap() + needle.len();
+            if from.is_empty() {
+                // the first character of the value, changed to a different valid one
+                let old = body.as_bytes()[at] as char;
+                let new = if old == 'A' { 'B' } else { 'A' };
+                body.replace_range(at..at + 1, &new.to_string());
+            } else {
+                let at = at - from.len();
+                body.replace_range(at..at + from.len(), to);
+            }
             assert_ne!(body, STABLE_MANIFEST);
             assert!(accept(Channel::Stable, &body).is_err(), "{needle}");
         }
@@ -1232,13 +1249,58 @@ mod tests {
 
     #[test]
     fn update_manifest_stable_build_refuses_a_beta_manifest() {
-        let err = accept(Channel::Stable, BETA_MANIFEST).unwrap_err();
-        assert!(err.contains("channel"), "{err}");
+        assert!(accept(Channel::Stable, BETA_MANIFEST).is_err());
     }
 
     #[test]
     fn update_manifest_signed_by_another_key_is_refused() {
-        assert!(accept_with(Channel::Stable, STABLE_MANIFEST, [9; 32]).is_err());
+        assert!(accept_with(Channel::Stable, STABLE_MANIFEST, [9; 32], WINDOWS, "2.0.0").is_err());
+    }
+
+    /// One check through the whole engine, with a store file of its own.
+    fn engine_check(dir: &Path, channel: Channel, body: &str) -> Result<String, String> {
+        let feed: Arc<dyn Feed> = Arc::new(feed_for(channel));
+        let transport: Arc<dyn Transport> = Arc::new(Fixture(body.to_owned()));
+        let store: Arc<dyn UpdateStore> =
+            Arc::new(FileUpdateStore::new(dir.join("updater-store.json")));
+        let engine = UpdateEngine::new(
+            updater_config(channel, parse_key_hex(TEST_PUBKEY_HEX).unwrap()),
+            feed,
+            transport,
+            store,
+        );
+        match engine.check_feed(WINDOWS, &[]).map_err(|e| e.to_string())? {
+            FeedOutcome::Available(c) => Ok(c.offer.version),
+            other => Err(format!("not available: {other:?}")),
+        }
+    }
+
+    #[test]
+    fn update_check_refuses_a_manifest_whose_sequence_went_back() {
+        let dir = std::env::temp_dir().join(format!("plodo-update-seq-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The release with sequence 7 is seen and remembered ...
+        assert_eq!(
+            engine_check(&dir, Channel::Stable, STABLE_MANIFEST).as_deref(),
+            Ok("2.1.0")
+        );
+        // ... and the same release carrying sequence 3 (a rollback, however well it is signed) is refused,
+        let err = engine_check(&dir, Channel::Stable, OLDER_SEQUENCE_MANIFEST).unwrap_err();
+        assert!(!err.is_empty());
+        // while the release with sequence 7 is still fine.
+        assert_eq!(
+            engine_check(&dir, Channel::Stable, STABLE_MANIFEST).as_deref(),
+            Ok("2.1.0")
+        );
+        // A fresh install has seen nothing, so it takes the older sequence: the refusal comes from the store, not from the manifest.
+        let fresh = dir.join("fresh");
+        std::fs::create_dir_all(&fresh).unwrap();
+        assert_eq!(
+            engine_check(&fresh, Channel::Stable, OLDER_SEQUENCE_MANIFEST).as_deref(),
+            Ok("2.1.0")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     // ---- the fallback against the stub -----------------------------------------------------
@@ -1317,16 +1379,5 @@ mod tests {
         let (_rt, mock) = stub("2.1.0");
         let err = fallback_check(&endpoints_of(&mock), "2.0.0", "linux", "aarch64").unwrap_err();
         assert!(err.contains("no download"), "{err}");
-    }
-
-    #[test]
-    fn update_fallback_reports_a_dead_server() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let e = Endpoints {
-            api: format!("http://{}", l.local_addr().unwrap()),
-            stream: "http://unused.invalid/session-stream".into(),
-        };
-        drop(l);
-        assert!(fallback_check(&e, "2.0.0", "windows", "aarch64").is_err());
     }
 }

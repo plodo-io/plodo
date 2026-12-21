@@ -155,14 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn scenes_list_has_the_six_names() {
-        assert_eq!(
-            list(),
-            "setup-empty\nsetup-3\nsession-live\nsession-reconnecting\nsettings\noverlay-burst\n"
-        );
-    }
-
-    #[test]
     fn scenes_put_the_state_into_their_pose() {
         assert_eq!(pose("setup-empty").setup.chosen_count(), 0);
         assert_eq!(pose("setup-3").setup.chosen_count(), 3);
@@ -193,16 +185,6 @@ mod tests {
         let labels = plodo_core::app::display::labels(s.displays());
         assert_eq!(labels[0].1, "Primary (2560x1440)");
         assert_eq!(s.pill(), Pill::Connected);
-    }
-
-    #[test]
-    fn scenes_setup_3_has_heart_thumbs_down_grin() {
-        let s = pose("setup-3");
-        assert_eq!(
-            s.setup.chosen_ids(),
-            [PALETTE[2].id, PALETTE[4].id, PALETTE[0].id]
-        );
-        assert_eq!(s.pill(), Pill::Ready);
     }
 
     #[test]

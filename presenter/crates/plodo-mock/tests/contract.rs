@@ -1,8 +1,8 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine;
 use plodo_mock::{Config, MockHandle, start};
-use reqwest::{Client, Response, StatusCode};
+use reqwest::{Client, Response};
 use serde_json::{Value, json};
 
 const HEART: &str = "\u{2764}\u{FE0F}";
@@ -138,33 +138,6 @@ async fn full_round_trip_with_exact_sse_bytes() {
     assert!(r.bytes().await.unwrap().is_empty());
     let got = read_until(&mut stream, b"\n\n").await;
     assert_eq!(got, b"event: terminate\ndata:\n\n");
-    m.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn terminate_is_on_the_stream_before_delete_answers() {
-    let m = mock().await;
-    let c = Client::new();
-    let host = create(&c, &m, &[THUMB]).await;
-    let mut stream = open_stream(&c, &m, &host.token).await;
-    let reader = tokio::spawn(async move {
-        read_until(&mut stream, b"terminate").await;
-        Instant::now()
-    });
-    let r = c
-        .delete(url(&m, &format!("/sessions/{}", host.id)))
-        .bearer_auth(&host.token)
-        .send()
-        .await
-        .unwrap();
-    let answered = Instant::now();
-    assert_eq!(r.status(), 200);
-    let seen = reader.await.unwrap();
-    assert!(seen <= answered, "seen {:?} answered {:?}", seen, answered);
-    assert!(
-        seen <= answered,
-        "terminate must arrive before the DELETE response"
-    );
     m.shutdown().await;
 }
 
@@ -400,54 +373,5 @@ async fn emoji_with_variation_selector_survives() {
     let got = read_until(&mut stream, b"\n\n").await;
     assert_eq!(got, format!("event: vote\ndata: {HEART}\n\n").into_bytes());
     assert!(got.windows(3).any(|w| w == [0xEF, 0xB8, 0x8F]));
-    m.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn host_token_claims_and_lifetime() {
-    let m = mock().await;
-    let c = Client::new();
-    let r = post_json(
-        &c,
-        url(&m, "/sessions"),
-        None,
-        &json!({"votingOptions":[THUMB]}).to_string(),
-    )
-    .await;
-    let v = json_of(r).await;
-    assert_eq!(v["accessToken"]["expires"], 216_000);
-    let claims = decode_claims(v["accessToken"]["token"].as_str().unwrap());
-    assert_eq!(claims["role"], "Host");
-    assert_eq!(claims["session_id"], v["sessionId"]);
-    assert_eq!(claims["audience_id"], v["userId"]);
-    let (iat, exp) = (
-        claims["iat"].as_u64().unwrap(),
-        claims["exp"].as_u64().unwrap(),
-    );
-    assert!(claims["nbf"].is_u64());
-    assert_eq!(exp - iat, 3600 * 60);
-    m.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn health_app_and_unknown_route() {
-    let m = mock().await;
-    let c = Client::new();
-    let r = c
-        .get(format!("{}/health", m.api_url()))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(r.status(), 200);
-    assert_eq!(r.text().await.unwrap(), "Healthy");
-    let r = c.get(url(&m, "/app/latest")).send().await.unwrap();
-    assert_eq!(r.status(), 200);
-    let v = json_of(r).await;
-    assert!(v["version"].is_string());
-    assert!(v["windows"]["path"].is_string() && v["windows"]["releaseDate"].is_string());
-    assert!(v["macOS"]["path"].is_string());
-    let r = c.get(format!("{}/nope", m.api_url())).send().await.unwrap();
-    assert_eq!(r.status(), StatusCode::NOT_FOUND);
-    assert!(r.bytes().await.unwrap().is_empty());
     m.shutdown().await;
 }

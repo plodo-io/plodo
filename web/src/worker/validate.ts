@@ -68,6 +68,3 @@ export async function readJson(request: Request): Promise<unknown | undefined> {
     return undefined;
   }
 }
-
-/** `latest` or a release tag: it goes into a GitHub URL, so it starts with a letter or digit and has no `..`. */
-export const APP_VERSION_RE = /^(latest|[A-Za-z0-9](?!.*\.\.)[A-Za-z0-9._-]{0,39})$/;

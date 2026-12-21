@@ -261,23 +261,6 @@ mod tests {
     }
 
     #[test]
-    fn motion_is_deterministic_and_frame_rate_independent() {
-        let a = Flight::spawn(
-            "❤️",
-            3.0,
-            1000.0,
-            700.0,
-            [0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.5, 0.3],
-        );
-        let b = a.clone();
-        for hz in [30.0_f64, 60.0, 144.0] {
-            let t = 3.0 + (1.7 * hz).round() / hz; // a moment every rate lands on
-            assert_eq!(flight_pose(&a, t), flight_pose(&b, t));
-        }
-        assert_eq!(flight_pose(&a, 4.7), flight_pose(&b, 4.7));
-    }
-
-    #[test]
     fn motion_randoms_shape_the_flight_inside_their_ranges() {
         for k in 0..=10 {
             let v = f64::from(k) / 10.0;

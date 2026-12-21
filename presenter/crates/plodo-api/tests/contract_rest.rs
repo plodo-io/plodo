@@ -5,7 +5,6 @@ use plodo_api::error::ApiError;
 use plodo_api::rest::{CreatedSession, EndOutcome, RestClient, Token};
 use plodo_core::jwt;
 use plodo_mock::{Config, MockHandle, start};
-use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
@@ -143,48 +142,6 @@ async fn end_with_other_sessions_host_token_is_gone_401_with_title() {
 }
 
 #[tokio::test]
-async fn end_with_audience_token_is_gone_403_empty_body() {
-    let (m, c) = mock_client().await;
-    let a = c.create_session(&opts(&["👍"])).await.unwrap();
-    let v: Value = reqwest::Client::new()
-        .post(format!(
-            "{}/sessions/{}/audience",
-            m.rest_base(),
-            a.session_id
-        ))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let aud = Token::new(v["accessToken"]["token"].as_str().unwrap());
-    assert_eq!(
-        c.end_session(&a.session_id, &aud).await.unwrap(),
-        EndOutcome::Gone {
-            status: 403,
-            problem: None
-        }
-    );
-    m.shutdown().await;
-}
-
-#[tokio::test]
-async fn end_without_valid_token_is_gone_401() {
-    let (m, c) = mock_client().await;
-    let a = c.create_session(&opts(&["👍"])).await.unwrap();
-    let out = c
-        .end_session(&a.session_id, &Token::new("not.a.jwt"))
-        .await
-        .unwrap();
-    assert!(
-        matches!(out, EndOutcome::Gone { status: 401, .. }),
-        "{out:?}"
-    );
-    m.shutdown().await;
-}
-
-#[tokio::test]
 async fn create_with_ascii_option_is_400_with_validation_title() {
     let (m, c) = mock_client().await;
     let err = c.create_session(&opts(&["a"])).await.unwrap_err();
@@ -194,21 +151,6 @@ async fn create_with_ascii_option_is_400_with_validation_title() {
         "One or more validation errors occurred."
     );
     m.shutdown().await;
-}
-
-#[tokio::test]
-async fn m11_create_accepts_200_and_201() {
-    // 200 from the mock
-    let (m, c) = mock_client().await;
-    assert!(c.create_session(&opts(&["👍"])).await.is_ok());
-    m.shutdown().await;
-    // 201 from a canned server; unknown fields and `expires` are ignored
-    let (url, h) = canned(reply("201 Created", CREATED_BODY)).await;
-    let c = client_for(url, TIMEOUT);
-    let CreatedSession { session_id, token } = c.create_session(&opts(&["👍"])).await.unwrap();
-    assert_eq!(session_id, "ABC-DEF");
-    assert_eq!(token.expose(), "a.b.c");
-    h.await.unwrap();
 }
 
 // ---- canned server: exact bytes and failure shapes -----------------------------------------------

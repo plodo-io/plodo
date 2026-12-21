@@ -91,18 +91,4 @@ mod tests {
         assert_eq!(p.title.as_deref(), Some("T"));
         assert_eq!(p.status, Some(404));
     }
-
-    #[test]
-    fn user_message_prefers_title() {
-        let e = ApiError::Status {
-            status: 500,
-            problem: ProblemDetails::parse(br#"{"title":"Boom"}"#),
-        };
-        assert_eq!(e.user_message(), "Boom");
-        let e = ApiError::Status {
-            status: 500,
-            problem: None,
-        };
-        assert!(!e.user_message().is_empty());
-    }
 }

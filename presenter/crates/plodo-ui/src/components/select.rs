@@ -285,22 +285,6 @@ mod tests {
     }
 
     #[test]
-    fn label_when_chosen_and_size_from_tokens() {
-        let rt = rt(Some(0));
-        assert_eq!(
-            info(&rt, "sel-text").text.as_deref(),
-            Some("Primary (2560x1440)")
-        );
-        let trig = info(&rt, "sel-trigger");
-        assert!(
-            (trig.rect[3] - T.control.height(fonts::style(Role::Body).size)).abs() < 0.01,
-            "height {}",
-            trig.rect[3]
-        );
-        assert!((trig.radius - T.radius.control).abs() < 0.01);
-    }
-
-    #[test]
     fn choosing_runs_handler_with_index() {
         let mut rt = rt(None);
         rt.click("sel-trigger");

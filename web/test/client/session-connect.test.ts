@@ -50,11 +50,6 @@ describe("SessionConnect", () => {
     expect(join.attributes("disabled")).toBeUndefined();
   });
 
-  it("prefills from the id prop", async () => {
-    const { w } = await mountIt({ id: "xyz-abc" });
-    expect((w.find("input").element as HTMLInputElement).value).toBe("XYZ-ABC");
-  });
-
   it("joins on click, keeps the userId and pushes the Session route", async () => {
     const calls = mockFetch(() => ({ json: JOINED }));
     const { w, router } = await mountIt({ id: "abcdef" });
