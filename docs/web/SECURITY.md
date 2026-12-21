@@ -12,7 +12,7 @@ tested**: the capacity figures below are derived from the code and from Cloudfla
 | Audience member | An Audience token: vote in one session | Send votes (10 a second each) |
 | Presenter | A Host token: read the stream and end one session | Open up to 100 streams |
 
-A session code is 8 characters from a 34-letter alphabet (`XXXX-XXXX`, 40.7 bits; it was 6 characters and 30.5 bits in the first version of this review). It is a join code, not a secret: it only ever lets someone vote.
+A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes, 30.5 bits). The length is a product decision (usability over security: a code is read out and typed in a hall); an 8-character code was tried and reverted. It is a join code, not a secret: it only ever lets someone vote.
 
 ## Algorithms
 
@@ -37,8 +37,8 @@ A session code is 8 characters from a 34-letter alphabet (`XXXX-XXXX`, 40.7 bits
     a host token. A host token is also useless against a later session that reuses its code (the epoch differs).
 - **Session codes**: there is no nanoid dependency. `generateSessionId` does what nanoid's `customAlphabet` does: bytes from
   `crypto.getRandomValues`, a byte is used only if it is below 238 (the largest multiple of 34 within a byte), so all 34 characters are
-  equally likely. Tests check the alphabet, the format, that 20,000 codes contain no repeat, that each character's count is within 5.5
-  standard deviations of equal, and that refused bytes are skipped. 8 characters of 34 is 1.8e12 codes (40.7 bits). The `Math.random` family is not
+  equally likely. Tests check the alphabet, the format, that 20,000 codes contain at most a couple of repeats (the birthday bound), that each character's count is within 5.5
+  standard deviations of equal, and that refused bytes are skipped. 6 characters of 34 is 1.5e9 codes (30.5 bits); `CODE_LENGTH` in `ids.ts`, `code.ts` and the regexes is the one place to change it. The `Math.random` family is not
   used anywhere. User, audience and epoch ids are `crypto.randomUUID` (122 random bits).
 - **Vote limits**: token buckets, O(1) per vote, in memory in the Durable Object.
 - **Presenter**: tokens live in the operating system's credential store and never in the preferences file; every log line passes a mask
@@ -61,7 +61,7 @@ A session code is 8 characters from a 34-letter alphabet (`XXXX-XXXX`, 40.7 bits
 | 10 | Low | The README told developers to use `local-secret-change-me` as `JWT_SECRET`, which is not valid base64, so every token request failed. | It now generates one with `openssl rand -base64 48`. |
 | 11 | Low | A release build would send its bearer token over plain `http` if `PLODO_API` or `PLODO_STREAM` said so. | Release builds accept `http` only for this machine (`localhost`, `127.0.0.1`, `::1`); debug builds are unchanged. |
 | 12 | High (availability) | **The production download buttons broke.** GitHub made the `web-v1.0.0` release "latest" even with `--latest=false`, and `/v1/app/latest` reads the repo's latest release. | `v1.0.1` was set as latest again; web releases are now published as pre-releases, which can never be "latest"; both smoke tests check `/v1/app/latest`. |
-| 13 | High | **Session codes were short enough to find by guessing.** 6 characters is 1.5e9 codes; a few hundred thousand sources at 30 misses a minute would find some live session every few minutes and could then flood it with votes. | 8 characters: 1.8e12 codes (1,200 times more). Nothing else in the contract ties clients to 6 characters; the web client's input and the presenter's display take 9 characters with the dash. |
+| 13 | Medium (accepted) | **Session codes are short enough to find by guessing with enough sources.** An 8-character code (1.8e12) was implemented and then reverted by decision: usability over security. | Kept at 6 characters. The guessing is limited by the per-client-key miss limit (30 a minute, per /64 for IPv6), by what a code allows (voting only, at 10 a second per member and 800 a second per session), and by the other measures in this table. If abuse shows up: raise `CODE_LENGTH` to 8 (a one-line change in two places), lower the miss limit, or add a presenter-set PIN. |
 | 14 | Medium | **The audience could be filled.** Anyone with a code could join 5,000 times and every later person got "not found". | The audience is no longer stored at all: a token is valid if it is signed, names the session and carries its epoch. Joining writes nothing and no number of joins fills anything. The per-member bucket map is bounded (10,000, oldest dropped) and the session vote budget still holds when ids are rotated. |
 | 15 | Medium | **Rate limits per IPv6 address limit nobody**: one subscriber holds a /64 (2^64 addresses). | Client keys are the /64 for IPv6 (and the IPv4 address for IPv4 and IPv4-mapped IPv6). |
 | 16 | Medium | **Junk sessions stayed until their expiry** (60 hours), so a flood of creates could pile up storage and alarms. | A session whose presenter never opens the stream is deleted after 15 minutes (`UNACTIVATED_MINUTES`); a real presenter does that within seconds. |
@@ -76,11 +76,13 @@ A session code is 8 characters from a 34-letter alphabet (`XXXX-XXXX`, 40.7 bits
 - **Joining is anonymous and not limited per address on success** (a conference shares one address among hundreds). Someone who knows a
   code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
   audience prove something there is no better answer; the length of the code is the defence.
-- **Code guessing**: 40.7 bits. At 30 misses a minute per client key, 100 live sessions and an attacker holding 100,000 distinct keys
-  (a botnet, or IPv6 /64s), one live session is found about every 100 hours. A single address needs about a thousand years.
+- **Code guessing**: 30.5 bits, so this is a real limit and not a wall. At 30 misses a minute per client key and 100 live sessions: a single
+  address needs about a year to hit one; an attacker holding 100,000 distinct keys (a botnet, or IPv6 /64s) hits one live session about
+  every 5 minutes. What they get is the right to vote in that session, within the limits above; the presenter's screen shows the votes and
+  the presenter can end the session. That is the price of a code people can type; see finding 13 for the levers.
 - **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
   one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 15
-  minutes, nothing fills, no id space runs out: 30 million junk sessions occupy 0.002% of the codes) but does not make it free. The
+  minutes, nothing fills, no id space runs out: 30 million junk sessions, a botnet creating two million a minute for the 15 minutes they live, occupy about 2% of the codes, and a create that meets an occupied code retries up to 6 times, so it fails with a chance of about 1e-10) but does not make it free. The
   defence for that belongs at the Cloudflare edge and needs account settings, not code: a rate limiting rule on the zone for
   `POST /v1/sessions` and `POST /v1/sessions/*/audience` (for example 10 requests per 10 seconds per IP, block for 10 minutes), Bot Fight
   Mode, and a billing alert. Requests blocked by a zone rule do not reach the Worker and are not billed as Worker requests.

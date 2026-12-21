@@ -128,10 +128,10 @@ describe("the audience is not stored", () => {
 });
 
 describe("session codes", () => {
-  it("look like XXXX-XXXX from the alphabet without 0 and O", () => {
+  it("look like XXX-XXX from the alphabet without 0 and O", () => {
     expect(ID_ALPHABET).toHaveLength(34);
     expect(ID_ALPHABET).not.toMatch(/[0O]/);
-    expect(CODE_LENGTH).toBe(8);
+    expect(CODE_LENGTH).toBe(6);
     for (let i = 0; i < 200; i++) expect(generateSessionId()).toMatch(ID_RE);
   });
 
@@ -139,13 +139,16 @@ describe("session codes", () => {
     const n = 20_000;
     const counts = new Map<string, number>();
     const seen = new Set<string>();
+    let collisions = 0;
     for (let i = 0; i < n; i++) {
       const id = generateSessionId();
+      if (seen.has(id)) collisions++;
       seen.add(id);
       for (const c of id.replace("-", "")) counts.set(c, (counts.get(c) ?? 0) + 1);
     }
-    expect(seen.size).toBe(n); // 20,000 of 1.8e12: a repeat has a chance of about 1e-4
-    const expected = (n * 8) / 34;
+    // 20,000 of 1.5e9 codes: about 0.13 repeats are expected (birthday bound), so a handful would mean a broken generator
+    expect(collisions).toBeLessThanOrEqual(3);
+    const expected = (n * 6) / 34;
     const sigma = Math.sqrt(expected * (1 - 1 / 34));
     for (const c of ID_ALPHABET) expect(Math.abs((counts.get(c) ?? 0) - expected), c).toBeLessThan(5.5 * sigma);
   });
@@ -161,7 +164,7 @@ describe("session codes", () => {
       }
       return Uint8Array.from({ length: n }, (_, i) => i);
     });
-    expect(code.startsWith("1234-")).toBe(true); // bytes 0..3 -> '1','2','3','4', after the four refused ones
+    expect(code).toBe("123-456"); // bytes 0..5 -> '1'..'6', after the four refused ones
     expect(code).toMatch(ID_RE);
   });
 });
@@ -196,7 +199,7 @@ describe("the rate-limit key", () => {
     const prefix = `2001:db8:${Math.floor(Math.random() * 0xffff).toString(16)}:${Math.floor(Math.random() * 0xffff).toString(16)}`;
     let last = 0;
     for (let i = 0; i < 31; i++) {
-      last = (await call("/v1/sessions/ZZZZ-ZZZZ/audience", { method: "POST", headers: { "CF-Connecting-IP": `${prefix}::${i + 1}` } })).status;
+      last = (await call("/v1/sessions/ZZZ-ZZZ/audience", { method: "POST", headers: { "CF-Connecting-IP": `${prefix}::${i + 1}` } })).status;
     }
     expect(last).toBe(429);
   });
