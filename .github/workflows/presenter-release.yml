@@ -20,8 +20,11 @@
 # Needs the secret UPDATE_SIGNING_KEY (base64 Ed25519 seed) in the environment `presenter-release`; its public half is
 # `PUBLIC_KEY_HEX` in presenter/crates/plodo-app/src/update.rs. `presenter/ci/setup-update-key.sh` creates both.
 #
-# macOS builds are signed ad hoc and Windows builds are not signed: there is no Apple Developer ID or Windows certificate yet, so the
-# first install shows Gatekeeper / SmartScreen. Updates are fetched by the app itself and do not.
+# Signing. With the secrets APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_SIGN_IDENTITY ("Developer ID Application: Name (TEAMID)"),
+# APPLE_NOTARY_KEY_P8_BASE64, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID in the repository, the macOS app and dmg are signed with the
+# Developer ID and notarized, and Gatekeeper opens them without a warning. Without them the app is signed ad hoc and the first start must be
+# confirmed by hand (the dmg has a note that says how; docs/presenter/RELEASING.md). Windows builds are not signed (no certificate yet):
+# SmartScreen warns on the setup. Updates are fetched by the app itself and show neither.
 name: presenter-release
 
 on:
@@ -100,8 +103,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-arm64, os: macos-15, arch: aarch64, icon: packaging/plodo.icns, formats: 'app,app-zip', sign: '--sign-identity -' }
-          - { name: windows-x64, os: windows-2025, arch: x86_64, icon: packaging/plodo.ico, formats: 'win-zip,win-setup', sign: '' }
+          - { name: macos-arm64, os: macos-15, arch: aarch64, icon: packaging/plodo.icns, formats: 'app,app-zip' }
+          - { name: windows-x64, os: windows-2025, arch: x86_64, icon: packaging/plodo.ico, formats: 'win-zip,win-setup' }
     defaults:
       run:
         shell: bash
@@ -134,16 +137,59 @@ jobs:
           awk -v v="${{ needs.plan.outputs.version }}" '!d && /^version = /{print "version = \"" v "\""; d=1; next} {print}' Cargo.toml > Cargo.toml.new
           mv Cargo.toml.new Cargo.toml
           grep -m1 '^version = ' Cargo.toml
+      - name: Developer ID certificate (macOS; only when the secrets exist)
+        id: signing
+        # Without the secrets the app is signed ad hoc and macOS asks people to confirm the first start (the dmg says how). With them
+        # the app and the dmg are signed with the Developer ID and notarized, and Gatekeeper opens them silently.
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+        run: |
+          if [ "$RUNNER_OS" != macOS ] || [ -z "$APPLE_CERT_P12_BASE64" ] || [ -z "$APPLE_SIGN_IDENTITY" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"; echo "No Developer ID secrets (or not macOS): ad hoc signature."; exit 0
+          fi
+          keychain="$RUNNER_TEMP/build.keychain-db"; pass="$(uuidgen)"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          base64 --decode <<< "$APPLE_CERT_P12_BASE64" > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm -f "$RUNNER_TEMP/cert.p12"
+          if [ -n "$APPLE_NOTARY_KEY_P8_BASE64" ]; then
+            base64 --decode <<< "$APPLE_NOTARY_KEY_P8_BASE64" > "$RUNNER_TEMP/notary-key.p8"
+            echo "notary=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Bundle
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          NOTARY: ${{ steps.signing.outputs.notary }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
+          sign=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            if [ "$SIGNED" = true ]; then sign=(--sign-identity "$APPLE_SIGN_IDENTITY"); else sign=(--sign-identity -); fi
+          fi
           rune bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --version "${{ needs.plan.outputs.version }}" \
             --name plodo --id io.plodo.presenter --icon "${{ matrix.icon }}" \
-            --format "${{ matrix.formats }}" ${{ matrix.sign }} --out-dir "$RUNNER_TEMP/out"
+            --format "${{ matrix.formats }}" ${sign[@]+"${sign[@]}"} --out-dir "$RUNNER_TEMP/out"
           ls -l "$RUNNER_TEMP/out"
       - name: Disk image (macOS)
-        # The dmg is made here, not by rune: it gets the square logo as the icon of the mounted volume and a link to /Applications.
+        # The dmg is made here, not by rune: it gets the square logo as the icon of the mounted volume and a link to /Applications, and
+        # with the Developer ID secrets it is signed and notarized (ci/make-dmg.sh).
         if: ${{ runner.os == 'macOS' }}
+        env:
+          APPLE_SIGN_IDENTITY: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_SIGN_IDENTITY || '' }}
+          APPLE_NOTARY_KEY: ${{ steps.signing.outputs.notary == 'true' && format('{0}/notary-key.p8', runner.temp) || '' }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           ci/make-dmg.sh "$RUNNER_TEMP/out/plodo.app" "$RUNNER_TEMP/out/plodo-macos-${{ matrix.arch }}.dmg" "${{ matrix.icon }}"
           rm -rf "$RUNNER_TEMP/out/plodo.app"
@@ -220,4 +266,5 @@ jobs:
         run: |
           # A normal release marked latest: `releases/latest/download/latest.json` is where the app looks. Creating it creates the tag
           # at the commit that was tested.
-          gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest --generate-notes --title "plodo $TAG"
+          gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest --generate-notes --title "plodo $TAG" \
+            --notes "**macOS:** the app is not signed with an Apple Developer ID yet. On the first start click Done on the warning, then System Settings, Privacy & Security, Open Anyway. **Windows:** SmartScreen may warn: More info, Run anyway. Updates the app fetches itself ask for nothing."

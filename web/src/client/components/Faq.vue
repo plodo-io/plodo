@@ -26,6 +26,10 @@ const items = [
     text: "They open this page on a phone, tablet or laptop and type the code into the <a href='#/start' data-scroll='join'>join box</a>. They do not need an account or an app.",
   },
   {
+    title: "macOS will not open the app. What do I do?",
+    text: "plodo is not signed with an Apple Developer ID yet, so macOS asks you to confirm the first start. Drag plodo to Applications and open it; when macOS says it cannot verify it, click Done. Then open System Settings, Privacy &amp; Security, scroll down to &ldquo;plodo was blocked&rdquo; and click Open Anyway. You do this once: later updates are fetched by the app itself. On Windows, SmartScreen may show &ldquo;Windows protected your PC&rdquo;: click More info, then Run anyway.",
+  },
+  {
     title: "Does it work with Keynote and PowerPoint?",
     text: "The emoji float above your slideshow and leave focus and clicks alone. We have tested it with Keynote and PowerPoint on macOS.",
   },

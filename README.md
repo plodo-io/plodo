@@ -26,6 +26,10 @@ The download buttons on [plodo.io](https://www.plodo.io) link to the latest rele
 Windows. The app updates itself from the same releases (tray menu, *Check for updates*); `docs/presenter/RELEASING.md` explains how.
 The first release of the Rust presenter has not been published yet; until it is, build it from `presenter/` (see below).
 
+**macOS asks you to confirm the first start.** The app is not signed with an Apple Developer ID yet. Open it from Applications, click Done on
+the warning, then System Settings, Privacy & Security, *Open Anyway* (or, once, `xattr -dr com.apple.quarantine /Applications/plodo.app`).
+Windows may show SmartScreen: *More info*, *Run anyway*. Updates the app fetches itself do not ask again.
+
 ## What is in this repository
 
 | Folder | What it is |

@@ -83,12 +83,22 @@ PLODO_UPDATE_FEED=http://127.0.0.1:8099/latest.json PLODO_UPDATE_PUBKEY=<public 
 Click *Check for updates* in the tray menu. `~/.local/share/plodo-presenter/logs/plodo.log` (Windows: `%LOCALAPPDATA%\plodo-presenter`)
 and `updater-store.json` show what happened: after a verified check the store holds the manifest's sequence.
 
+## Signing and notarization (what is needed to remove the macOS warning)
+
+Without an Apple Developer ID macOS (Gatekeeper) blocks the downloaded app until the user confirms it once; the dmg carries a note that says
+how, and the site's FAQ and the README explain it. To remove the warning, enrol in the Apple Developer Program (about 99 USD a year), and put
+these secrets in the repository (Settings, Secrets and variables, Actions): `APPLE_CERT_P12_BASE64` (a *Developer ID Application* certificate
+exported with its private key as .p12, base64), `APPLE_CERT_PASSWORD`, `APPLE_SIGN_IDENTITY` (for example
+`Developer ID Application: Name (TEAMID)`), and for notarization an App Store Connect API key: `APPLE_NOTARY_KEY_P8_BASE64`,
+`APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`. `presenter-release` then imports the certificate into a temporary keychain, signs the app
+with it (rune bundle), and `ci/make-dmg.sh` signs, notarizes and staples the dmg. Without the secrets nothing changes (ad hoc signature, note
+in the dmg). **This path has not been run**: it needs the credentials, which this repository does not have. Windows is the same story with a
+code-signing certificate (`WINDOWS_SIGN_*` variables of `rune bundle`): SmartScreen warns on the setup until then.
+
 ## Not done
 
-- **Signing certificates.** macOS builds are signed ad hoc (no Developer ID, no notarization): the first install needs the Gatekeeper
-  bypass (right-click, Open). Windows builds are unsigned: SmartScreen warns. Updates fetched by the app itself do not show either
-  warning. Add the identities through the environment variables of `rune bundle` (`APPLE_SIGN_IDENTITY`, `APPLE_NOTARY_*`,
-  `WINDOWS_SIGN_*`) when they exist.
+- **Signing certificates.** macOS builds are signed ad hoc (no Developer ID, no notarization) and Windows builds are unsigned: see the
+  section above. Updates fetched by the app itself show neither warning.
 - **Linux** has no installer and no self-update.
 - **The whole path has been tried on one Mac only**, against a local server (the check, the signature and the sequence record). The
   download, the install and the restart on macOS and Windows, and a release from the workflow, have not been seen working.
