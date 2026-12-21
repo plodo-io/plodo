@@ -15,11 +15,10 @@ publish = false
 [workspace.dependencies]
 base64 = "0.23.1"
 futures-util = "0.3.34"
-plodo-api = { version = "2.0.0-dev.0", path = "crates/plodo-api" }
-plodo-core = { version = "2.0.0-dev.0", path = "crates/plodo-core" }
-plodo-legacy = { version = "2.0.0-dev.0", path = "crates/plodo-legacy" }
-plodo-mock = { version = "2.0.0-dev.0", path = "crates/plodo-mock" }
-plodo-ui = { version = "2.0.0-dev.0", path = "crates/plodo-ui" }
+plodo-api = { path = "crates/plodo-api" }
+plodo-core = { path = "crates/plodo-core" }
+plodo-mock = { path = "crates/plodo-mock" }
+plodo-ui = { path = "crates/plodo-ui" }
 reqwest = { version = "0.13.5", default-features = false }
 serde = "1.0.230"
 serde_json = "1.0.157"
