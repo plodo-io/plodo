@@ -1,4 +1,4 @@
-//! The app: `run()` follows plan 4.2: the legacy shim, the one update and installer entry call,
+//! The app: `run()` follows plan 4.2: the one update and installer entry call,
 //! single instance, then the app (window, tray, hide-to-tray).
 
 use std::cell::Cell;
@@ -336,13 +336,7 @@ fn install_in_order(ctx: &Install, steps: &[Installer]) {
 pub fn run() {
     log::init_early();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // 1. Windows only: electron-updater starts our setup.exe with NSIS arguments. Re-exec with the
-    //    few arguments the shim allows; exit with the child's code.
-    #[cfg(windows)]
-    if let Some(code) = plodo_legacy::run_legacy_shim(&mut crate::win::WinEnv, &args) {
-        std::process::exit(code);
-    }
-    // 2. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2). On
+    // 1. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2). On
     //    Windows the host config carries the product (R5-3); it needs rune-update's `win-install`.
     let host = ApplyHostConfig::new(data_dir);
     #[cfg(windows)]
@@ -357,12 +351,12 @@ pub fn run() {
         return;
     }
     let tooling = is_tooling_invocation(&args);
-    // 3. One instance. Windows and Linux: a second launch is forwarded and returns false. macOS
+    // 2. One instance. Windows and Linux: a second launch is forwarded and returns false. macOS
     //    from a bundle: true, Launch Services sends a reopen to the running app instead.
     if !tooling && !rune::single_instance(APP_ID) {
         return;
     }
-    // 4. The app.
+    // 3. The app.
     let ready = Arc::new(AtomicBool::new(false));
     #[allow(unused_mut, reason = "the next wave attaches the overlay here")]
     let mut app = build_app();

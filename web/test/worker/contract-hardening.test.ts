@@ -1,11 +1,11 @@
 /**
- * Hardening beyond the .NET contract (docs/web/SECURITY.md): things the old API did not do and a client never meets, each
- * closing a way to hurt the service from outside.
+ * Hardening (docs/web/SECURITY.md): things a client never meets, each closing a way to hurt the service from outside.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { call, createSession, joinSession, postJson, problem, sessionStub, vote, TEST_SECRET } from "./helpers";
 import { issueToken } from "../../src/worker/jwt";
+import { parseDownloads } from "../../src/worker/app";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,25 +46,10 @@ describe("request bodies are bounded", () => {
 
 describe("paths", () => {
   it("a malformed percent-encoding is a 404, not a server error", async () => {
-    for (const path of ["/v1/sessions/%E0%A4%A", "/v1/sessions/%/audience", "/v1/sessions/%zz/votes", "/v1/app/%"]) {
-      const res = await call(path, { method: path.includes("/app/") ? "GET" : "POST" });
+    for (const path of ["/v1/sessions/%E0%A4%A", "/v1/sessions/%/audience", "/v1/sessions/%zz/votes"]) {
+      const res = await call(path, { method: "POST" });
       expect(res.status, path).toBe(404);
     }
-  });
-
-  it("a version with .. or a leading dot never reaches GitHub (404)", async () => {
-    for (const v of ["1.0..1", "v1..", ".hidden", "-x"]) {
-      const res = await call(`/v1/app/${encodeURIComponent(v)}`);
-      expect(res.status, v).toBe(404);
-    }
-  });
-
-  it("unknown app versions from one address are limited like failed joins", async () => {
-    vi.stubGlobal("fetch", async () => new Response("not found", { status: 404 }));
-    const addr = ip();
-    let last = 0;
-    for (let i = 0; i < 40; i++) last = (await call(`/v1/app/nope-${i}`, { headers: { "CF-Connecting-IP": addr } })).status;
-    expect(last).toBe(429);
   });
 });
 
@@ -114,5 +99,48 @@ describe("the signing secret", () => {
   it("the test secret works", async () => {
     const t = await issueToken(TEST_SECRET, { sessionId: "ABC-DEF", audienceId: "x", role: "Host", epoch: "e" }, 60);
     expect(t.split(".")).toHaveLength(3);
+  });
+});
+
+describe("download links", () => {
+  const repo = "plodo-io/plodo";
+  const base = `https://github.com/${repo}/releases/download/v2.0.0`;
+  const ok = { version: "2.0.0", releaseDate: "2026-12-21T10:00:00Z", windows: { path: `${base}/a.exe` }, macOS: { path: `${base}/a.dmg` } };
+
+  it("accepts the shape the release workflow writes", () => {
+    expect(parseDownloads(JSON.stringify(ok), repo)?.version).toBe("2.0.0");
+    expect(parseDownloads(JSON.stringify({ ...ok, macOS: undefined }), repo)?.macOS).toBeUndefined();
+    expect(parseDownloads(JSON.stringify({ ...ok, macOSIntel: { path: `${base}/i.dmg` } }), repo)?.macOSIntel?.path).toBe(`${base}/i.dmg`);
+  });
+
+  it.each([
+    ["a path on another host", { ...ok, windows: { path: "https://evil.example/a.exe" } }],
+    ["a path in another repository", { ...ok, windows: { path: "https://github.com/someone/else/releases/download/v1/a.exe" } }],
+    ["a path with ..", { ...ok, windows: { path: `${base}/../../../x.exe` } }],
+    ["an Intel path on another host", { ...ok, macOSIntel: { path: "https://evil.example/i.dmg" } }],
+    ["a javascript: path", { ...ok, windows: { path: "javascript:alert(1)" } }],
+    ["no platform at all", { version: "2.0.0", releaseDate: "2026-12-21T10:00:00Z" }],
+    ["a version that is not a version", { ...ok, version: "latest" }],
+    ["a date that is not a date", { ...ok, releaseDate: "yesterday" }],
+  ])("refuses %s", (_name, body) => {
+    expect(parseDownloads(JSON.stringify(body), repo)).toBeNull();
+  });
+
+  it("refuses text that is not an object", () => {
+    for (const t of ["", "nope", "[]", "null", "5"]) expect(parseDownloads(t, repo), t).toBeNull();
+  });
+
+  it("a missing release is remembered for a moment, so it cannot be used to make the Worker call GitHub every time", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (u: string | URL | Request) => {
+      calls.push(String(u));
+      return new Response("not found", { status: 404 });
+    });
+    // The cache is per test file run and `latest` may already be cached by an earlier test: clear it first.
+    await (caches as unknown as { default: Cache }).default.delete(new Request("https://cache.plodo.internal/v1/app/latest"));
+    expect((await call("/v1/app/latest")).status).toBe(404);
+    const before = calls.length;
+    expect((await call("/v1/app/latest")).status).toBe(404);
+    expect(calls.length).toBe(before);
   });
 });

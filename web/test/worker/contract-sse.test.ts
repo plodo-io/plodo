@@ -1,6 +1,6 @@
 /**
- * Black-box contract of the server-sent-event stream (plan section 7.1, mirror of contract_sse.rs). Frame bytes are the
- * ones of `plodo-mock`'s `StreamEvent::to_bytes` and of the .NET server: `event:` / `data:` lines, no `id:`, no `retry:`.
+ * Black-box contract of the server-sent-event stream. Frame bytes are the ones of `plodo-mock`'s `StreamEvent::to_bytes`:
+ * `event:` / `data:` lines, no `id:`, no `retry:`.
  */
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -17,8 +17,8 @@ import {
 import fixture from "../fixtures/session-stream.sse?raw";
 
 /** Opens a stream and reads the comment the server sends at once on connect. */
-async function open(token: string, via: "header" | "query" = "header") {
-  const res = await openStream(token, via);
+async function open(token: string) {
+  const res = await openStream(token);
   expect(res.status).toBe(200);
   const reader = new SseReader(res);
   expect(await reader.next(2000)).toBe(": connected\n\n");
@@ -28,26 +28,19 @@ async function open(token: string, via: "header" | "query" = "header") {
 describe("authentication of the stream", () => {
   it("accepts the host token in the Authorization header", async () => {
     const { token } = await createSession();
-    const res = await openStream(token, "header");
+    const res = await openStream(token);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
-    await new SseReader(res).cancel();
-  });
-
-  it("accepts the token in the query string (I1: the Electron presenter sends it there)", async () => {
-    const { token } = await createSession();
-    const res = await openStream(token, "query");
-    expect(res.status).toBe(200);
     await new SseReader(res).cancel();
   });
 
   it("answers 401 without a token, and with a bad one", async () => {
     expect((await call("/session-stream")).status).toBe(401);
     expect((await openStream("garbage")).status).toBe(401);
-    expect((await openStream("garbage", "query")).status).toBe(401);
+    expect((await openStream("garbage")).status).toBe(401);
   });
 
-  // I-hardening: the .NET API let any role in. Audience tokens are given to anyone who types a session code, and 100 streams
+  // Audience tokens are given to anyone who types a session code, and 100 streams
   // fill a session, so one of them could lock the presenter out. Only the Host opens the stream.
   it("refuses an Audience token with 403 (only the presenter reads the stream)", async () => {
     const { sessionId } = await createSession();
@@ -108,7 +101,7 @@ describe("terminate", () => {
     expect(host.closed).toBe(true);
   });
 
-  it("a stream for an ended session answers 200, terminates at once and closes (I8)", async () => {
+  it("a stream for an ended session answers 200, terminates at once and closes", async () => {
     const { sessionId, token } = await createSession();
     await endSession(sessionId, token);
     const res = await openStream(token);
@@ -163,7 +156,7 @@ describe("limits", () => {
   });
 });
 
-describe("expiry alarm (I5)", () => {
+describe("expiry alarm", () => {
   it("at the hard limit: terminates open streams, empties storage and clears the alarm", async () => {
     const { sessionId, token } = await createSession();
     const host = await open(token);

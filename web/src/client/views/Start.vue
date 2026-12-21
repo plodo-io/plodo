@@ -11,7 +11,7 @@
           <div class="hero-actions">
             <download-buttons />
           </div>
-          <p class="fine-print">Free and <a href="https://www.github.com/larsbaunwall/plodo">open source</a>. Your audience joins in the browser, without an app or an account.</p>
+          <p class="fine-print">Free and <a href="https://github.com/plodo-io/plodo">open source</a>. Your audience joins in the browser, without an app or an account.</p>
         </div>
         <div class="stage" aria-hidden="false">
           <div class="device glass is-back"><img src="../assets/app-setup.png" alt="" width="354" height="634" /></div>

@@ -35,7 +35,7 @@ mod tests {
 
     #[test]
     fn b3_count_format_goldens() {
-        // Plan B3 (line 473); the old thresholds were unreachable (SmileyCounter.vue:80-86).
+        // The thresholds are reachable and ordered.
         for (n, s) in [
             (0, "0"),
             (999, "999"),

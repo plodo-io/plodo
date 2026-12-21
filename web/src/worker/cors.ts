@@ -1,6 +1,6 @@
 import type { Env } from "./env";
 
-/** CORS for the REST routes: an allow-list, credentials, the headers the clients send (plan section 2.6). */
+/** CORS for the REST routes: an allow-list, credentials, the headers the clients send. */
 export function corsHeaders(request: Request, env: Env): Headers {
   const h = new Headers();
   const origin = request.headers.get("Origin");

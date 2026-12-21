@@ -96,7 +96,7 @@ pub async fn start(config: Config) -> std::io::Result<MockHandle> {
         .route("/v1/sessions/{id}", delete(handlers::delete_session))
         .route("/v1/sessions/{id}/audience", post(handlers::join_session))
         .route("/v1/sessions/{id}/votes", post(handlers::cast_vote))
-        .route("/v1/app/{version}", get(handlers::app_version))
+        .route("/v1/app/latest", get(handlers::app_latest))
         .route("/health", get(handlers::health))
         .route("/__stub/rest-fault", post(control::rest_fault))
         .route(

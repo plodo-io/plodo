@@ -1,10 +1,10 @@
 /**
  * Session lifetime, the audience that is not stored, session codes, token parsing and the rate-limit key
- * (docs/web/SECURITY.md). Beyond the .NET contract: these close ways to fill or exhaust the service.
+ * (docs/web/SECURITY.md): these close ways to fill or exhaust the service.
  */
 import { describe, expect, it } from "vitest";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { call, createSession, jwtPayload, joinSession, openStream, sessionStub, vote } from "./helpers";
+import { SseReader, TEST_SECRET, call, createSession, jwtPayload, joinSession, openStream, sessionStub, signToken, vote } from "./helpers";
 import { CODE_LENGTH, ID_ALPHABET, ID_RE, generateSessionId } from "../../src/worker/ids";
 import { clientKey } from "../../src/worker/index";
 
@@ -202,5 +202,21 @@ describe("the rate-limit key", () => {
       last = (await call("/v1/sessions/ZZZ-ZZZ/audience", { method: "POST", headers: { "CF-Connecting-IP": `${prefix}::${i + 1}` } })).status;
     }
     expect(last).toBe(429);
+  });
+});
+
+describe("a stream does not outlive its token", () => {
+  it("is cut when the token it was opened with expires", async () => {
+    const { sessionId, token } = await createSession();
+    // The same host token, shortened to two seconds: the stream must end by itself.
+    const p = jwtPayload(token);
+    const short = await signToken({ ...p, exp: Math.floor(Date.now() / 1000) + 2 }, TEST_SECRET);
+    const res = await openStream(short);
+    expect(res.status).toBe(200);
+    const reader = new SseReader(res);
+    expect(await reader.next(1000)).toBe(": connected\n\n");
+    const ended = await Promise.race([reader.next(5000).then((chunk) => `${chunk}`), new Promise((r) => setTimeout(() => r("open"), 5500))]);
+    expect(ended).not.toBe("open"); // a keepalive may arrive first; the stream must close within a few seconds
+    expect(await runInDurableObject(sessionStub(sessionId), async (instance: unknown) => (instance as { streamCount(): number }).streamCount())).toBeLessThanOrEqual(1);
   });
 });

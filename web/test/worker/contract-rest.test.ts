@@ -1,10 +1,6 @@
-/**
- * Black-box contract of the REST API (plan section 7.1). Every expectation is the behaviour of the .NET API in
- * `api/` as the desktop presenters see it; "I-n" marks a deliberate improvement of the plan (section 1.3).
- */
-import { describe, expect, it, vi, afterEach } from "vitest";
-import latestYml from "../fixtures/latest.yml?raw";
-import latestMacYml from "../fixtures/latest-mac.yml?raw";
+/** Black-box contract of the REST API, as the presenter and the audience page see it. */
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
+import downloadsJson from "../fixtures/downloads.json?raw";
 import {
   OTHER_SECRET,
   call,
@@ -38,7 +34,7 @@ describe("create session", () => {
     expect(Object.keys(body).sort()).toEqual(["accessToken", "sessionId", "userId"]);
     expect(userId).toMatch(UUID);
     expect(body.accessToken.type).toBe("Bearer");
-    expect(body.accessToken.expires).toBe(216000); // I3: the real lifetime in seconds
+    expect(body.accessToken.expires).toBe(216000); // the lifetime in seconds
     const head = jwtHeader(token);
     expect(head.alg).toBe("HS256");
     const claims = jwtPayload(token);
@@ -107,12 +103,12 @@ describe("anonymous routes ignore the Authorization header (1b)", () => {
       ),
       audience: audience.token,
     };
-    vi.stubGlobal("fetch", async (url: string) => new Response(String(url).endsWith("latest-mac.yml") ? latestMacYml : latestYml));
+    vi.stubGlobal("fetch", async () => new Response(downloadsJson));
     try {
       for (const [name, token] of Object.entries(bearers)) {
         expect((await postJson("/v1/sessions", { votingOptions: ["👍"] }, { token })).status, `create ${name}`).toBe(200);
         expect((await call(`/v1/sessions/${live.sessionId}/audience`, { method: "POST", token })).status, `join ${name}`).toBe(200);
-        expect((await call("/v1/app/v0.0.1", { token })).status, `app ${name}`).toBe(200);
+        expect((await call("/v1/app/latest", { token })).status, `app ${name}`).toBe(200);
         expect((await call("/health", { token })).status, `health ${name}`).toBe(200);
       }
     } finally {
@@ -183,7 +179,7 @@ describe("cast vote", () => {
     expect((await problem(res)).title).toBe("You do not have permission for this session.");
   });
 
-  it("answers 400 to a vote with an ASCII character, and (I6) to a vote that is not one of the options", async () => {
+  it("answers 400 to a vote with an ASCII character, and to a vote that is not one of the options", async () => {
     const { sessionId } = await createSession(["👍"]);
     const a = await joinSession(sessionId);
     const ascii = await vote(sessionId, a.token, "x");
@@ -332,70 +328,51 @@ describe("rate limits (5c)", () => {
   });
 });
 
-describe("app version", () => {
+describe("app download links", () => {
   afterEach(() => vi.unstubAllGlobals());
+  // The edge cache outlives a test: start each one without the answer of the one before.
+  beforeEach(async () => {
+    await (caches as unknown as { default: Cache }).default.delete(new Request("https://cache.plodo.internal/v1/app/latest"));
+  });
 
-  const upstream = (calls: string[], mode: "ok" | "404" | "yaml") => async (url: string | URL | Request) => {
-    const u = String(url instanceof Request ? url.url : url);
-    calls.push(u);
-    if (mode === "404") return new Response("not found", { status: 404 });
-    if (mode === "yaml") return new Response("::: not yaml [", { status: 200 });
-    return new Response(u.endsWith("latest-mac.yml") ? latestMacYml : latestYml, { status: 200 });
+  const upstream = (calls: string[], body: string | null) => async (url: string | URL | Request) => {
+    calls.push(String(url instanceof Request ? url.url : url));
+    return body === null ? new Response("not found", { status: 404 }) : new Response(body, { status: 200 });
   };
 
-  it("builds the response from the GitHub release files, with a 60 s cache", async () => {
+  it("is built from downloads.json of the latest release, with a 60 s cache", async () => {
     const calls: string[] = [];
-    vi.stubGlobal("fetch", upstream(calls, "ok"));
+    vi.stubGlobal("fetch", upstream(calls, downloadsJson));
     const res = await call("/v1/app/latest");
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=60");
     expect(await res.json()).toEqual({
-      version: "1.0.1",
+      version: "2.0.0",
       windows: {
-        path: "https://github.com/larsbaunwall/plodo/releases/latest/download/plodo-Setup-1.0.1.exe",
-        releaseDate: "2020-05-12T16:28:53.878+00:00",
+        path: "https://github.com/plodo-io/plodo/releases/download/v2.0.0/plodo-2.0.0-setup.exe",
+        releaseDate: "2026-12-21T10:00:00.000Z",
       },
       macOS: {
-        path: "https://github.com/larsbaunwall/plodo/releases/latest/download/plodo-1.0.1.dmg",
-        releaseDate: "2020-05-12T16:30:23.374+00:00",
+        path: "https://github.com/plodo-io/plodo/releases/download/v2.0.0/plodo-2.0.0.dmg",
+        releaseDate: "2026-12-21T10:00:00.000Z",
       },
     });
-    expect(calls.sort()).toEqual([
-      "https://github.com/larsbaunwall/plodo/releases/latest/download/latest-mac.yml",
-      "https://github.com/larsbaunwall/plodo/releases/latest/download/latest.yml",
-    ]);
+    expect(calls).toEqual(["https://github.com/plodo-io/plodo/releases/latest/download/downloads.json"]);
   });
 
   it("serves a second call from the cache (one upstream round)", async () => {
     const calls: string[] = [];
-    vi.stubGlobal("fetch", upstream(calls, "ok"));
-    await call("/v1/app/v1.0.1");
+    vi.stubGlobal("fetch", upstream(calls, downloadsJson));
+    await call("/v1/app/latest");
     const before = calls.length;
-    const again = await call("/v1/app/v1.0.1");
-    expect(again.status).toBe(200);
+    expect((await call("/v1/app/latest")).status).toBe(200);
     expect(calls.length).toBe(before);
-    expect(calls[0]).toContain("/releases/download/v1.0.1/");
   });
 
-  it("answers 404 with a problem when the release is not found upstream", async () => {
-    vi.stubGlobal("fetch", upstream([], "404"));
-    const res = await call("/v1/app/v9.9.9");
-    expect(res.status).toBe(404);
-    expect((await problem(res)).title).toBe("The requested resource was not found.");
-  });
-
-  it("answers 500 with a problem for a malformed release file", async () => {
-    vi.stubGlobal("fetch", upstream([], "yaml"));
-    const res = await call("/v1/app/v8.8.8");
-    expect(res.status).toBe(500);
-    expect((await problem(res)).title).toBe("An error occured on our side. Please try again.");
-  });
-
-  it("does not interpolate a version that is not a plain tag into the upstream URL", async () => {
+  it("only `latest` exists: no other version is looked up", async () => {
     const calls: string[] = [];
-    vi.stubGlobal("fetch", upstream(calls, "ok"));
-    const res = await call("/v1/app/..%2F..%2Fevil");
-    expect(res.status).toBe(404);
+    vi.stubGlobal("fetch", upstream(calls, downloadsJson));
+    for (const v of ["v1.0.0", "2.0.0", "..%2F..%2Fevil", "%", ""]) expect((await call(`/v1/app/${v}`)).status, v).toBe(404);
     expect(calls).toEqual([]);
   });
 });

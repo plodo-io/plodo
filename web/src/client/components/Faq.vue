@@ -19,7 +19,7 @@ const openIndex = ref(0);
 const items = [
   {
     title: "How do I start?",
-    text: "Download the <a href='https://github.com/larsbaunwall/plodo/releases/latest'>presenter app</a> for macOS or Windows and start a session. It shows a short code to put on your slide.",
+    text: "Download the <a href='https://github.com/plodo-io/plodo/releases/latest'>presenter app</a> for macOS or Windows and start a session. It shows a short code to put on your slide.",
   },
   {
     title: "How does my audience join?",
@@ -31,7 +31,7 @@ const items = [
   },
   {
     title: "Is it free?",
-    text: "Yes. plodo is <a href='https://github.com/larsbaunwall/plodo'>open source</a>, and contributions are welcome.",
+    text: "Yes. plodo is <a href='https://github.com/plodo-io/plodo'>open source</a>, and contributions are welcome.",
   },
   {
     title: "What happens to the data?",
@@ -39,7 +39,7 @@ const items = [
   },
   {
     title: "How do I ask for a feature?",
-    text: "Open an issue on <a href='https://github.com/larsbaunwall/plodo/issues'>GitHub</a> or send a pull request.",
+    text: "Open an issue on <a href='https://github.com/plodo-io/plodo/issues'>GitHub</a> or send a pull request.",
   },
   {
     title: "Who makes plodo?",

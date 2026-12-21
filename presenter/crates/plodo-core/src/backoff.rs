@@ -23,7 +23,7 @@ impl Backoff {
     }
 
     /// Base delay (seconds) of the next retry, then doubles (capped at 64).
-    /// Same order as presenter-app/src/common/ApiService.js:104-111 (wait, then double).
+    /// Wait, then double.
     pub fn next_base_secs(&mut self) -> u32 {
         let now = self.next_secs;
         self.next_secs = (now * 2).min(MAX_SECS);

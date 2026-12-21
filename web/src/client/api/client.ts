@@ -17,7 +17,10 @@ export interface Asset {
 export interface LatestDownload {
   version: string;
   windows: Asset;
+  /** Apple silicon. */
   macOS: Asset;
+  /** Intel Macs, when the release has an installer for them. */
+  macOSIntel?: Asset;
 }
 
 export class ApiError extends Error {

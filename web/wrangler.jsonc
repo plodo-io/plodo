@@ -24,7 +24,7 @@
   "vars": {
     "WEB_ORIGIN": "https://www.plodo.io",
     "CORS_ORIGINS": "https://www.plodo.io,https://plodo.io",
-    "RELEASE_REPO": "larsbaunwall/plodo",
+    "RELEASE_REPO": "plodo-io/plodo",
     "TOKEN_LIFETIME_MIN": "3600",
     "KEEPALIVE_SECONDS": "20",
     "SESSION_TTL_DAYS": "30",
@@ -49,7 +49,7 @@
       "vars": {
         "WEB_ORIGIN": "https://www-qa.plodo.io",
         "CORS_ORIGINS": "https://www-qa.plodo.io,http://localhost:8080,https://localhost:5001,http://localhost:5173",
-        "RELEASE_REPO": "larsbaunwall/plodo",
+        "RELEASE_REPO": "plodo-io/plodo",
         "TOKEN_LIFETIME_MIN": "3600",
         "KEEPALIVE_SECONDS": "20",
         "SESSION_TTL_DAYS": "30",

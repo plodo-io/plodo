@@ -1,6 +1,6 @@
-/** Input rules (plan section 5.2): the .NET rule exactly, plus limits no client reaches. */
+/** Input rules: what a vote and the options may contain, and limits no client reaches. */
 
-/** Every UTF-16 code unit above 0x7F, at least one. Without the `u` flag: code-unit semantics, as .NET's regex. */
+/** Every UTF-16 code unit above 0x7F, at least one. Without the `u` flag: code-unit semantics. */
 const NON_ASCII = /^[^\u0000-\u007F]+$/;
 
 export const MAX_OPTIONS = 64;

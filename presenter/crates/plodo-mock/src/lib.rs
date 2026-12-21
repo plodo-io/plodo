@@ -12,6 +12,6 @@ mod handlers;
 mod server;
 mod state;
 
-pub use config::{AppInfo, Config, DEFAULT_KEEPALIVE_TEXT, StreamAuth};
+pub use config::{AppInfo, Config, DEFAULT_KEEPALIVE_TEXT};
 pub use control::{ConnectFault, Control, LoggedRequest, RestBody, RestFault, RestRoute};
 pub use server::{MockHandle, start};

@@ -14,13 +14,16 @@
           <span class="meta">v{{ store.latestDownload.version }}</span>
         </span>
       </a>
+      <p v-if="store.latestDownload.macOSIntel" class="fine-print intel-note">
+        Mac with an Intel chip? <a :href="store.latestDownload.macOSIntel.path">Download for Intel</a>.
+      </p>
     </div>
     <div v-else-if="failed" class="download-status glass">
       Could not fetch the latest version. Get it from the
-      <strong><a href="https://github.com/larsbaunwall/plodo/releases">releases page on GitHub</a></strong>.
+      <strong><a href="https://github.com/plodo-io/plodo/releases">releases page on GitHub</a></strong>.
     </div>
     <div v-else class="download-status glass">
-      Fetching the latest downloads from <strong><a href="https://github.com/larsbaunwall/plodo/releases">GitHub</a></strong>...
+      Fetching the latest downloads from <strong><a href="https://github.com/plodo-io/plodo/releases">GitHub</a></strong>...
     </div>
   </div>
 </template>

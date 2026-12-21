@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State as AxState};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
 use serde_json::{Value, json};
@@ -13,7 +13,6 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
 
 use crate::auth::{self, Claims, Role};
-use crate::config::StreamAuth;
 use crate::control::ConnectFault;
 use crate::state::{Session, State, StreamEvent};
 
@@ -94,17 +93,8 @@ fn bearer_from_headers(headers: &HeaderMap) -> Option<String> {
         .then(|| token.trim().to_string())
 }
 
-fn query_token(uri: &Uri) -> Option<String> {
-    uri.query()?
-        .split('&')
-        .find_map(|kv| kv.strip_prefix("access_token="))
-        .map(str::to_string)
-}
-
-fn authenticate(s: &State, headers: &HeaderMap, query: Option<String>) -> Result<Claims, Response> {
-    let token = bearer_from_headers(headers)
-        .or(query)
-        .ok_or_else(unauthorized)?;
+fn authenticate(s: &State, headers: &HeaderMap) -> Result<Claims, Response> {
+    let token = bearer_from_headers(headers).ok_or_else(unauthorized)?;
     auth::verify(&s.secret, &token).ok_or_else(unauthorized)
 }
 
@@ -142,7 +132,7 @@ fn token_response(s: &State, session_id: &str, user_id: &str, role: Role) -> Val
         .token_lifetime
         .unwrap_or(s.config.token_lifetime_secs);
     let token = auth::issue(&s.secret, lifetime, session_id, user_id, role);
-    json!({ "token": token, "type": "Bearer", "expires": s.config.reported_expires })
+    json!({ "token": token, "type": "Bearer", "expires": s.config.token_lifetime_secs })
 }
 
 pub async fn create_session(AxState(s): AxState<S>, body: Bytes) -> Response {
@@ -192,7 +182,7 @@ pub async fn delete_session(
     Path(session_id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let claims = match authenticate(&s, &headers, None) {
+    let claims = match authenticate(&s, &headers) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -245,7 +235,7 @@ pub async fn cast_vote(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let claims = match authenticate(&s, &headers, None) {
+    let claims = match authenticate(&s, &headers) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -310,7 +300,7 @@ fn steps_of(ev: StreamEvent) -> Vec<Step> {
     }
 }
 
-pub async fn session_stream(AxState(s): AxState<S>, headers: HeaderMap, uri: Uri) -> Response {
+pub async fn session_stream(AxState(s): AxState<S>, headers: HeaderMap) -> Response {
     let forced = s.faults.lock().unwrap().take_connect();
     match forced {
         Some(ConnectFault::Status(401)) => return unauthorized(),
@@ -327,11 +317,7 @@ pub async fn session_stream(AxState(s): AxState<S>, headers: HeaderMap, uri: Uri
         }
         None => {}
     }
-    let query = match s.config.stream_auth {
-        StreamAuth::Both => query_token(&uri),
-        StreamAuth::HeaderOnly => None,
-    };
-    let claims = match authenticate(&s, &headers, query) {
+    let claims = match authenticate(&s, &headers) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -410,9 +396,8 @@ pub async fn health() -> Response {
     r
 }
 
-pub async fn app_version(AxState(s): AxState<S>, Path(_version): Path<String>) -> Response {
-    // INFERRED: the real server proxies GitHub release files; the mock always answers with
-    // the configured values, whatever version is asked for.
+pub async fn app_latest(AxState(s): AxState<S>) -> Response {
+    // The real server reads `downloads.json` of the latest GitHub release; the mock answers with the configured values.
     let a = &s.config.app_info;
     json_response(
         StatusCode::OK,

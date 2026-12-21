@@ -1,20 +1,15 @@
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use plodo_mock::{Config, MockHandle, StreamAuth, start};
+use plodo_mock::{Config, MockHandle, start};
 use reqwest::{Client, Response, StatusCode};
 use serde_json::{Value, json};
 
 const HEART: &str = "\u{2764}\u{FE0F}";
 const THUMB: &str = "👍";
 
-async fn mock(auth: StreamAuth) -> MockHandle {
-    start(Config {
-        stream_auth: auth,
-        ..Config::default()
-    })
-    .await
-    .unwrap()
+async fn mock() -> MockHandle {
+    start(Config::default()).await.unwrap()
 }
 
 fn url(m: &MockHandle, path: &str) -> String {
@@ -106,7 +101,7 @@ fn decode_claims(token: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn full_round_trip_with_exact_sse_bytes() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let host = create(&c, &m, &[THUMB, HEART]).await;
     assert_eq!(host.id.len(), 7);
@@ -119,7 +114,7 @@ async fn full_round_trip_with_exact_sse_bytes() {
     let (aud, joined) = join(&c, &m, &host.id).await;
     assert_eq!(joined["votingOptions"], json!([THUMB, HEART]));
     assert_eq!(joined["accessToken"]["type"], "Bearer");
-    assert_eq!(joined["accessToken"]["expires"], 3600);
+    assert_eq!(joined["accessToken"]["expires"], 216_000);
     let r = post_json(
         &c,
         url(&m, &format!("/sessions/{}/votes", host.id)),
@@ -148,7 +143,7 @@ async fn full_round_trip_with_exact_sse_bytes() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn terminate_is_on_the_stream_before_delete_answers() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let host = create(&c, &m, &[THUMB]).await;
     let mut stream = open_stream(&c, &m, &host.token).await;
@@ -175,7 +170,7 @@ async fn terminate_is_on_the_stream_before_delete_answers() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn create_validation_errors() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     for body in [
         r#"{"votingOptions":["a👍"]}"#,
@@ -213,7 +208,7 @@ async fn create_validation_errors() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn delete_statuses() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let a = create(&c, &m, &[THUMB]).await;
     let b = create(&c, &m, &[THUMB]).await;
@@ -272,7 +267,7 @@ async fn delete_statuses() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn join_unknown_session_is_404_problem() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let r = c
         .post(url(&m, "/sessions/AAA-AAA/audience"))
@@ -289,7 +284,7 @@ async fn join_unknown_session_is_404_problem() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vote_statuses_and_unchecked_option() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let a = create(&c, &m, &[THUMB]).await;
     let b = create(&c, &m, &[THUMB]).await;
@@ -362,33 +357,26 @@ async fn vote_statuses_and_unchecked_option() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn stream_auth_modes() {
-    for (mode, query_status) in [(StreamAuth::Both, 200), (StreamAuth::HeaderOnly, 401)] {
-        let m = mock(mode).await;
-        let c = Client::new();
-        let host = create(&c, &m, &[THUMB]).await;
-        // Header works in both modes.
-        drop(open_stream(&c, &m, &host.token).await);
-        let r = c
-            .get(format!("{}?access_token={}", m.stream_url(), host.token))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(r.status(), query_status, "{mode:?}");
-        if query_status == 401 {
-            assert!(r.bytes().await.unwrap().is_empty());
-        }
-        let r = c.get(m.stream_url()).send().await.unwrap();
-        assert_eq!(r.status(), 401);
-        assert_eq!(r.headers()["www-authenticate"], "Bearer");
-        assert!(r.bytes().await.unwrap().is_empty());
-        m.shutdown().await;
-    }
+async fn stream_takes_the_token_from_the_header_only() {
+    let m = mock().await;
+    let c = Client::new();
+    let host = create(&c, &m, &[THUMB]).await;
+    drop(open_stream(&c, &m, &host.token).await);
+    // A token in the URL is not read.
+    let r = c
+        .get(format!("{}?access_token={}", m.stream_url(), host.token))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    assert_eq!(r.headers()["www-authenticate"], "Bearer");
+    assert!(r.bytes().await.unwrap().is_empty());
+    m.shutdown().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn emoji_with_variation_selector_survives() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let host = create(&c, &m, &[HEART]).await;
     let (aud, joined) = join(&c, &m, &host.id).await;
@@ -417,7 +405,7 @@ async fn emoji_with_variation_selector_survives() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn host_token_claims_and_lifetime() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let r = post_json(
         &c,
@@ -427,7 +415,7 @@ async fn host_token_claims_and_lifetime() {
     )
     .await;
     let v = json_of(r).await;
-    assert_eq!(v["accessToken"]["expires"], 3600);
+    assert_eq!(v["accessToken"]["expires"], 216_000);
     let claims = decode_claims(v["accessToken"]["token"].as_str().unwrap());
     assert_eq!(claims["role"], "Host");
     assert_eq!(claims["session_id"], v["sessionId"]);
@@ -443,7 +431,7 @@ async fn host_token_claims_and_lifetime() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn health_app_and_unknown_route() {
-    let m = mock(StreamAuth::Both).await;
+    let m = mock().await;
     let c = Client::new();
     let r = c
         .get(format!("{}/health", m.api_url()))

@@ -1,0 +1,181 @@
+# presenter-release.yml: builds, signs and publishes a presenter release (the app people install and that updates itself).
+#
+# A tag `v<version>` on master (for example `v2.0.0`) builds the app for macOS (Apple silicon and Intel) and Windows, then the
+# `publish` job, which waits for a reviewer's approval (GitHub environment `presenter-release`), signs the update manifest and
+# creates a GitHub release that is the repository's "latest" one. A release has:
+#   latest.json     the signed update manifest. The app reads it from `releases/latest/download/latest.json` (its own updater,
+#                   rune-update: Ed25519 signatures, sequence numbers that never go back) and installs the payload zips below.
+#   downloads.json  the installer links, read by the Worker's `GET /v1/app/latest` for the site's download buttons and for the
+#                   app's fallback (it opens the download page).
+#   *.zip           the update payloads, *.dmg and *-setup.exe the installers.
+# Icons: packaging/plodo.icns and plodo.ico are made from the square logo (artwork/icon/square.png, `packaging/make-icons.py`). The app
+# bundle, the volume of the dmg (`ci/make-dmg.sh`) and plodo.exe (`crates/plodo-app/windows/plodo.rc`) carry it. The Windows setup's own
+# launcher icon is rune's and cannot be set from here.
+# `workflow_dispatch` and a pull request that changes this workflow run the builds only and upload them as workflow artifacts (a dry
+# run, nothing is published).
+#
+# Needs the secret UPDATE_SIGNING_KEY (base64 Ed25519 seed) in the environment `presenter-release`; its public half is
+# `PUBLIC_KEY_HEX` in presenter/crates/plodo-app/src/update.rs. `presenter/ci/setup-update-key.sh` creates both. Without the secret
+# the publish job stops before it signs anything.
+#
+# macOS builds are signed ad hoc and Windows builds are not signed: there is no Apple Developer ID or Windows certificate yet, so the
+# first install shows Gatekeeper / SmartScreen. Updates are fetched by the app itself and do not.
+name: presenter-release
+
+on:
+  push:
+    tags: ['v*']
+  # A change to this workflow or its scripts runs the builds as a dry run, so a broken release is found before a tag.
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/presenter-release.yml'
+      - 'presenter/ci/make-release-files.sh'
+      - 'presenter/ci/make-dmg.sh'
+      - 'presenter/packaging/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (a dry run, nothing is published)'
+        default: '0.0.0-test'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+      rune_rev: ${{ steps.v.outputs.rune_rev }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: v
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="${GITHUB_REF_NAME#v}"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "$GITHUB_REF_NAME is not on master"; exit 1; }
+          else
+            version="${{ inputs.version || '0.0.0-test' }}"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+          # semver: 2.0.0, 2.1.0-beta.1
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$version" || { echo "not a version: $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64, os: macos-15, arch: aarch64, icon: packaging/plodo.icns, formats: 'app,app-zip', sign: '--sign-identity -' }
+          - { name: macos-x64, os: macos-15-intel, arch: x86_64, icon: packaging/plodo.icns, formats: 'app,app-zip', sign: '--sign-identity -' }
+          - { name: windows-x64, os: windows-2025, arch: x86_64, icon: packaging/plodo.ico, formats: 'win-zip,win-setup', sign: '' }
+    defaults:
+      run:
+        shell: bash
+        working-directory: presenter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: presenter
+          key: release-${{ hashFiles('presenter/Cargo.toml') }}
+      - name: The rune tools (cached by revision)
+        id: tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/rune
+            ~/.cargo/bin/rune.exe
+          key: rune-cli-${{ matrix.os }}-${{ needs.plan.outputs.rune_rev }}
+      - name: Install rune
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-cli --locked
+      - name: Set the version
+        # The binary reports the version it was built with, and the updater compares it with the manifest: it must be the tag's.
+        run: |
+          awk -v v="${{ needs.plan.outputs.version }}" '!d && /^version = /{print "version = \"" v "\""; d=1; next} {print}' Cargo.toml > Cargo.toml.new
+          mv Cargo.toml.new Cargo.toml
+          grep -m1 '^version = ' Cargo.toml
+      - name: Bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          rune bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --version "${{ needs.plan.outputs.version }}" \
+            --name plodo --id io.plodo.presenter --icon "${{ matrix.icon }}" \
+            --format "${{ matrix.formats }}" ${{ matrix.sign }} --out-dir "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"
+      - name: Disk image (macOS)
+        # The dmg is made here, not by rune: it gets the square logo as the icon of the mounted volume and a link to /Applications.
+        if: ${{ runner.os == 'macOS' }}
+        run: |
+          ci/make-dmg.sh "$RUNNER_TEMP/out/plodo.app" "$RUNNER_TEMP/out/plodo-macos-${{ matrix.arch }}.dmg" "${{ matrix.icon }}"
+          rm -rf "$RUNNER_TEMP/out/plodo.app"
+          ls -l "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.name }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
+    environment:
+      name: presenter-release
+    permissions:
+      contents: write
+    concurrency:
+      group: presenter-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/bundles
+      - name: The signer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: signer
+        with:
+          path: ~/.cargo/bin/rune-update-sign
+          key: rune-update-sign-ubuntu-${{ needs.plan.outputs.rune_rev }}
+      - name: Install rune-update-sign
+        if: steps.signer.outputs.cache-hit != 'true'
+        run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
+      - name: Sign the manifest and write downloads.json
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ -n "$UPDATE_SIGNING_KEY" ] || { echo "UPDATE_SIGNING_KEY is not set in the environment presenter-release (presenter/ci/setup-update-key.sh)"; exit 1; }
+          presenter/ci/make-release-files.sh "$RUNNER_TEMP/bundles" "$RUNNER_TEMP/release" "$VERSION" "$TAG" "$GITHUB_REPOSITORY"
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # A normal release marked latest: `releases/latest/download/latest.json` is where the app looks.
+          gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes --title "plodo $TAG"

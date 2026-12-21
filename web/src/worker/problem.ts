@@ -1,4 +1,4 @@
-/** RFC 7807 bodies as the .NET API writes them (plan section 1.4). */
+/** RFC 7807 problem bodies. */
 
 const JSON_HEADERS = { "content-type": "application/problem+json; charset=utf-8" };
 
@@ -16,7 +16,7 @@ export function problem(status: number, title: string, detail?: string, extra?: 
   });
 }
 
-/** ASP.NET's `ValidationProblemDetails`: `errors` keyed by the camelCase field name. */
+/** A validation problem: `errors` keyed by the camelCase field name. */
 export function validationProblem(field: string, message: string): Response {
   return new Response(
     JSON.stringify({
@@ -33,6 +33,6 @@ export function validationProblem(field: string, message: string): Response {
 export const NOT_PERMITTED = "You do not have permission for this session.";
 export const SESSION_NOT_FOUND = "Session could not be found.";
 export const RESOURCE_NOT_FOUND = "The requested resource was not found.";
-export const SERVER_ERROR = "An error occured on our side. Please try again.";
+export const SERVER_ERROR = "An error occurred on our side. Please try again.";
 
 export const forbiddenForSession = () => problem(401, NOT_PERMITTED);

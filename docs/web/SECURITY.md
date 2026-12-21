@@ -49,7 +49,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 
 | # | Severity | Finding | Fix |
 | --- | --- | --- | --- |
-| 1 | High | **Any audience member could lock the presenter out.** The stream accepted any role, a session holds at most 100 streams, and an Audience token is given to anyone with the code, so one visitor could fill all 100 and every presenter connect got 503. | The stream now needs a Host token (403 otherwise). A deliberate change from the .NET API, whose own contract notes that "audience clients receive every vote". |
+| 1 | High | **Any audience member could lock the presenter out.** The stream accepted any role, a session holds at most 100 streams, and an Audience token is given to anyone with the code, so one visitor could fill all 100 and every presenter connect got 503. | The stream now needs a Host token (403 otherwise). |
 | 2 | High | **A slow or stalled stream could exhaust the Durable Object's memory.** Writes were queued without a bound, and 5,000 audience members can send far more than a stuck connection drains. | Each stream counts its waiting writes and is aborted at 500. The presenter reconnects and shows "votes may be missing". |
 | 3 | Medium | **A guessed session id left stored data behind.** Reading a Durable Object created its tables, so every miss on `join` created a persistent SQLite database that was never deleted. With many source addresses that is unbounded storage and write cost. | Reads never create tables; only `create` does. A test asserts that a miss leaves no table. |
 | 4 | Medium | **The whole session had no vote budget.** One object handles about 1,000 requests a second (Cloudflare's soft limit), but 5,000 people at 10 votes a second is 50,000. | A per-session bucket of 800 votes a second (burst 1,600). Above it votes get 429, which the clients ignore. |
@@ -70,9 +70,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 
 ## Accepted or open
 
-- **Token in the URL of the stream** (`?access_token=`). It exists for the old Electron presenter. A URL can end up in logs, and Workers Logs
-  are on with full sampling. The token is a Host token that dies with its session and after 60 hours at the latest. The Rust presenter sends a header.
-  Remove the query form when the old presenter is gone, or turn the log sampling down.
+- **The token travels in a header only**: the stream no longer reads `?access_token=` (it existed for the old presenter), so no token ends up in a URL or in the request logs.
 - **Joining is anonymous and not limited per address on success** (a conference shares one address among hundreds). Someone who knows a
   code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
   audience prove something there is no better answer; the length of the code is the defence.
@@ -114,7 +112,7 @@ top, and the presenter's screen throttles the emoji long before that. A talk of 
 Latency is the Worker's nearest location plus one hop to the session's Durable Object, which sits near its creator.
 
 Cost grows with the number of open streams (an open stream keeps the object active, billed as duration) and with votes (a Worker request
-and an object request each). `docs/web/PLAN.md` has the estimate. Set a billing alert in Cloudflare.
+and an object request each). `ARCHITECTURE.md` has the estimate. Set a billing alert in Cloudflare.
 
 To check these numbers when it matters: a k6 run against QA with one session and 2,000 virtual voters, watching the Durable Object's
 request rate and the share of 429s; and a soak with a stalled stream to see it cut (finding 2). Both are listed as open in `STATUS.md`.

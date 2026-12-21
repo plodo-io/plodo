@@ -1,14 +1,13 @@
 //! Prefs and credentials persistence (plan 4.5, B13, F14, R11), framework-free.
 //!
-//! Data shapes, the credential-store trait with two fakes, the save/restore rules and the
-//! import of the old app's `celebrate` flag. Reading and writing the real files is not done here.
+//! Data shapes, the credential-store trait with two fakes and the save/restore rules.
+//! Reading and writing the real files is not done here.
 //!
 //! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
 
 use crate::app::display::DisplayKey;
 use crate::session::Session;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -200,26 +199,13 @@ pub fn restore_session(
     }
 }
 
-/// The `celebrate` value of the old app's saved JSON; anything unexpected gives `None`.
-///
-/// INFERRED: vuex-electron keeps the store state in electron-store; the state either is the
-/// top-level object or sits under a `vuex` key. Both are accepted.
-pub fn import_old_celebrate(text: &str) -> Option<bool> {
-    let v: Value = serde_json::from_str(text).ok()?;
-    let obj = v.as_object()?;
-    let state = match obj.get("celebrate") {
-        Some(_) => obj,
-        None => obj.get("vuex")?.as_object()?,
-    };
-    state.get("celebrate")?.as_bool()
-}
-
 #[cfg(test)]
 mod persist_tests {
     use super::*;
     use crate::machine::{Event, SessionMachine, step};
     use crate::session::VoteOption;
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use serde_json::Value;
 
     struct TempDir(PathBuf);
     impl TempDir {
@@ -410,28 +396,5 @@ mod persist_tests {
         assert!(prefs.session.is_none());
         let none = restore_session(&mut Prefs::default(), &MemoryStore::new());
         assert!(none.is_none());
-    }
-
-    #[test]
-    fn persist_import_old_celebrate() {
-        // INFERRED: shapes from presenter-app/src/store/index.js state; no real file available.
-        let flat = r#"{"celebrate":true,"audience":0,"accessToken":"x","session":{"id":"","options":[]},
-            "screens":[],"celebrationScreen":0,"stream":{"connected":false}}"#;
-        assert_eq!(import_old_celebrate(flat), Some(true));
-        assert_eq!(
-            import_old_celebrate(r#"{"vuex":{"celebrate":false}}"#),
-            Some(false)
-        );
-        for t in [
-            "",
-            "nope",
-            "[]",
-            "{}",
-            r#"{"celebrate":"yes"}"#,
-            r#"{"vuex":5}"#,
-            r#"{"celebrate":1}"#,
-        ] {
-            assert_eq!(import_old_celebrate(t), None, "{t}");
-        }
     }
 }

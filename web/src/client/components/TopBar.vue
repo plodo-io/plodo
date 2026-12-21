@@ -21,7 +21,7 @@
         <a href="#/start" class="nav-link" @click.prevent="scrollTo('how')">How it works</a>
         <a href="#/start" class="nav-link" @click.prevent="scrollTo('features')">Features</a>
         <a href="#/start" class="nav-link" @click.prevent="scrollTo('faq')">FAQ</a>
-        <a href="https://github.com/larsbaunwall/plodo" class="nav-link">GitHub</a>
+        <a href="https://github.com/plodo-io/plodo" class="nav-link">GitHub</a>
         <a href="#/start" class="button is-success" @click.prevent="scrollTo('join')">
           <span class="icon"><Icon name="play" /></span>
           <span>Join a session</span>

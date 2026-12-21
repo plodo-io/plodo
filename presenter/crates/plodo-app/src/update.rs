@@ -40,14 +40,19 @@ pub const FEED_APP: &str = "plodo";
 pub const FEED_ARTIFACT: &str = "desktop";
 /// Manifest of the stable channel (plan 11.5).
 pub const STABLE_FEED_URL: &str =
-    "https://github.com/larsbaunwall/plodo/releases/latest/download/latest.json";
+    "https://github.com/plodo-io/plodo/releases/latest/download/latest.json";
 /// Manifest of the beta channel (plan 11.3: the separate beta repository).
 pub const BETA_FEED_URL: &str =
-    "https://github.com/larsbaunwall/plodo-beta/releases/latest/download/latest.json";
+    "https://github.com/plodo-io/plodo-beta/releases/latest/download/latest.json";
 /// The Ed25519 public key that release manifests are signed with: 64 hex digits.
-// OPEN: no release key exists until the owner creates one; while this is empty every check says so
-// in the log and uses the API fallback.
+// While this is empty every check says so in the log and uses the API fallback (it opens the download page).
+// The matching private key is the GitHub secret `UPDATE_SIGNING_KEY` of the release workflow; see docs/web/UPDATES.md.
 pub const PUBLIC_KEY_HEX: &str = "";
+/// Debug builds only: replaces the manifest URL (an `https` URL or an `http` one on this machine), to try an update on this
+/// machine against a local server. A release build ignores it.
+pub const DEBUG_FEED_ENV: &str = "PLODO_UPDATE_FEED";
+/// Debug builds only: replaces [`PUBLIC_KEY_HEX`] (64 hex digits). A release build ignores it.
+pub const DEBUG_KEY_ENV: &str = "PLODO_UPDATE_PUBKEY";
 /// The silent check runs once, this long after start.
 pub const SILENT_CHECK_DELAY: Duration = Duration::from_secs(30);
 
@@ -77,7 +82,26 @@ pub fn parse_key_hex(raw: &str) -> Option<[u8; 32]> {
 /// The release key of this build, if there is one.
 #[must_use]
 pub fn public_key() -> Option<[u8; 32]> {
+    if cfg!(debug_assertions)
+        && let Some(key) = std::env::var(DEBUG_KEY_ENV)
+            .ok()
+            .as_deref()
+            .and_then(parse_key_hex)
+    {
+        return Some(key);
+    }
     parse_key_hex(PUBLIC_KEY_HEX)
+}
+
+/// The manifest URL in use: that of the channel, or in a debug build the one in [`DEBUG_FEED_ENV`].
+fn manifest_url(channel: Channel) -> String {
+    if cfg!(debug_assertions)
+        && let Ok(url) = std::env::var(DEBUG_FEED_ENV)
+        && !url.trim().is_empty()
+    {
+        return url.trim().to_owned();
+    }
+    feed_url(channel).to_owned()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -411,7 +435,7 @@ fn updater_config(channel: Channel, key: [u8; 32]) -> UpdaterConfig {
 
 /// The static JSON feed of a channel, with the identity a manifest must carry.
 fn feed_for(channel: Channel) -> StaticJsonFeed {
-    StaticJsonFeed::new(feed_url(channel).to_owned()).with_expected_identity(
+    StaticJsonFeed::new(manifest_url(channel)).with_expected_identity(
         FEED_APP,
         FEED_ARTIFACT,
         channel.identity(),
@@ -504,8 +528,13 @@ fn feed_check(
     Ok(found)
 }
 
-/// The fallback: ask the plodo API for the newest version (`os` as `std::env::consts::OS`).
-fn fallback_check(endpoints: &Endpoints, current: &str, os: &str) -> Result<Found, String> {
+/// The fallback: ask the plodo API for the newest version (`os` and `arch` as `std::env::consts::OS` and `ARCH`).
+fn fallback_check(
+    endpoints: &Endpoints,
+    current: &str,
+    os: &str,
+    arch: &str,
+) -> Result<Found, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -519,7 +548,7 @@ fn fallback_check(endpoints: &Endpoints, current: &str, os: &str) -> Result<Foun
             latest.version
         )),
         Some(false) => Ok(Found::Nothing),
-        Some(true) => match latest.download_for(os) {
+        Some(true) => match latest.download_for(os, arch) {
             Some(url) => Ok(Found::Newer {
                 version: latest.version.clone(),
                 download_url: Some(url.to_owned()),
@@ -588,7 +617,12 @@ fn run_check(flow: &Flow) -> Result<Found, String> {
             "update check by manifest not possible ({why}); asking the API"
         ));
         let endpoints = flow.endpoints.as_ref().ok_or("no network configuration")?;
-        fallback_check(endpoints, VERSION, std::env::consts::OS)
+        fallback_check(
+            endpoints,
+            VERSION,
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+        )
     })
 }
 
@@ -1230,13 +1264,13 @@ mod tests {
     #[test]
     fn update_fallback_finds_a_newer_version_with_its_download() {
         let (_rt, mock) = stub("2.1.0");
-        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "windows").unwrap();
+        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "windows", "aarch64").unwrap();
         assert!(matches!(
             got,
             Found::Newer { ref version, download_url: Some(ref u) }
                 if version == "2.1.0" && u.ends_with("-setup.exe")
         ));
-        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "macos").unwrap();
+        let got = fallback_check(&endpoints_of(&mock), "2.0.0", "macos", "aarch64").unwrap();
         assert!(
             matches!(got, Found::Newer { download_url: Some(ref u), .. } if u.ends_with(".dmg"))
         );
@@ -1246,11 +1280,17 @@ mod tests {
     fn update_fallback_older_equal_or_prerelease_is_nothing_new() {
         let (_rt, mock) = stub("2.0.0");
         let e = endpoints_of(&mock);
-        assert_eq!(fallback_check(&e, "2.0.0", "windows"), Ok(Found::Nothing));
-        assert_eq!(fallback_check(&e, "2.1.0", "windows"), Ok(Found::Nothing));
+        assert_eq!(
+            fallback_check(&e, "2.0.0", "windows", "aarch64"),
+            Ok(Found::Nothing)
+        );
+        assert_eq!(
+            fallback_check(&e, "2.1.0", "windows", "aarch64"),
+            Ok(Found::Nothing)
+        );
         // 2.0.0 is newer than the beta it follows.
         assert!(matches!(
-            fallback_check(&e, "2.0.0-beta.3", "windows"),
+            fallback_check(&e, "2.0.0-beta.3", "windows", "aarch64"),
             Ok(Found::Newer { .. })
         ));
     }
@@ -1258,7 +1298,7 @@ mod tests {
     #[test]
     fn update_fallback_without_a_download_for_this_os_fails() {
         let (_rt, mock) = stub("2.1.0");
-        let err = fallback_check(&endpoints_of(&mock), "2.0.0", "linux").unwrap_err();
+        let err = fallback_check(&endpoints_of(&mock), "2.0.0", "linux", "aarch64").unwrap_err();
         assert!(err.contains("no download"), "{err}");
     }
 
@@ -1270,6 +1310,6 @@ mod tests {
             stream: "http://unused.invalid/session-stream".into(),
         };
         drop(l);
-        assert!(fallback_check(&e, "2.0.0", "windows").is_err());
+        assert!(fallback_check(&e, "2.0.0", "windows", "aarch64").is_err());
     }
 }

@@ -9,7 +9,7 @@ use plodo_api::stream::{
     ConnectError, EventStream, StreamClient, StreamEnd, StreamEvent, StreamSettings,
 };
 use plodo_core::machine::{Event, NOTICE_TERMINATED, Phase, SessionMachine, StreamState, step};
-use plodo_mock::{Config, ConnectFault, MockHandle, StreamAuth, start};
+use plodo_mock::{Config, ConnectFault, MockHandle, start};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -166,16 +166,12 @@ async fn connect_timeout_is_told_apart() {
 
 #[tokio::test]
 async fn b13_query_auth_never_sent() {
-    let (m, s) = mock_with(Config {
-        stream_auth: StreamAuth::HeaderOnly,
-        ..Config::default()
-    })
-    .await;
+    let (m, s) = mock_with(Config::default()).await;
     m.control().clear_log();
     let mut es = stream_client(&m, StreamSettings::default())
         .connect(&s.token)
         .await
-        .expect("header auth works against a header-only mock");
+        .expect("header auth works");
     cast(&m, &s.session_id, THUMB).await;
     assert_eq!(next(&mut es).await, Ok(StreamEvent::Vote(THUMB.into())));
 

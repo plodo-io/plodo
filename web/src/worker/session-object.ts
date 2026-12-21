@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 
 /**
- * One instance per session id (plan section 3): the options, the session's lifetime, the open event streams.
+ * One instance per session id: the options, the session's lifetime, the open event streams.
  *
  * The audience is not stored. A token is valid for a vote if it is signed, names this session and carries this session's epoch, so
  * joining costs no storage and no memory, and nobody can fill the session with joins.
@@ -30,6 +30,10 @@ const SESSION_VOTES_PER_SECOND = 800;
 // A stream that has this many writes waiting is not being read (a stalled or very slow client): it is cut, so that its queue
 // cannot grow without bound. The presenter reconnects and shows "votes may be missing".
 const MAX_PENDING_WRITES = 500;
+// A stream is cut when the token it was opened with expires. An open stream keeps this object (and its billing) alive, so a presenter
+// left running on a forgotten laptop would otherwise cost for as long as the session lives (30 days), not for the token's 60 hours.
+// The presenter reconnects, is refused (401) and ends the session on its side.
+const MAX_TIMER_MS = 2 ** 31 - 1;
 const WRITE_WAIT_MS = 250;
 
 interface Live {
@@ -43,6 +47,7 @@ interface Live {
 interface Stream {
   writer: WritableStreamDefaultWriter<Uint8Array>;
   pending: number;
+  expiry?: ReturnType<typeof setTimeout>;
 }
 
 const enc = new TextEncoder();
@@ -146,7 +151,7 @@ export class SessionObject extends DurableObject<Env> {
     return "ok";
   }
 
-  /** Ends the session: `terminate` is on every open stream before this resolves (defect F2 of the .NET API, kept). */
+  /** Ends the session: `terminate` is on every open stream before this resolves. */
   async end(epoch: string): Promise<EndResult> {
     const s = this.live();
     if (s && s.epoch !== epoch) return "wrongEpoch";
@@ -196,7 +201,7 @@ export class SessionObject extends DurableObject<Env> {
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
     if (!s || s.epoch !== epoch) {
-      // I8: a stream for a session that is gone gets `terminate` and ends, not silence for ever.
+      // A stream for a session that is gone gets `terminate` and ends, not silence for ever.
       writer.write(TERMINATE).then(() => writer.close()).catch(() => {});
       return new Response(readable, { headers });
     }
@@ -207,6 +212,10 @@ export class SessionObject extends DurableObject<Env> {
     await this.activate(s);
     const id = this.nextStream++;
     const stream: Stream = { writer, pending: 0 };
+    const exp = Number(request.headers.get("x-plodo-exp"));
+    if (Number.isFinite(exp) && exp > 0) {
+      stream.expiry = setTimeout(() => this.dropStream(id), Math.min(MAX_TIMER_MS, Math.max(0, exp * 1000 - Date.now())));
+    }
     this.streams.set(id, stream);
     this.send(id, stream, CONNECTED);
     this.startKeepalive();
@@ -238,6 +247,7 @@ export class SessionObject extends DurableObject<Env> {
     const st = this.streams.get(id);
     if (!st) return;
     this.streams.delete(id);
+    if (st.expiry) clearTimeout(st.expiry);
     // A close would queue behind the writes that are stuck; an abort ends the stream now.
     (abort ? st.writer.abort() : st.writer.close()).catch(() => {});
     if (this.streams.size === 0) this.stopKeepalive();
@@ -256,6 +266,7 @@ export class SessionObject extends DurableObject<Env> {
 
   private async terminateAll() {
     const open = [...this.streams.values()];
+    for (const st of open) if (st.expiry) clearTimeout(st.expiry);
     this.streams.clear();
     this.stopKeepalive();
     await Promise.all(
@@ -285,7 +296,7 @@ export class SessionObject extends DurableObject<Env> {
     return true;
   }
 
-  /** Token bucket per audience member: 10 votes a second, bursts of 20 (plan section 5.3). */
+  /** Token bucket per audience member: 10 votes a second, bursts of 20. */
   private takeVoteToken(audienceId: string): boolean {
     const now = Date.now();
     const b = this.buckets.get(audienceId) ?? { tokens: VOTE_BURST, at: now };

@@ -10,8 +10,8 @@
         <Logo :height="24" />
         <nav aria-label="Footer">
           <a href="#/privacy">Privacy</a>
-          <a href="https://github.com/larsbaunwall/plodo">Source on GitHub</a>
-          <a href="https://github.com/larsbaunwall/plodo/issues">Send feedback</a>
+          <a href="https://github.com/plodo-io/plodo">Source on GitHub</a>
+          <a href="https://github.com/plodo-io/plodo/issues">Send feedback</a>
         </nav>
         <p style="margin-top: 1rem">Made in Denmark. Free and open source.</p>
       </div>
