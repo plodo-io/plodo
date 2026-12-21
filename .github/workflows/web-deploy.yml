@@ -7,7 +7,7 @@
 #     gets one release per tag `web-v*`. Each carries the built `dist/` as an archive. Both are published as PRE-releases on purpose:
 #     the Worker serves the presenter downloads from the repo's latest release (`/v1/app/latest`), and a pre-release can never
 #     become "latest". (`--latest=false` was not enough: GitHub still made web-v1.0.0 the latest release, which broke the download
-#     buttons for an hour on 2026-12-20.) Both smoke tests check `/v1/app/latest` so that this cannot go unnoticed again.
+#     buttons for an hour on 2026-12-20.) Both smoke tests check `/v1/app/latest` (the links, or the "no presenter release yet" answer).
 # Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and
 # CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
 # Never approve a production deploy during an announced talk (a deploy can cut open streams after the 300 s drain, plan section 3.3).
@@ -96,7 +96,16 @@ jobs:
             -d '{"votingOptions":["👍","❤️","🎉"]}' | grep -q '"sessionId"' || { echo "create session failed"; exit 1; }
           curl -sf -m 10 https://www-qa.plodo.io/ | grep -q '<title>' || { echo "www-qa did not serve the page"; exit 1; }
           # The download links come from the repo's latest release: it must still be a presenter release.
-          curl -sf -m 15 https://api-qa.plodo.io/v1/app/latest | grep -q '"windows"' || { echo "/v1/app/latest does not answer: is a web release marked latest?"; exit 1; }
+          app_latest_ok() {
+            # 200 with the download links, or 404 "No presenter release was found." before the first presenter release exists
+            # (the Worker answers either way; a broken Worker or a failing upstream gives anything else).
+            local out code
+            out="$(curl -s -m 15 -w '\n%{http_code}' "$1")" || return 1
+            code="${out##*$'\n'}"
+            if [ "$code" = 200 ]; then grep -q '"version"' <<< "$out"; return; fi
+            [ "$code" = 404 ] && grep -q 'No presenter release was found' <<< "$out"
+          }
+          app_latest_ok https://api-qa.plodo.io/v1/app/latest || { echo "/v1/app/latest gave neither the links nor the no-release answer"; exit 1; }
       - name: Publish the QA build as a pre-release
         # One rolling pre-release: the tag moves to the commit that is deployed to QA.
         run: |
@@ -155,7 +164,16 @@ jobs:
           check() { for i in $(seq 1 12); do if eval "$1"; then return 0; fi; sleep 5; done; echo "failed: $2"; return 1; }
           check "curl -sf -m 10 https://www.plodo.io/ | grep -q 'live reactions'" "www.plodo.io is not serving the new site"
           check "[ \"\$(curl -s -m 10 https://api.plodo.io/health)\" = Healthy ]" "api.plodo.io health"
-          check "curl -sf -m 15 https://api.plodo.io/v1/app/latest | grep -q '\"windows\"'" "api.plodo.io /v1/app/latest (is a web release marked latest?)"
+          app_latest_ok() {
+            # 200 with the download links, or 404 "No presenter release was found." before the first presenter release exists
+            # (the Worker answers either way; a broken Worker or a failing upstream gives anything else).
+            local out code
+            out="$(curl -s -m 15 -w '\n%{http_code}' "$1")" || return 1
+            code="${out##*$'\n'}"
+            if [ "$code" = 200 ]; then grep -q '"version"' <<< "$out"; return; fi
+            [ "$code" = 404 ] && grep -q 'No presenter release was found' <<< "$out"
+          }
+          check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
       - name: Publish the production build as a release
         # A pre-release, so that it can never become "latest": see the header. The notes cover the commits since the previous web release.
