@@ -47,28 +47,27 @@ describe("authentication of the stream", () => {
     expect((await openStream("garbage", "query")).status).toBe(401);
   });
 
-  it("lets an Audience token of the session in too (host and audience share the group)", async () => {
+  // I-hardening: the .NET API let any role in. Audience tokens are given to anyone who types a session code, and 100 streams
+  // fill a session, so one of them could lock the presenter out. Only the Host opens the stream.
+  it("refuses an Audience token with 403 (only the presenter reads the stream)", async () => {
     const { sessionId } = await createSession();
     const a = await joinSession(sessionId);
     const res = await openStream(a.token);
-    expect(res.status).toBe(200);
-    await new SseReader(res).cancel();
+    expect(res.status).toBe(403);
+    await res.body?.cancel();
   });
 });
 
 describe("votes", () => {
-  it("arrive as `event: vote` / `data: <emoji>` on the host and the audience streams, variation selector intact", async () => {
+  it("arrive as `event: vote` / `data: <emoji>` on the host stream, variation selector intact", async () => {
     const { sessionId, token } = await createSession(["👍", "❤️"]);
     const a = await joinSession(sessionId);
     const host = await open(token);
-    const audience = await open(a.token);
     expect((await vote(sessionId, a.token, "👍")).status).toBe(200);
     expect((await vote(sessionId, a.token, "❤️")).status).toBe(200);
-    for (const s of [host, audience]) {
-      expect(await s.nextEvent()).toBe("event: vote\ndata: 👍\n\n");
-      expect(await s.nextEvent()).toBe("event: vote\ndata: ❤️\n\n");
-      await s.cancel();
-    }
+    expect(await host.nextEvent()).toBe("event: vote\ndata: 👍\n\n");
+    expect(await host.nextEvent()).toBe("event: vote\ndata: ❤️\n\n");
+    await host.cancel();
   });
 
   it("arrive in order, ten of them", async () => {
@@ -155,9 +154,8 @@ describe("framing and headers", () => {
 describe("limits", () => {
   it("answers 503 to the 101st stream of one session", async () => {
     const { sessionId, token } = await createSession();
-    const a = await joinSession(sessionId);
     const open100: SseReader[] = [];
-    for (let i = 0; i < 100; i++) open100.push(new SseReader(await openStream(i % 2 ? a.token : token)));
+    for (let i = 0; i < 100; i++) open100.push(new SseReader(await openStream(token)));
     const extra = await openStream(token);
     expect(extra.status).toBe(503);
     await extra.body?.cancel();
@@ -166,12 +164,17 @@ describe("limits", () => {
 });
 
 describe("expiry alarm (I5)", () => {
-  it("terminates open streams, empties storage and clears the alarm", async () => {
+  it("at the hard limit: terminates open streams, empties storage and clears the alarm", async () => {
     const { sessionId, token } = await createSession();
     const host = await open(token);
     const stub = sessionStub(sessionId);
     const hadAlarm = await runInDurableObject(stub, async (_i: unknown, state: DurableObjectState) => (await state.storage.getAlarm()) !== null);
     expect(hadAlarm).toBe(true);
+    // Move the end of the session into the past: the alarm that fires now finds it due.
+    await runInDurableObject(stub, async (instance: unknown, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE session SET expires_at = ?", Date.now() - 1);
+      (instance as { cached: unknown }).cached = undefined;
+    });
     const first = host.nextEvent();
     expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await first).toBe("event: terminate\ndata:\n\n");

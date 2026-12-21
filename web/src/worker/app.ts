@@ -26,8 +26,14 @@ async function getText(url: string): Promise<string | null> {
   }
 }
 
-export async function appVersion(version: string, env: Env, ctx: ExecutionContext): Promise<Response> {
-  if (!APP_VERSION_RE.test(version)) return problem(404, RESOURCE_NOT_FOUND);
+export async function appVersion(request: Request, version: string, env: Env, ctx: ExecutionContext): Promise<Response> {
+  // Every unknown version costs two requests to GitHub, so misses are limited per client like failed joins.
+  const miss = async (detail?: string) => {
+    const key = `app:${request.headers.get("CF-Connecting-IP") ?? "unknown"}`;
+    if (!(await env.RL_JOIN_MISS.limit({ key })).success) return problem(429, "Too many requests.");
+    return problem(404, RESOURCE_NOT_FOUND, detail);
+  };
+  if (!APP_VERSION_RE.test(version)) return miss();
   const cacheKey = new Request(`https://cache.plodo.internal/v1/app/${version}`);
   const cache = (caches as unknown as { default: Cache }).default;
   const hit = await cache.match(cacheKey);
@@ -38,7 +44,7 @@ export async function appVersion(version: string, env: Env, ctx: ExecutionContex
       ? `https://github.com/${env.RELEASE_REPO}/releases/latest/download`
       : `https://github.com/${env.RELEASE_REPO}/releases/download/${version}`;
   const [winText, macText] = await Promise.all([getText(`${base}/latest.yml`), getText(`${base}/latest-mac.yml`)]);
-  if (winText === null || macText === null) return problem(404, RESOURCE_NOT_FOUND, `App version '${version}' not found.`);
+  if (winText === null || macText === null) return miss(`App version '${version}' not found.`);
 
   let body: { version: string; windows: Asset; macOS: Asset };
   try {

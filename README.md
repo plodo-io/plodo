@@ -47,7 +47,7 @@ The website and the API (one process):
 ```sh
 cd web
 npm ci
-echo 'JWT_SECRET=local-secret-change-me' > .dev.vars
+echo "JWT_SECRET=$(openssl rand -base64 48)" > .dev.vars   # base64, at least 32 random bytes
 npm run dev -- --host 127.0.0.1
 ```
 
@@ -78,8 +78,8 @@ cd presenter && cargo xtask ci
 
 Each deploy is also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached.
 QA has one rolling pre-release called `web-qa`, which always matches what is on www-qa. Production gets one release per
-`web-v*` tag. Neither is marked as the latest release, because the site's download buttons read the presenter app
-downloads from the latest release.
+`web-v*` tag. Both are published as pre-releases on purpose: the site's download buttons read the presenter app downloads
+from the repository's latest release, and a pre-release can never become it.
 
 To ship the site, push a tag and approve the run:
 
@@ -88,6 +88,11 @@ git tag web-v1.0.0 && git push origin web-v1.0.0
 ```
 
 Do not approve a deploy during a talk. A deploy can cut streams that are open at that moment.
+
+## Security
+
+`docs/web/SECURITY.md` has the review of the API, the site and the presenter: what is protected and how, what was fixed, what is
+known and accepted, and how the service is expected to behave under load.
 
 ## Contributing
 

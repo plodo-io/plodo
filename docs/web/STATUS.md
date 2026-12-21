@@ -8,6 +8,8 @@ rolling pre-release `web-qa`. A tag `web-v*` tests, waits for approval (GitHub e
 production and publishes a release. These releases are never "latest": `/v1/app/latest` reads the presenter downloads from the repo's
 latest release.
 
+Security and capacity review: `SECURITY.md` (2026-12-21).
+
 ## Production state (2026-12-20)
 Live since the `web-v1.0.0` run: `www.plodo.io` and `api.plodo.io` are custom domains of the Worker `plodo-web` (old DNS records for
 the two names were deleted by the owner first). The deploy succeeded; the first run's smoke test failed only because it did not retry

@@ -14,6 +14,7 @@ export interface Claims {
 
 const ROLE_URI = "http://schemas.microsoft.com/ws/2008/06/identity/claims/role";
 const MAX_TOKEN_BYTES = 4096;
+const MIN_SECRET_BYTES = 32;
 
 function b64urlEncode(bytes: Uint8Array): string {
   let s = "";
@@ -31,12 +32,18 @@ function b64urlDecode(text: string): Uint8Array<ArrayBuffer> {
 
 async function importKey(secretB64: string, usage: "sign" | "verify"): Promise<CryptoKey> {
   const bin = atob(secretB64);
+  // A key shorter than the hash output is weaker than the algorithm: refuse to sign or verify with one.
+  if (bin.length < MIN_SECRET_BYTES) throw new Error(`JWT secret must be at least ${MIN_SECRET_BYTES} random bytes (base64)`);
   const raw = new Uint8Array(new ArrayBuffer(bin.length));
   for (let i = 0; i < bin.length; i++) raw[i] = bin.charCodeAt(i);
   return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, [usage]);
 }
 
 const enc = new TextEncoder();
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
 
 export async function issueToken(
   secretB64: string,
@@ -68,8 +75,8 @@ export async function verifyToken(
   if (token.length > MAX_TOKEN_BYTES) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
-  let header: { alg?: unknown };
-  let payload: Record<string, unknown>;
+  let header: unknown;
+  let payload: unknown;
   let sig: Uint8Array<ArrayBuffer>;
   try {
     header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
@@ -78,6 +85,8 @@ export async function verifyToken(
   } catch {
     return null;
   }
+  // `null`, a number or an array is valid JSON and would throw on the property reads below: only objects are tokens.
+  if (!isObject(header) || !isObject(payload)) return null;
   if (header.alg !== "HS256") return null;
   const signed = enc.encode(`${parts[0]}.${parts[1]}`);
   let valid = false;
@@ -86,7 +95,7 @@ export async function verifyToken(
   }
   if (!valid) return null;
   const role = payload.role ?? payload[ROLE_URI];
-  const { session_id, audience_id, epoch, iat, nbf, exp } = payload as Record<string, unknown>;
+  const { session_id, audience_id, epoch, iat, nbf, exp } = payload;
   if (typeof session_id !== "string" || typeof audience_id !== "string") return null;
   if (role !== "Host" && role !== "Audience") return null;
   if (typeof exp !== "number" || exp <= now) return null;
