@@ -22,7 +22,7 @@ Nobody needs an account, and the audience needs no app.
 ## Get the presenter app
 
 The download buttons on [plodo.io](https://www.plodo.io) link to the latest release under
-[Releases](https://github.com/plodo-io/plodo/releases): a `.dmg` for macOS (Apple silicon and Intel) and a `-setup.exe` for
+[Releases](https://github.com/plodo-io/plodo/releases): a `.dmg` for macOS (Apple silicon) and a `-setup.exe` for
 Windows. The app updates itself from the same releases (tray menu, *Check for updates*); `docs/presenter/RELEASING.md` explains how.
 The first release of the Rust presenter has not been published yet; until it is, build it from `presenter/` (see below).
 
@@ -77,7 +77,7 @@ Nothing is tagged by hand. A merge to `master` does the rest, and the only manua
 | --- | --- | --- |
 | QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Every merge that changes `web/`: tests, deploy, smoke test. |
 | Production | https://www.plodo.io, API https://api.plodo.io | The same commit, after QA passed and a reviewer approves the run: deploy, smoke test, and a release `web-vX.Y.Z` (the next patch number) that creates the tag. |
-| Presenter app | GitHub releases | After the presenter tests pass on `master` and the app changed: build for macOS and Windows, and after a reviewer approves, a release `vX.Y.Z` that the installed apps update themselves from (`docs/presenter/RELEASING.md`). |
+| Presenter app | GitHub releases | After the presenter tests pass on `master` and the app changed: build for macOS (Apple silicon) and Windows, and after a reviewer approves, a release `vX.Y.Z` that the installed apps update themselves from (`docs/presenter/RELEASING.md`). |
 
 Web deploys are also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached: QA has one
 rolling pre-release called `web-qa`, which always matches what is on www-qa, and production gets one per deploy. Both are pre-releases on

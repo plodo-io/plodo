@@ -9,7 +9,7 @@ A release `v<version>` of this repository (the repository's *latest* release) ha
 | File | Used by |
 | --- | --- |
 | `latest.json` | The app's updater (`rune-update`). A signed manifest: for each platform the URL, size, SHA-256 and an Ed25519 signature of the update payload, and a sequence number that never goes down. |
-| `plodo-macos-aarch64.app.zip`, `plodo-macos-x86_64.app.zip`, `plodo-windows-x86_64.zip` | The update payloads the manifest points at. |
+| `plodo-macos-aarch64.app.zip`, `plodo-windows-x86_64.zip` | The update payloads the manifest points at. |
 | `plodo-macos-*.dmg`, `plodo-windows-*-setup.exe` | The installers people download. |
 | `downloads.json` | The Worker's `GET /v1/app/latest`, which feeds the website's download buttons and the app's fallback. |
 
@@ -45,7 +45,7 @@ decides: the line is the major.minor of `version` in `presenter/Cargo.toml` (`2.
 patch number after the highest tag `v2.0.*` (the first one is `v2.0.0`). To start a new line (2.1, 3.0) change that `version`.
 
 1. Merge to `master`. `presenter-ci` runs.
-2. `presenter-release` builds macOS (Apple silicon and Intel) and Windows. The binary reports the version it was built with: the
+2. `presenter-release` builds macOS (Apple silicon only; there is no Intel build any more) and Windows. The binary reports the version it was built with: the
    workflow writes it into `Cargo.toml` first, so the app and the manifest agree.
 3. The `publish` job waits for your approval (reject it to skip the release). Approved, it signs `latest.json`, writes `downloads.json`
    and creates the release `v<version>` as *latest*; that creates the tag at the tested commit.

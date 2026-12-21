@@ -33,7 +33,8 @@ rune-update-sign manifest --app plodo --artifact desktop --channel "$channel" \
 pick() { (cd "$out" && compgen -G "$1" | head -n 1) || true; }
 win="$(pick '*setup*.exe')"; mac_arm="$(pick '*macos-aarch64*.dmg')"; mac_x64="$(pick '*macos-x86_64*.dmg')"
 if [ "${ALLOW_MISSING:-0}" != 1 ]; then
-  [ -n "$win" ] && [ -n "$mac_arm" ] && [ -n "$mac_x64" ] || { echo "missing an installer: windows='$win' macos-arm='$mac_arm' macos-intel='$mac_x64'" >&2; exit 1; }
+  # The Intel Mac installer is optional: there is no Intel build at the moment (the API and the site cope without it).
+  [ -n "$win" ] && [ -n "$mac_arm" ] || { echo "missing an installer: windows='$win' macos-arm='$mac_arm'" >&2; exit 1; }
 fi
 jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg base "$base" \
   --arg win "$win" --arg arm "$mac_arm" --arg x64 "$mac_x64" '

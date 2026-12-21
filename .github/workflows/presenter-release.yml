@@ -1,7 +1,7 @@
 # presenter-release.yml: builds, signs and publishes a presenter release (the app people install and that updates itself).
 # Nobody tags anything: when `presenter-ci` has passed on master and the app changed since the last release, this workflow picks the next
 # version by itself (presenter/ci/next-version.sh: the major.minor line of presenter/Cargo.toml, plus the next patch number),
-# builds macOS (Apple silicon and Intel) and Windows, and the `publish` job, which waits for a reviewer's approval (GitHub environment
+# builds macOS (Apple silicon) and Windows, and the `publish` job, which waits for a reviewer's approval (GitHub environment
 # `presenter-release`), signs the update manifest and creates the GitHub release `v<version>`, which creates the tag at the tested commit.
 # The release is the repository's "latest" one and has:
 #   latest.json     the signed update manifest. The app reads it from `releases/latest/download/latest.json` (its own updater,
@@ -101,7 +101,6 @@ jobs:
       matrix:
         include:
           - { name: macos-arm64, os: macos-15, arch: aarch64, icon: packaging/plodo.icns, formats: 'app,app-zip', sign: '--sign-identity -' }
-          - { name: macos-x64, os: macos-15-intel, arch: x86_64, icon: packaging/plodo.icns, formats: 'app,app-zip', sign: '--sign-identity -' }
           - { name: windows-x64, os: windows-2025, arch: x86_64, icon: packaging/plodo.ico, formats: 'win-zip,win-setup', sign: '' }
     defaults:
       run:
