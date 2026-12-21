@@ -2,23 +2,31 @@
   <div>
     <section id="home" class="hero">
       <div class="container hero-grid">
-        <div>
-          <span class="eyebrow">For talks, lectures and meetups</span>
-          <h1>See your audience <span class="gradient-text">react as you speak</span></h1>
+        <div class="hero-copy">
+          <span class="eyebrow">Live audience feedback for talks</span>
+          <h1>Your audience reacts <span class="gradient-text">right on your slides</span></h1>
           <p class="hero-lede">
-            People tap an emoji on their phones. It appears on your slides while you are still talking, and everyone in the room sees it.
+            People tap an emoji on their phones. It floats across your presentation while you are still talking, and the whole room sees it.
           </p>
           <div class="hero-actions">
             <download-buttons />
           </div>
           <p class="fine-print">Free and <a href="https://github.com/plodo-io/plodo">open source</a>. Your audience joins in the browser, without an app or an account.</p>
         </div>
-        <div class="stage" aria-hidden="false">
-          <div class="device glass is-back"><img src="../assets/app-setup.png" alt="" width="354" height="634" /></div>
-          <div class="device glass">
-            <img src="../assets/app-session.png" alt="The plodo presenter app showing live reaction counts for three emoji" width="354" height="634" />
+        <div class="stage">
+          <div class="screen glass">
+            <img src="../assets/presentation.jpg" alt="A presentation slide with hearts, party poppers, claps and thumbs-up floating over it, sent by the audience" width="1600" height="1000" />
           </div>
-          <ReactionsDemo />
+          <div class="device glass is-phone" aria-hidden="true">
+            <div class="phone-mock">
+              <p class="phone-title gradient-text">Send a reaction</p>
+              <div class="vote-grid mini">
+                <span class="vote-button"><Emoji emoji="👍" size="1em" /></span>
+                <span class="vote-button"><Emoji emoji="❤️" size="1em" /></span>
+                <span class="vote-button"><Emoji emoji="🎉" size="1em" /></span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -54,6 +62,32 @@
           <feature-tile title="Over your slides" bodyText="The emoji float above Keynote or PowerPoint. Your slides keep the focus and the clicks." icon="✨" />
           <feature-tile title="Light on your computer" bodyText="It does nothing while idle. When many taps arrive at once it shows fewer emoji instead of slowing your slideshow." icon="🍃" />
           <feature-tile title="Free and open source" bodyText="There are no accounts and no tracking. The code is on GitHub." icon="❤️" />
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="showcase is-reverse">
+          <div class="app-pair">
+            <div class="appwin">
+              <div class="appbar"><i></i><i></i><i></i><span>plodo</span></div>
+              <img src="../assets/app-setup.png" alt="The plodo presenter app: choose up to three emoji and start a session" width="382" height="540" />
+            </div>
+            <div class="appwin">
+              <div class="appbar"><i></i><i></i><i></i><span>plodo</span></div>
+              <img src="../assets/app-session.png" alt="The plodo presenter app during a session, with live counts for three emoji" width="382" height="620" />
+            </div>
+          </div>
+          <div>
+            <span class="eyebrow">For the presenter</span>
+            <h3>A small app that stays out of the way</h3>
+            <p>Pick up to three emoji, press start, and put the code on a slide. The app sits in your menu bar or tray, counts the reactions, and draws them over Keynote or PowerPoint without taking focus or clicks.</p>
+            <ul class="checks">
+              <li>macOS and Windows</li>
+              <li>Updates itself</li>
+            </ul>
+          </div>
         </div>
       </div>
     </section>
@@ -111,7 +145,6 @@ import FeatureTile from "../components/FeatureTile.vue";
 import Faq from "../components/Faq.vue";
 import Emoji from "../components/Emoji.vue";
 import DownloadButtons from "../components/DownloadButtons.vue";
-import ReactionsDemo from "../components/ReactionsDemo.vue";
 
 defineProps<{ id?: string }>();
 </script>
@@ -124,6 +157,55 @@ defineProps<{ id?: string }>();
 }
 .phone-mock {
   padding: 0.5rem 0.5rem 1rem;
+}
+.app-pair {
+  display: flex;
+  gap: 1.25rem;
+  justify-content: center;
+  align-items: flex-start;
+}
+.appwin {
+  width: min(47%, 260px);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fafafa;
+  box-shadow: 0 18px 50px -14px rgba(20, 20, 90, 0.4), 0 0 0 1px rgba(20, 20, 90, 0.14);
+}
+.appwin:last-child {
+  margin-top: 2.5rem;
+}
+.appwin img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.appbar {
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  background: #ececef;
+  border-bottom: 1px solid #d6d6db;
+  font-size: 11px;
+  color: #555;
+}
+.appbar i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+.appbar i:nth-child(2) {
+  background: #febc2e;
+}
+.appbar i:nth-child(3) {
+  background: #28c840;
+}
+.appbar span {
+  margin: 0 auto;
+  padding-right: 42px;
+  font-weight: 600;
 }
 .vote-grid.mini {
   grid-template-columns: repeat(3, 1fr);

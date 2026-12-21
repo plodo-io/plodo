@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>plodo: a macOS desktop with a slide deck and the audience's reactions on top</title>
+<!--
+  An artificial screenshot: a macOS desktop with a presentation open in a slideshow-style editor, and the audience's reactions floating
+  over everything, the way the presenter app draws them (above all windows, click-through). Open at 1600 x 1000 and screenshot at device
+  scale 1.5; web/src/client/assets/presentation.jpg was made so. The slide, the app chrome and the numbers are made up.
+-->
+<style>
+  html, body { margin: 0; width: 1600px; height: 1000px; overflow: hidden; }
+  body { position: relative; font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; color: #1d1d1f; font-size: 13px;
+         background: radial-gradient(1200px 800px at 20% 10%, #6fd0ff 0%, transparent 55%), radial-gradient(1100px 800px at 90% 90%, #3f6fe0 0%, transparent 60%), linear-gradient(160deg, #2e5fd0, #1b1464 60%, #0d0a3a); }
+  .menubar { position: absolute; left: 0; right: 0; top: 0; height: 30px; background: rgba(255,255,255,.55); backdrop-filter: blur(20px); display: flex; align-items: center; padding: 0 16px; gap: 22px; font-size: 14px; }
+  .menubar b { font-weight: 700 } .menubar .r { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+  .tray { display: inline-flex; width: 22px; height: 22px; border-radius: 6px; background: rgba(255,255,255,.8); align-items: center; justify-content: center; font-size: 14px; box-shadow: 0 0 0 1.5px #6b5cff; }
+  .win { position: absolute; left: 90px; top: 62px; width: 1420px; height: 800px; border-radius: 12px; background: #f3f3f5; box-shadow: 0 30px 80px rgba(0,0,0,.45), 0 0 0 1px rgba(0,0,0,.25); overflow: hidden; }
+  .titlebar { height: 44px; background: #e9e9ee; display: flex; align-items: center; padding: 0 14px; gap: 9px; border-bottom: 1px solid #d4d4da; }
+  .dot { width: 13px; height: 13px; border-radius: 50%; } .titlebar .t { margin: 0 auto; font-weight: 600; color: #444; padding-right: 60px; }
+  .ribbon { height: 70px; background: #f8f8fa; border-bottom: 1px solid #d9d9df; display: flex; gap: 26px; padding: 10px 24px; align-items: center; color: #555; }
+  .ribbon span { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 11px; } .ribbon i { width: 26px; height: 26px; border-radius: 6px; background: #d5d7ee; display: block; }
+  .tabs { height: 30px; display: flex; gap: 22px; padding: 0 24px; align-items: center; background: #f3f3f5; color: #555; font-size: 13px; } .tabs .on { color: #c43e1c; font-weight: 600; border-bottom: 2px solid #c43e1c; padding: 5px 0; }
+  .body { display: flex; height: calc(100% - 44px - 70px - 30px); }
+  .thumbs { width: 190px; background: #ececf0; border-right: 1px solid #d4d4da; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .th { height: 92px; border-radius: 5px; background: linear-gradient(135deg,#2a2380,#1b1464); box-shadow: 0 0 0 1px #bbb; } .th.on { box-shadow: 0 0 0 3px #c43e1c; } .th.w { background: #fff; }
+  .stagearea { flex: 1; background: #d9d9de; display: flex; align-items: center; justify-content: center; }
+  .slide { width: 1000px; height: 562px; position: relative; overflow: hidden; border-radius: 3px; box-shadow: 0 10px 40px rgba(0,0,0,.35);
+           background: radial-gradient(600px 400px at 90% 5%, rgba(120,100,255,.55), transparent 60%), linear-gradient(135deg, #1b1464, #2e3192 50%, #1b1464); color: #fff; }
+  .k { position: absolute; left: 70px; top: 64px; font-size: 16px; letter-spacing: .22em; color: #b4b7ff; font-weight: 600; text-transform: uppercase; }
+  h1 { position: absolute; left: 70px; top: 98px; width: 560px; margin: 0; font-size: 58px; line-height: 1.05; letter-spacing: -.02em; }
+  h1 em { font-style: normal; background: linear-gradient(90deg,#a79bff,#6fd4ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  ul { position: absolute; left: 70px; top: 330px; margin: 0; padding: 0; list-style: none; font-size: 24px; line-height: 1.6; color: #e4e5ff; }
+  li::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #8f86ff; margin-right: 14px; vertical-align: middle; }
+  .chart { position: absolute; right: 64px; bottom: 60px; width: 340px; height: 290px; display: flex; align-items: flex-end; gap: 22px; padding: 26px 30px 0; box-sizing: border-box; border-radius: 18px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16); }
+  .bar { flex: 1; border-radius: 8px 8px 0 0; background: linear-gradient(180deg,#8f86ff,#5a4fe0); } .bar:nth-child(1){height:42%} .bar:nth-child(2){height:58%} .bar:nth-child(3){height:74%} .bar:nth-child(4){height:100%;background:linear-gradient(180deg,#6fd4ff,#3a8dff)}
+  .dock { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 14px; padding: 10px 16px; border-radius: 24px; background: rgba(255,255,255,.28); backdrop-filter: blur(20px); box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
+  .dock i { width: 58px; height: 58px; border-radius: 14px; display: block; box-shadow: 0 4px 10px rgba(0,0,0,.25); }
+  .e { position: absolute; line-height: 1; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; filter: drop-shadow(0 10px 18px rgba(0,0,0,.35)); }
+</style>
+</head>
+<body>
+  <div class="menubar"><span></span><b>PowerPoint</b><span>File</span><span>Edit</span><span>View</span><span>Insert</span><span>Slide Show</span><span>Window</span><span>Help</span>
+    <div class="r"><span class="tray">🎉</span><span>􀙇</span><span>Mon 14:02</span></div></div>
+  <div class="win">
+    <div class="titlebar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="t">Q4 product update.pptx</span></div>
+    <div class="tabs"><span>Home</span><span>Insert</span><span>Design</span><span>Transitions</span><span>Animations</span><span class="on">Slide Show</span><span>Review</span><span>View</span></div>
+    <div class="ribbon"><span><i></i>From Start</span><span><i></i>Current Slide</span><span><i></i>Presenter View</span><span><i></i>Rehearse</span><span><i></i>Record</span></div>
+    <div class="body">
+      <div class="thumbs"><div class="th w"></div><div class="th w"></div><div class="th on"></div><div class="th w"></div><div class="th w"></div></div>
+      <div class="stagearea"><div class="slide"><div class="k">Q4 product update</div><h1>The year our users <em>started talking back</em></h1>
+        <ul><li>Reactions in real time</li><li>Nothing to install for the audience</li><li>Three taps from a code to a cheer</li></ul>
+        <div class="chart"><div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div></div></div></div>
+    </div>
+  </div>
+  <div class="dock"><i style="background:linear-gradient(#5ac8fa,#0a84ff)"></i><i style="background:linear-gradient(#ff9f0a,#ff375f)"></i><i style="background:linear-gradient(#e8573a,#b3341c)"></i><i style="background:linear-gradient(#34c759,#0a8f3c)"></i><i style="background:linear-gradient(#8e8e93,#48484a)"></i><i style="background:linear-gradient(#a78bfa,#5b21b6)"></i></div>
+
+  <span class="e" style="left: 1090px; top: 150px; font-size: 130px; transform: rotate(-9deg);">❤️</span>
+  <span class="e" style="left: 1330px; top: 360px; font-size: 112px; transform: rotate(14deg);">👏</span>
+  <span class="e" style="left: 820px; top: 520px; font-size: 150px; transform: rotate(8deg);">🎉</span>
+  <span class="e" style="left: 1440px; top: 150px; font-size: 96px; transform: rotate(-14deg); opacity: .92;">😍</span>
+  <span class="e" style="left: 1160px; top: 650px; font-size: 118px; transform: rotate(11deg);">👍</span>
+  <span class="e" style="left: 1400px; top: 620px; font-size: 100px; transform: rotate(-6deg); opacity: .94;">🔥</span>
+  <span class="e" style="left: 560px; top: 330px; font-size: 84px; transform: rotate(7deg); opacity: .85;">❤️</span>
+  <span class="e" style="left: 930px; top: 790px; font-size: 100px; transform: rotate(-12deg); opacity: .9;">🙌</span>
+  <span class="e" style="left: 1300px; top: 780px; font-size: 76px; transform: rotate(6deg); opacity: .78;">👍</span>
+  <span class="e" style="left: 1500px; top: 470px; font-size: 72px; transform: rotate(16deg); opacity: .75;">🎉</span>
+  <span class="e" style="left: 720px; top: 150px; font-size: 68px; transform: rotate(-8deg); opacity: .7;">😮</span>
+  <span class="e" style="left: 420px; top: 700px; font-size: 62px; transform: rotate(-10deg); opacity: .6;">👏</span>
+</body>
+</html>

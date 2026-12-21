@@ -13,27 +13,27 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 
   /* brand */
-  --ink: #17135c;
-  --ink-soft: #4a4880;
-  --ink-faint: #7b79a8;
-  --accent: #4f46e5;
-  --accent-2: #7c5cff;
-  --accent-3: #22c1e8;
+  --ink: #1b1464;
+  --ink-soft: #46508a;
+  --ink-faint: #7580ab;
+  --accent: #2e3192;
+  --accent-2: #3f6fe0;
+  --accent-3: #1fb4e6;
   --good: #14b86b;
   --bad: #e5365f;
 
   /* surfaces */
-  --page: #f6f5ff;
-  --aurora-1: #c9d3ff;
-  --aurora-2: #b3f0fb;
-  --aurora-3: #fbd0ea;
-  --aurora-4: #e3d4ff;
+  --page: #f5f7ff;
+  --aurora-1: #dbe4ff;
+  --aurora-2: #d2f1fb;
+  --aurora-3: #e4ecff;
+  --aurora-4: #e8eeff;
   --glass: rgba(255, 255, 255, 0.56);
   --glass-strong: rgba(255, 255, 255, 0.78);
   --glass-border: rgba(255, 255, 255, 0.75);
   --glass-edge: rgba(255, 255, 255, 0.9);
-  --glass-shadow: 0 10px 40px -12px rgba(52, 40, 150, 0.28), 0 2px 6px rgba(52, 40, 150, 0.06);
-  --hairline: rgba(40, 30, 120, 0.1);
+  --glass-shadow: 0 10px 40px -12px rgba(30, 40, 140, 0.24), 0 2px 6px rgba(30, 40, 140, 0.06);
+  --hairline: rgba(30, 40, 120, 0.1);
   --field: rgba(255, 255, 255, 0.7);
 
   --radius-lg: 28px;
@@ -46,20 +46,20 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #f4f3ff;
-    --ink-soft: #c2c0ee;
-    --ink-faint: #8f8dc4;
-    --accent: #8b83ff;
-    --accent-2: #a78bff;
+    --ink: #f2f5ff;
+    --ink-soft: #bcc6ee;
+    --ink-faint: #8b97c8;
+    --accent: #7d92ff;
+    --accent-2: #5aa0ff;
     --accent-3: #4fd8f5;
     --good: #35d98a;
     --bad: #ff6b8b;
 
-    --page: #0c0a24;
-    --aurora-1: #2c2a8a;
-    --aurora-2: #0e5a78;
-    --aurora-3: #6b2160;
-    --aurora-4: #3d2a8f;
+    --page: #0a0d2a;
+    --aurora-1: #1d2470;
+    --aurora-2: #0e4f78;
+    --aurora-3: #161c5c;
+    --aurora-4: #1a2266;
     --glass: rgba(30, 27, 72, 0.5);
     --glass-strong: rgba(36, 32, 86, 0.78);
     --glass-border: rgba(255, 255, 255, 0.14);
@@ -100,10 +100,9 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(52% 44% at 12% 8%, var(--aurora-1) 0, transparent 70%),
-    radial-gradient(46% 40% at 92% 14%, var(--aurora-2) 0, transparent 70%),
-    radial-gradient(50% 46% at 78% 92%, var(--aurora-3) 0, transparent 70%),
-    radial-gradient(44% 40% at 6% 88%, var(--aurora-4) 0, transparent 70%),
+    radial-gradient(52% 44% at 12% 8%, var(--aurora-1) 0, transparent 65%),
+    radial-gradient(46% 40% at 92% 14%, var(--aurora-2) 0, transparent 65%),
+    radial-gradient(50% 46% at 78% 92%, var(--aurora-3) 0, transparent 65%),
     var(--page);
 }
 
@@ -164,7 +163,7 @@ video {
   aspect-ratio: 1;
   border-radius: 50%;
   filter: blur(70px);
-  opacity: 0.55;
+  opacity: 0.3;
   pointer-events: none;
   background: radial-gradient(circle at 30% 30%, var(--accent-2), transparent 70%);
   top: 8%;
@@ -179,8 +178,8 @@ video {
 }
 
 .section:nth-of-type(3n)::before {
-  background: radial-gradient(circle at 50% 50%, #f472b6, transparent 70%);
-  opacity: 0.4;
+  background: radial-gradient(circle at 50% 50%, var(--accent-3), transparent 70%);
+  opacity: 0.2;
 }
 
 .section-title {
@@ -447,7 +446,7 @@ video {
 
 .hero {
   overflow-x: clip;
-  padding-top: clamp(7rem, 14vw, 10rem);
+  padding-top: clamp(6.5rem, 10vw, 8rem);
   padding-bottom: var(--section);
 }
 
@@ -459,12 +458,12 @@ video {
 
 @media (min-width: 900px) {
   .hero-grid {
-    grid-template-columns: 1.05fr 0.95fr;
+    grid-template-columns: 0.85fr 1.15fr;
   }
 }
 
 .hero h1 {
-  font-size: clamp(2.5rem, 6.2vw, 4.1rem);
+  font-size: clamp(2.2rem, 4.4vw, 3.4rem);
   text-wrap: balance;
   font-weight: 700;
   margin-bottom: 0.4em;
@@ -501,29 +500,44 @@ video {
   color: var(--ink-soft);
 }
 
-/* the stage: a glass window with the real app inside, and reactions floating over it */
+/* the stage: the presenter's screen with the audience's reactions on it, and a phone that sends them */
 .stage {
   position: relative;
-  min-height: 460px;
-  display: grid;
-  place-items: center;
+  padding-bottom: 3.5rem;
 }
 
-.stage .device {
-  position: relative;
-  width: min(100%, 300px);
-  padding: 10px;
-  border-radius: 34px;
-  transform: rotate(2.5deg);
+.stage .screen {
+  padding: 8px;
+  border-radius: 22px;
+  transform: none;
 }
 
-.stage .device.is-back {
+.stage .screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 15px;
+}
+
+.stage .device.is-phone .phone-mock { padding: 0.25rem 0.25rem 0.75rem; }
+
+@media (max-width: 700px) {
+  .stage .device.is-phone {
+    display: none;
+  }
+  .stage {
+    padding-bottom: 0;
+  }
+}
+
+.stage .device.is-phone {
   position: absolute;
-  width: min(60%, 220px);
   left: 2%;
-  top: 10%;
-  transform: rotate(-6deg);
-  opacity: 0.95;
+  bottom: 0;
+  width: min(30%, 190px);
+  padding: 8px;
+  border-radius: 28px;
+  transform: rotate(-4deg);
 }
 
 .device img {
