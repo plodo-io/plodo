@@ -1,6 +1,7 @@
 /** The plodo Worker: the REST API, the event stream and the static site. */
 import { appLatest } from "./app";
 import { preflight, withCors } from "./cors";
+import { staleScript, staleStyle } from "./staleClient";
 import type { Env } from "./env";
 import { ID_RE, generateSessionId } from "./ids";
 import { type Claims, type Role, issueToken, verifyToken } from "./jwt";
@@ -193,6 +194,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (id === null) return empty(404);
     return m === "POST" ? castVote(request, env, id) : empty(405, { Allow: "POST" });
   }
+  // The old site's files (2020): a browser that cached its page keeps asking for them. See staleClient.ts.
+  if (/^\/js\/[^/]+\.js$/.test(path)) return staleScript();
+  if (/^\/css\/[^/]+\.css$/.test(path)) return staleStyle();
+
   if (path === "/v1/app/latest") return m === "GET" ? appLatest(env, ctx) : empty(405, { Allow: "GET" });
 
   if (path.startsWith("/v1/")) return empty(404);

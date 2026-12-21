@@ -1,6 +1,13 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The pages are always revalidated: a browser must not keep a page for months by its own heuristics (it did, for the old site).
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

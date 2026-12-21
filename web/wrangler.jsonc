@@ -10,7 +10,7 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/v1/*", "/session-stream", "/health"]
+    "run_worker_first": ["/v1/*", "/session-stream", "/health", "/js/*", "/css/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }]

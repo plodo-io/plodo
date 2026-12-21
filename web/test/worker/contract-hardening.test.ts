@@ -143,3 +143,23 @@ describe("download links", () => {
     expect(calls.length).toBe(before);
   });
 });
+
+describe("files of the old site", () => {
+  it("a script of the old site is answered with the recovery script, never cached, and clears the browser's cache", async () => {
+    const res = await call("/js/app.a326dfb1.js");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("javascript");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("clear-site-data")).toBe('"cache"');
+    const text = await res.text();
+    expect(text).toContain('fetch("/", { cache: "reload" })');
+    expect(text, "it must not loop: it reloads once per tab").toContain("plodo-refreshed");
+  });
+
+  it("a stylesheet of the old site is an empty stylesheet, not the page's HTML", async () => {
+    const res = await call("/css/app.87f29748.css");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/css");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+});
