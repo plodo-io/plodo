@@ -4,7 +4,7 @@ Architecture: `ARCHITECTURE.md`. Security and capacity: `SECURITY.md`. The prese
 
 ## Live
 
-- **Production** `www.plodo.io` and `api.plodo.io`: the Worker `plodo-web`, deployed through `web-deploy` (tag `web-v*`, reviewer approval).
+- **Production** `www.plodo.io` and `api.plodo.io`: the Worker `plodo-web`, deployed through `web-deploy` after QA has passed on the commit and a reviewer approves the run (the release `web-vX.Y.Z` and its tag are created by the workflow).
 - **QA** `www-qa.plodo.io` and `api-qa.plodo.io`: `plodo-web-staging`, deployed from every merge to `master` that changes `web/`.
 - CI runs only for `master` and for pull requests into it. `web-qa` and `web-v*` GitHub releases are pre-releases so that `/v1/app/latest`
   keeps reading the presenter's latest release.
@@ -19,7 +19,7 @@ Architecture: `ARCHITECTURE.md`. Security and capacity: `SECURITY.md`. The prese
 ## Open
 
 - **Production has not been redeployed since `web-v1.0.0`**: the security hardening, the session lifetime rules, the
-  `downloads.json` based `/v1/app/latest` and the stream expiry are on QA only. Tag `web-v1.1.0` (and approve) to ship them. Until the
+  `downloads.json` based `/v1/app/latest` and the stream expiry are on QA only. Merging to `master` already queued the production deploy: approve the pending run of `web-deploy` to ship them. Until the
   first presenter release exists, `/v1/app/latest` answers 404 on production.
 - Zone settings that need the Cloudflare dashboard: a rate-limiting rule on `POST /v1/sessions` and `/audience`, Bot Fight Mode, a
   billing alert, and a real HSTS max-age (the zone currently answers `max-age=0`). See `SECURITY.md`.

@@ -10,7 +10,7 @@
 #      delete it from the disk: if the private key is lost no installed app can ever be updated again, and if it leaks anybody can
 #      sign an update;
 #   2. creates the GitHub environment `presenter-release` with you as the required reviewer (a release needs your approval) that
-#      only tags `v*` may use, and stores the private half in it as the secret UPDATE_SIGNING_KEY;
+#      only runs on master may use, and stores the private half in it as the secret UPDATE_SIGNING_KEY;
 #   3. prints the public half. Put it into `PUBLIC_KEY_HEX` in presenter/crates/plodo-app/src/update.rs (every build checks signatures
 #      against it) and commit that before the first release.
 # It refuses to overwrite an existing backup file.
@@ -33,7 +33,7 @@ me="$(gh api user --jq .id)"
 gh api -X PUT "repos/$repo/environments/presenter-release" --input - >/dev/null <<JSON
 {"reviewers":[{"type":"User","id":$me}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 JSON
-gh api -X POST "repos/$repo/environments/presenter-release/deployment-branch-policies" -f name='v*' -f type=tag >/dev/null 2>&1 || true
+gh api -X POST "repos/$repo/environments/presenter-release/deployment-branch-policies" -f name=master -f type=branch >/dev/null 2>&1 || true
 printf %s "$seed" | gh secret set UPDATE_SIGNING_KEY --env presenter-release --repo "$repo"
 
 echo

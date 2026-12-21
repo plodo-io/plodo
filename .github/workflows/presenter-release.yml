@@ -1,37 +1,42 @@
 # presenter-release.yml: builds, signs and publishes a presenter release (the app people install and that updates itself).
-#
-# A tag `v<version>` on master (for example `v2.0.0`) builds the app for macOS (Apple silicon and Intel) and Windows, then the
-# `publish` job, which waits for a reviewer's approval (GitHub environment `presenter-release`), signs the update manifest and
-# creates a GitHub release that is the repository's "latest" one. A release has:
+# Nobody tags anything: when `presenter-ci` has passed on master and the app changed since the last release, this workflow picks the next
+# version by itself (presenter/ci/next-version.sh: the major.minor line of presenter/Cargo.toml, plus the next patch number),
+# builds macOS (Apple silicon and Intel) and Windows, and the `publish` job, which waits for a reviewer's approval (GitHub environment
+# `presenter-release`), signs the update manifest and creates the GitHub release `v<version>`, which creates the tag at the tested commit.
+# The release is the repository's "latest" one and has:
 #   latest.json     the signed update manifest. The app reads it from `releases/latest/download/latest.json` (its own updater,
 #                   rune-update: Ed25519 signatures, sequence numbers that never go back) and installs the payload zips below.
 #   downloads.json  the installer links, read by the Worker's `GET /v1/app/latest` for the site's download buttons and for the
 #                   app's fallback (it opens the download page).
 #   *.zip           the update payloads, *.dmg and *-setup.exe the installers.
+# While PUBLIC_KEY_HEX in update.rs is empty the builds still run (a broken release shows up early) but nothing is published.
+# A pull request that changes this workflow or its scripts, and `workflow_dispatch`, run the builds as a dry run and upload them as
+# workflow artifacts; nothing is signed or published.
+#
 # Icons: packaging/plodo.icns and plodo.ico are made from the square logo (artwork/icon/square.png, `packaging/make-icons.py`). The app
 # bundle, the volume of the dmg (`ci/make-dmg.sh`) and plodo.exe (`crates/plodo-app/windows/plodo.rc`) carry it. The Windows setup's own
 # launcher icon is rune's and cannot be set from here.
-# `workflow_dispatch` and a pull request that changes this workflow run the builds only and upload them as workflow artifacts (a dry
-# run, nothing is published).
 #
 # Needs the secret UPDATE_SIGNING_KEY (base64 Ed25519 seed) in the environment `presenter-release`; its public half is
-# `PUBLIC_KEY_HEX` in presenter/crates/plodo-app/src/update.rs. `presenter/ci/setup-update-key.sh` creates both. Without the secret
-# the publish job stops before it signs anything.
+# `PUBLIC_KEY_HEX` in presenter/crates/plodo-app/src/update.rs. `presenter/ci/setup-update-key.sh` creates both.
 #
 # macOS builds are signed ad hoc and Windows builds are not signed: there is no Apple Developer ID or Windows certificate yet, so the
 # first install shows Gatekeeper / SmartScreen. Updates are fetched by the app itself and do not.
 name: presenter-release
 
 on:
-  push:
-    tags: ['v*']
-  # A change to this workflow or its scripts runs the builds as a dry run, so a broken release is found before a tag.
+  workflow_run:
+    workflows: [presenter-ci]
+    types: [completed]
+    branches: [master]
+  # A change to this workflow or its scripts runs the builds as a dry run, so a broken release is found before it matters.
   pull_request:
     branches: [master]
     paths:
       - '.github/workflows/presenter-release.yml'
       - 'presenter/ci/make-release-files.sh'
       - 'presenter/ci/make-dmg.sh'
+      - 'presenter/ci/next-version.sh'
       - 'presenter/packaging/**'
   workflow_dispatch:
     inputs:
@@ -43,38 +48,51 @@ on:
 permissions:
   contents: read
 
+# One release at a time: the version is the highest tag plus one, so two runs must not pick it together. Dry runs have their own group.
+concurrency:
+  group: presenter-release-${{ github.event_name == 'workflow_run' && 'master' || github.ref }}
+  cancel-in-progress: false
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   plan:
+    # On master only after presenter-ci has passed on the commit.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
     outputs:
+      run: ${{ steps.v.outputs.run }}
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
       rune_rev: ${{ steps.v.outputs.rune_rev }}
+      sha: ${{ steps.v.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The commit that passed the tests, not the tip of master by now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - id: v
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "$GITHUB_REF_NAME is not on master"; exit 1; }
+          sha="$(git rev-parse HEAD)"
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            presenter/ci/next-version.sh "$sha" | tee "$RUNNER_TEMP/plan.txt"
+            cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+            version="$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.txt")"
           else
             version="${{ inputs.version || '0.0.0-test' }}"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
+            printf 'run=true\npublish=false\nversion=%s\n' "$version" | tee -a "$GITHUB_OUTPUT"
           fi
           # semver: 2.0.0, 2.1.0-beta.1
           grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$version" || { echo "not a version: $version"; exit 1; }
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
+    if: ${{ needs.plan.outputs.run == 'true' }}
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -92,6 +110,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
@@ -138,7 +157,7 @@ jobs:
 
   publish:
     needs: [plan, build]
-    if: ${{ needs.plan.outputs.publish == 'true' }}
+    if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
     environment:
@@ -151,6 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -168,14 +188,16 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           VERSION: ${{ needs.plan.outputs.version }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
         run: |
           [ -n "$UPDATE_SIGNING_KEY" ] || { echo "UPDATE_SIGNING_KEY is not set in the environment presenter-release (presenter/ci/setup-update-key.sh)"; exit 1; }
           presenter/ci/make-release-files.sh "$RUNNER_TEMP/bundles" "$RUNNER_TEMP/release" "$VERSION" "$TAG" "$GITHUB_REPOSITORY"
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
         run: |
-          # A normal release marked latest: `releases/latest/download/latest.json` is where the app looks.
-          gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes --title "plodo $TAG"
+          # A normal release marked latest: `releases/latest/download/latest.json` is where the app looks. Creating it creates the tag
+          # at the commit that was tested.
+          gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest --generate-notes --title "plodo $TAG"

@@ -71,26 +71,21 @@ cd presenter && cargo xtask ci
 
 ## Environments and releases
 
-| | Address | Deployed |
+Nothing is tagged by hand. A merge to `master` does the rest, and the only manual step is a reviewer's approval.
+
+| | Address | What happens |
 | --- | --- | --- |
-| QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Automatically on every push to `master` that changes `web/`, after the tests pass, followed by a smoke test. |
-| Production | https://www.plodo.io, API https://api.plodo.io | When a tag `web-v*` is pushed on a commit that is on `master`, after a reviewer approves the run in GitHub. |
+| QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Every merge that changes `web/`: tests, deploy, smoke test. |
+| Production | https://www.plodo.io, API https://api.plodo.io | The same commit, after QA passed and a reviewer approves the run: deploy, smoke test, and a release `web-vX.Y.Z` (the next patch number) that creates the tag. |
+| Presenter app | GitHub releases | After the presenter tests pass on `master` and the app changed: build for macOS and Windows, and after a reviewer approves, a release `vX.Y.Z` that the installed apps update themselves from (`docs/presenter/RELEASING.md`). |
 
-Each deploy is also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached.
-QA has one rolling pre-release called `web-qa`, which always matches what is on www-qa. Production gets one release per
-`web-v*` tag. Both are published as pre-releases on purpose: the site's download buttons read the presenter app downloads
-from the repository's latest release, and a pre-release can never become it.
+Web deploys are also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached: QA has one
+rolling pre-release called `web-qa`, which always matches what is on www-qa, and production gets one per deploy. Both are pre-releases on
+purpose: the site's download buttons read the presenter app downloads from the repository's latest release, and a pre-release can never
+become it.
 
-The presenter app ships separately: a tag `v<version>` builds it for macOS and Windows and, after your approval, publishes the release
-that the app updates itself from (`docs/presenter/RELEASING.md`).
-
-To ship the site, push a tag and approve the run:
-
-```sh
-git tag web-v1.0.0 && git push origin web-v1.0.0
-```
-
-Do not approve a deploy during a talk. A deploy can cut streams that are open at that moment.
+Do not approve a deploy during a talk. A deploy can cut streams that are open at that moment. To skip a release, reject the approval.
+A new minor or major line of the presenter (2.1, 3.0) starts by changing `version` in `presenter/Cargo.toml`.
 
 ## Security
 

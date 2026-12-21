@@ -1,23 +1,22 @@
-# web-deploy.yml: deploys web/ to Cloudflare (docs/web/PLAN.md section 8.6).
-# QA: every push to master that touches web/ is deployed through the `qa` GitHub environment (www-qa.plodo.io,
-#     api-qa.plodo.io) and smoke-tested.
-# Production: a tag `web-v*`. The `production` job waits for a manual approval: the GitHub environment `production` has required
-#     reviewers (Settings > Environments), so nothing reaches production until a reviewer approves the run.
-# Every deploy is also a GitHub release: QA keeps one rolling pre-release `web-qa` (the build that is on www-qa now), production
-#     gets one release per tag `web-v*`. Each carries the built `dist/` as an archive. Both are published as PRE-releases on purpose:
-#     the Worker serves the presenter downloads from the repo's latest release (`/v1/app/latest`), and a pre-release can never
-#     become "latest". (`--latest=false` was not enough: GitHub still made web-v1.0.0 the latest release, which broke the download
-#     buttons for an hour on 2026-12-20.) Both smoke tests check `/v1/app/latest` (the links, or the "no presenter release yet" answer).
-# Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and
-# CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
-# Never approve a production deploy during an announced talk (a deploy can cut open streams after the 300 s drain, plan section 3.3).
+# web-deploy.yml: deploys web/ to Cloudflare (docs/web/ARCHITECTURE.md). Nothing is tagged by hand.
+# Every push to master that touches web/ runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
+# then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
+# once approved it deploys the same commit that QA just passed, picks the next version `web-vX.Y.Z` by itself (the highest existing
+# web tag plus one patch) and publishes it as a GitHub release, which creates the tag. Rejecting the approval skips that release.
+# Every deploy is also a GitHub release: QA keeps one rolling pre-release `web-qa` (the build that is on www-qa now), production gets one
+#     per deploy. Each carries the built `dist/`. Both are PRE-releases on purpose: the Worker serves the presenter downloads from the
+#     repo's latest release (`/v1/app/latest`), and a pre-release can never become "latest". (`--latest=false` was not enough: GitHub
+#     still made web-v1.0.0 the latest release, which broke the download buttons for an hour on 2026-12-20.) Both smoke tests check
+#     `/v1/app/latest` (the links, or the "no presenter release yet" answer).
+# Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and CLOUDFLARE_ACCOUNT_ID;
+# JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
+# Do not approve a production deploy during an announced talk: a deploy can cut streams that are open at that moment.
 name: web-deploy
 
 on:
   push:
     branches: [master]
     paths: ['web/**', '.github/workflows/web-deploy.yml']
-    tags: ['web-v*']
   workflow_dispatch:
 
 permissions:
@@ -33,10 +32,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: A production tag must be on master
-        if: ${{ startsWith(github.ref, 'refs/tags/web-v') }}
-        working-directory: .
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master || { echo "$GITHUB_REF_NAME is not on master"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -48,8 +43,6 @@ jobs:
       - run: npm run test:client
 
   qa:
-    # Branch pushes and manual runs go to QA; a tag goes to production only.
-    if: ${{ !startsWith(github.ref, 'refs/tags/web-v') }}
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -120,8 +113,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   production:
-    if: ${{ startsWith(github.ref, 'refs/tags/web-v') }}
-    needs: test
+    # After QA has passed on this very commit. Not for manual runs of the workflow: those stop at QA.
+    if: ${{ github.event_name == 'push' }}
+    needs: [test, qa]
     runs-on: ubuntu-latest
     # The manual approval gate: the `production` environment lists required reviewers, so this job pauses until one approves.
     permissions:
@@ -145,6 +139,15 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Next version
+        # The highest web tag plus one patch (web-v1.0.0 exists, so the next is web-v1.0.1). A minor or major step is a change of
+        # the tag list, not of this file: create web-vX.Y.0 by hand once, or edit the line below.
+        working-directory: .
+        run: |
+          last="$(git tag --list 'web-v*' | sed 's/^web-v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          if [ -z "$last" ]; then next=1.0.0; else IFS=. read -r a b c <<< "$last"; next="$a.$b.$((c + 1))"; fi
+          echo "WEB_VERSION=$next" >> "$GITHUB_ENV"
+          echo "next web version: $next (after ${last:-none})"
       - name: Deploy production
         run: |
           npm run build
@@ -156,7 +159,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          VITE_APP_VERSION: ${{ github.ref_name }}
+          VITE_APP_VERSION: ${{ env.WEB_VERSION }}
       - name: Smoke test production
         # The page title tells the new site from the old one, so this cannot pass against the old backend. A new custom
         # domain can take a little longer than the page to start answering, so every check retries for up to a minute.
@@ -176,12 +179,14 @@ jobs:
           check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
       - name: Publish the production build as a release
-        # A pre-release, so that it can never become "latest": see the header. The notes cover the commits since the previous web release.
+        # A pre-release, so that it can never become "latest": see the header. Creating the release creates the tag at this commit.
+        # The notes cover the commits since the previous web release.
         run: |
-          tar -czf "$RUNNER_TEMP/plodo-web-$GITHUB_REF_NAME.tar.gz" -C dist .
-          prev="$(git tag --list 'web-v*' --sort=-creatordate | grep -vx "$GITHUB_REF_NAME" | head -n 1 || true)"
-          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false --generate-notes --title "web $GITHUB_REF_NAME")
+          tag="web-v$WEB_VERSION"
+          tar -czf "$RUNNER_TEMP/plodo-web-$tag.tar.gz" -C dist .
+          prev="$(git tag --list 'web-v*' --sort=-v:refname | head -n 1 || true)"
+          args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --generate-notes --title "web $tag")
           [ -n "$prev" ] && args+=(--notes-start-tag "$prev")
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/plodo-web-$GITHUB_REF_NAME.tar.gz" "${args[@]}"
+          gh release create "$tag" "$RUNNER_TEMP/plodo-web-$tag.tar.gz" "${args[@]}"
         env:
           GH_TOKEN: ${{ github.token }}

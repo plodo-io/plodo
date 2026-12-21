@@ -63,8 +63,9 @@ Set a billing alert in Cloudflare. The expected cost at the expected load is the
 
 ## Environments and releases
 
-- **QA**: every push to `master` that changes `web/` deploys `plodo-web-staging` (`www-qa`, `api-qa`) after the tests pass, then smoke-tests it.
-- **Production**: a tag `web-v*` on a commit on `master` deploys `plodo-web` after a reviewer approves the run.
+- **QA**: every push to `master` that changes `web/` runs the tests, deploys `plodo-web-staging` (`www-qa`, `api-qa`) and smoke-tests it.
+- **Production**: after QA has passed on the same commit and a reviewer approves the run, `plodo-web` is deployed, smoke-tested, and the
+  release `web-vX.Y.Z` (the highest existing web tag plus one patch) is created, which creates the tag. Nobody tags by hand.
 - The QA build bakes in the QA origin and `noindex`; the production build the production origin. CI fails a build that carries the other
   environment's host. Details of both workflows: `.github/workflows/web-deploy.yml`.
 - The presenter app has its own release workflow: `docs/presenter/RELEASING.md`.
