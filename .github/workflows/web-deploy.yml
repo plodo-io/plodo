@@ -78,7 +78,7 @@ jobs:
           # The QA build must not mention production hosts or be indexable, and must carry the QA site origin.
           grep -q 'https://www-qa.plodo.io' dist/client/index.html
           grep -q 'noindex' dist/client/index.html
-          ! grep -q 'https://www.plodo.io' dist/client/index.html
+          if grep -q 'https://www.plodo.io' dist/client/index.html; then echo 'the QA build mentions the production host'; exit 1; fi
           npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -141,8 +141,8 @@ jobs:
           npm run build
           # The production build must carry the production origin, be indexable, and must not mention QA hosts.
           grep -q 'https://www.plodo.io' dist/client/index.html
-          ! grep -q 'noindex' dist/client/index.html
-          ! grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web
+          if grep -q 'noindex' dist/client/index.html; then echo 'the production build is not indexable'; exit 1; fi
+          if grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web; then echo 'the production build mentions a QA host'; exit 1; fi
           npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

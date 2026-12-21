@@ -69,7 +69,7 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
           # semver: 2.0.0, 2.1.0-beta.1
-          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "not a version: $version"; exit 1; }
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$version" || { echo "not a version: $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
 
