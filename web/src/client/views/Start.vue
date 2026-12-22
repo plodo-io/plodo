@@ -1,5 +1,15 @@
 <template>
-  <div>
+  <!-- A direct link (/start/<code>, also the QR code) is for the audience: only the join card, with the code filled in. -->
+  <section v-if="id" id="join" class="session-page">
+    <div class="container">
+      <div class="join-panel glass">
+        <h1>Join the session</h1>
+        <SessionConnect :id="id" />
+      </div>
+    </div>
+  </section>
+
+  <div v-else>
     <section id="home" class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
@@ -125,7 +135,7 @@
         <div class="join-panel glass">
           <h2>Have a code?</h2>
           <p>Type it to join the session.</p>
-          <SessionConnect :id="id" />
+          <SessionConnect />
         </div>
       </div>
     </section>

@@ -44,8 +44,9 @@ const router = useRouter();
 // Plain "#id" anchors would collide with the hash router, so scroll programmatically.
 async function scrollTo(id: string) {
   menuOpen.value = false;
-  if (route.name !== "Start") {
-    await router.push({ name: "Start" });
+  // The join card of a direct link (/start/<code>) has none of the other sections.
+  if (route.name !== "Start" || (route.params.id && id !== "join")) {
+    await router.push({ name: "Start", params: { id: "" } });
     await nextTick();
   }
   if (id === "home") window.scrollTo({ top: 0, behavior: "smooth" });
