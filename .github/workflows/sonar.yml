@@ -1,7 +1,8 @@
 # sonar.yml: static analysis in SonarQube Cloud (settings in sonar-project.properties).
-# Needs the repository secret SONAR_TOKEN, and "Automatic Analysis" switched off for the project in SonarQube Cloud.
+# No stored token: the job trades its GitHub OIDC identity for a short-lived one ("secretless analysis", switched on in the SonarQube
+# Cloud organization). "Automatic Analysis" must be off for the project.
 # The job only checks out and scans: no npm or cargo build, so no third-party code runs next to the token.
-# Pull requests from forks and from Dependabot get no secrets and are skipped.
+# Pull requests from forks cannot get that identity and are skipped, as are Dependabot's.
 name: sonar
 
 on:
@@ -23,11 +24,18 @@ jobs:
       ${{ github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]') }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        id: auth
+        with:
+          export-env: false
       - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
