@@ -1,14 +1,16 @@
 //! Settings screen: celebration display, support, about, get involved and the attributions
 //! (`SettingsScreen.vue`).
 
-use plodo_core::app::State;
 use plodo_core::app::strings as st;
+use plodo_core::app::{Intent, State};
 use rune::{Cx, El, Tx, col};
 
 use super::{Dispatch, Seg, body, display_select, flow, level_label};
 use crate::components::button::outlined_button;
 use crate::components::icon::{Icons, icon};
+use crate::components::layout_picker::layout_picker;
 use crate::components::list::{grouped, list_block, list_row, section_header};
+use crate::components::switch::switch;
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
 
@@ -38,19 +40,51 @@ fn para_plain(key: &str, segs: &[Seg]) -> El {
 }
 
 /// The settings screen: sections of grouped rows, as the system's own settings are laid out.
-pub fn view(s: &State, _cx: &mut Cx<State>, dispatch: Dispatch) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let text_colour = T.colors.text.color();
+    let pick = move |state: &mut State, tx: &mut Tx, layout| {
+        dispatch(state, Intent::SetLayout(layout), tx);
+    };
+    let glow = switch(
+        "settings-glow",
+        cx,
+        st::SETTINGS_GLOW_LABEL,
+        st::SETTINGS_GLOW_TOOLTIP,
+        s.glow,
+        true,
+        move |state: &mut State, tx: &mut Tx, on: bool| {
+            dispatch(state, Intent::SetGlow(on), tx);
+        },
+    );
     let celebration = grouped(
         "settings-celebration",
-        vec![list_row(
-            level_label(
-                icon(Icons::Tv, ICON_PX, text_colour),
-                st::SETTINGS_SCREEN_LABEL,
-                text_colour,
-                false,
+        vec![
+            list_row(
+                level_label(
+                    icon(Icons::Tv, ICON_PX, text_colour),
+                    st::SETTINGS_SCREEN_LABEL,
+                    text_colour,
+                    false,
+                ),
+                display_select(s, "settings-select", st::SETTINGS_SCREEN_LABEL, dispatch),
             ),
-            display_select(s, "settings-select", st::SETTINGS_SCREEN_LABEL, dispatch),
-        )],
+            list_block(
+                col()
+                    .w_full()
+                    .gap(rem(0.6))
+                    .child(body(st::SETTINGS_LAYOUT_LABEL))
+                    .child(layout_picker("settings-layout", s.layout, pick)),
+            ),
+            list_row(
+                level_label(
+                    icon(Icons::Heart, ICON_PX, text_colour),
+                    st::SETTINGS_GLOW_LABEL,
+                    text_colour,
+                    false,
+                ),
+                glow,
+            ),
+        ],
     );
 
     let issue = list_row(

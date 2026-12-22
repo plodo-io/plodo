@@ -6,6 +6,7 @@ pub mod channel;
 pub mod emoji;
 pub mod format;
 pub mod jwt;
+pub mod layout;
 pub mod machine;
 pub mod motion;
 pub mod particles;

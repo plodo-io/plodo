@@ -1,5 +1,6 @@
 use super::display::DisplayInfo;
 use super::*;
+use crate::layout::Layout;
 use crate::machine::{Phase, StreamState};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -449,6 +450,8 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             celebrate: true,
+            layout: Layout::default(),
+            glow: false,
             display: Some(b.clone()),
             session: Some((session, live_token())),
             now: NOW,
@@ -479,6 +482,8 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             celebrate: false,
+            layout: Layout::default(),
+            glow: false,
             display: Some(b.clone()),
             session: None,
             now: NOW,
@@ -496,6 +501,8 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             celebrate: false,
+            layout: Layout::default(),
+            glow: false,
             display: None,
             session: Some((
                 Session {
@@ -513,6 +520,70 @@ fn app_restore_at_start() {
     assert_eq!(s.notice().unwrap().text, machine::NOTICE_TOKEN_EXPIRED);
 }
 
+#[test]
+fn app_layout_and_glow_are_set_applied_to_the_overlay_and_saved() {
+    let mut s = State::new();
+    assert_eq!(
+        (s.layout, s.glow),
+        (Layout::BottomRight, false),
+        "today's look by default"
+    );
+    assert_eq!(
+        apply(&mut s, Intent::SetLayout(Layout::AllSides)),
+        vec![
+            AppEffect::Overlay(OverlayCmd::Look {
+                layout: Layout::AllSides,
+                glow: false
+            }),
+            AppEffect::SavePrefs
+        ]
+    );
+    // The glow is separate: it keeps the layout, and a new layout keeps the glow.
+    assert_eq!(
+        apply(&mut s, Intent::SetGlow(true)),
+        vec![
+            AppEffect::Overlay(OverlayCmd::Look {
+                layout: Layout::AllSides,
+                glow: true
+            }),
+            AppEffect::SavePrefs
+        ]
+    );
+    assert_eq!(
+        apply(&mut s, Intent::SetLayout(Layout::FullWidth)),
+        vec![
+            AppEffect::Overlay(OverlayCmd::Look {
+                layout: Layout::FullWidth,
+                glow: true
+            }),
+            AppEffect::SavePrefs
+        ]
+    );
+    assert_eq!((s.layout, s.glow), (Layout::FullWidth, true));
+}
+
+#[test]
+fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
+    let mut s = State::new();
+    let fx = apply(
+        &mut s,
+        Intent::Restore(Restored {
+            celebrate: false,
+            layout: Layout::BottomLeft,
+            glow: true,
+            display: None,
+            session: None,
+            now: NOW,
+            t: 0.0,
+        }),
+    );
+    assert_eq!((s.layout, s.glow), (Layout::BottomLeft, true));
+    assert!(fx.contains(&AppEffect::Overlay(OverlayCmd::Look {
+        layout: Layout::BottomLeft,
+        glow: true
+    })));
+}
+
 fn all_intents() -> Vec<Intent> {
     let mut v = vec![
         Intent::PressSlot(0),
@@ -525,6 +596,8 @@ fn all_intents() -> Vec<Intent> {
         Intent::Start,
         Intent::CopySessionId,
         Intent::CopyJoinQr,
+        Intent::SetLayout(Layout::AllSides),
+        Intent::SetGlow(true),
         Intent::OpenJoinPage,
         Intent::SetCelebrate(true),
         Intent::SetCelebrate(false),
@@ -551,6 +624,8 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
             celebrate: true,
+            layout: Layout::default(),
+            glow: false,
             display: Some(two_displays()[0].key()),
             session: Some((
                 Session {
@@ -564,6 +639,8 @@ fn all_intents() -> Vec<Intent> {
         }),
         Intent::Restore(Restored {
             celebrate: false,
+            layout: Layout::default(),
+            glow: false,
             display: None,
             session: None,
             now: 0,

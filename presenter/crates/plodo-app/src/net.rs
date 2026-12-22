@@ -179,6 +179,8 @@ mod tests {
         };
         let restored = Restored {
             celebrate: false,
+            layout: plodo_core::layout::Layout::default(),
+            glow: false,
             display: None,
             session: Some((session, "e30.eyJleHAiOjk5OTk5OTk5OTl9.sig".into())),
             now: 0,

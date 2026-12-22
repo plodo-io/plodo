@@ -8,6 +8,7 @@ pub mod glass;
 pub mod glint;
 pub mod group;
 pub mod icon;
+pub mod layout_picker;
 pub mod list;
 pub mod pill;
 pub mod select;

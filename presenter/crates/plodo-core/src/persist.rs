@@ -6,6 +6,7 @@
 //! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
 
 use crate::app::display::DisplayKey;
+use crate::layout::Layout;
 use crate::session::Session;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -22,7 +23,7 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `display`, `session`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `session`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -33,6 +34,10 @@ pub struct Prefs {
     /// The chosen display.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display: Option<DisplayKey>,
+    /// Where the reactions are shown (the original bottom-right look when missing).
+    pub layout: Layout,
+    /// The edge glow.
+    pub glow: bool,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
@@ -287,6 +292,17 @@ mod persist_tests {
     }
 
     #[test]
+    fn prefs_of_an_older_version_keep_the_original_layout_and_no_glow() {
+        let (p, e) = parse_prefs(r#"{"celebrate": true}"#);
+        assert!(e.is_none());
+        assert_eq!((p.layout, p.glow), (Layout::BottomRight, false));
+        // A layout name this version does not know falls back to the defaults, with the error to log.
+        let (p, e) = parse_prefs(r#"{"layout": "diagonal"}"#);
+        assert_eq!(p, Prefs::default());
+        assert!(e.is_some());
+    }
+
+    #[test]
     fn persist_keys_and_display_round_trip() {
         let prefs = Prefs {
             celebrate: true,
@@ -295,6 +311,8 @@ mod persist_tests {
                 position: (-1920, 0),
                 size: (1920, 1080),
             }),
+            layout: Layout::AllSides,
+            glow: true,
             session: Some(session()),
             window: Some(WindowPlacement {
                 position: (10, 20),
@@ -305,7 +323,18 @@ mod persist_tests {
         let v: Value = serde_json::from_str(&text).unwrap();
         let mut keys: Vec<_> = v.as_object().unwrap().keys().cloned().collect();
         keys.sort();
-        assert_eq!(keys, ["celebrate", "display", "session", "window"]);
+        assert_eq!(
+            keys,
+            [
+                "celebrate",
+                "display",
+                "glow",
+                "layout",
+                "session",
+                "window"
+            ]
+        );
+        assert_eq!(v["layout"], "all-sides");
         assert_eq!(v["display"]["name"], "DP-1");
         assert_eq!(v["session"]["id"], "sess-1");
         let (back, e) = parse_prefs(&text);

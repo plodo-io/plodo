@@ -8,10 +8,11 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use plodo_core::motion::{Flight, RANDOMS, flight_pose};
+use plodo_core::layout::{Layout, glow_rgb};
+use plodo_core::motion::{Flight, RANDOMS, flight_pose, glow_opacity};
 use plodo_core::particles::{DEFAULT_CAP, Rng};
 use rune::tok::TextStyle;
-use rune::{Cx, El, Live, Tx, el, text};
+use rune::{Color, Cx, El, Live, Tx, el, text};
 
 use crate::components::emoji::{emoji_pixels, native as native_emoji};
 
@@ -31,6 +32,26 @@ struct Sprite {
     rotation: Live<f32>,
     /// Reduced motion when it spawned: the particle stays at its spawn point and only fades.
     still: bool,
+}
+
+/// The edge glow of one reaction: a soft radial wash in the emoji's colour, centred on the screen edge where it entered.
+struct Glow {
+    key: String,
+    t_spawn: f64,
+    /// Centre of the wash: a point of the screen edge.
+    at: (f32, f32),
+    rgb: (u8, u8, u8),
+    opacity: Live<f32>,
+}
+
+/// Most glows alive at once: a burst of votes must not turn the edge into a solid band.
+const MAX_GLOWS: usize = 12;
+/// Peak strength of one glow (share of opacity at its centre). Kept low: the slide comes first.
+const GLOW_PEAK: f32 = 0.20;
+
+/// Radius of a glow in points for a surface of `size`.
+fn glow_radius(size: (f32, f32)) -> f32 {
+    (size.0.min(size.1) * 0.16).clamp(110.0, 220.0)
 }
 
 /// Seconds a reduced-motion emoji lives (fade in to half, fade out to the end).
@@ -58,6 +79,11 @@ pub struct Celebration {
     builds: Rc<Cell<u32>>,
     /// The reduced-motion setting as `view` last saw it (or `set_reduced_motion` set it).
     reduced: Cell<bool>,
+    /// Where the reactions come from.
+    layout: Layout,
+    /// Whether a reaction glows at the screen edge where it enters.
+    glow: bool,
+    glows: Vec<Glow>,
 }
 
 impl Celebration {
@@ -72,7 +98,34 @@ impl Celebration {
             size,
             builds: Rc::new(Cell::new(0)),
             reduced: Cell::new(false),
+            layout: Layout::default(),
+            glow: false,
+            glows: Vec::new(),
         }
+    }
+
+    /// Sets the layout and the edge glow for the reactions that spawn from now on.
+    pub fn set_look(&mut self, layout: Layout, glow: bool) {
+        self.layout = layout;
+        self.glow = glow;
+        if !glow {
+            self.glows.clear();
+        }
+    }
+
+    /// The layout in force.
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+
+    /// Whether the edge glow is on.
+    pub fn glow(&self) -> bool {
+        self.glow
+    }
+
+    /// Number of live glows.
+    pub fn glow_count(&self) -> usize {
+        self.glows.len()
     }
 
     /// Sets reduced motion by hand. Not needed in the app: `view` reads `Cx::is_reduced_motion()`
@@ -92,7 +145,14 @@ impl Celebration {
         for v in &mut r {
             *v = self.rng.next_f64();
         }
-        let model = Flight::spawn(id, t, f64::from(self.size.0), f64::from(self.size.1), r);
+        let model = Flight::spawn(
+            id,
+            t,
+            f64::from(self.size.0),
+            f64::from(self.size.1),
+            self.layout,
+            r,
+        );
         let still = self.reduced.get();
         let (x, y, s, o, rot) = if still {
             (model.x0, model.y0, 1.0, 0.0, 0.0)
@@ -101,6 +161,18 @@ impl Celebration {
                 (p.x, p.y, p.scale, p.opacity, p.rotation)
             })
         };
+        if self.glow && !still {
+            let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
+            self.glows.push(Glow {
+                key: format!("glow-{}", self.next_id),
+                t_spawn: t,
+                at: (ex, ey),
+                rgb: glow_rgb(id),
+                opacity: Live::new(0.0),
+            });
+            let over = self.glows.len().saturating_sub(MAX_GLOWS);
+            self.glows.drain(..over);
+        }
         self.sprites.push(Sprite {
             key: format!("celebration-{}", self.next_id),
             model,
@@ -148,6 +220,7 @@ impl Celebration {
     /// Removes every particle.
     pub fn clear(&mut self) {
         self.sprites.clear();
+        self.glows.clear();
     }
 
     /// Number of live particles.
@@ -177,6 +250,28 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
     c.builds.set(c.builds.get() + 1);
     c.reduced.set(cx.is_reduced_motion());
     let mut root = el().w_full().h_full().inert().a11y_hidden();
+    let r = glow_radius(c.size);
+    for g in &c.glows {
+        let (cr, cg, cb) = g.rgb;
+        let strong = Color::srgba_u8(cr, cg, cb, (255.0 * GLOW_PEAK) as u8);
+        root = root.child(
+            el().key(g.key.as_str())
+                .size(2.0 * r, 2.0 * r)
+                .pin(Some(g.at.0 - r), Some(g.at.1 - r), None, None)
+                .inert()
+                .a11y_hidden()
+                .radial_gradient(
+                    [0.5, 0.5],
+                    r,
+                    [
+                        (0.0, strong),
+                        (0.45, Color::srgba_u8(cr, cg, cb, (127.0 * GLOW_PEAK) as u8)),
+                        (1.0, Color::srgba_u8(cr, cg, cb, 0)),
+                    ],
+                )
+                .live_opacity(&g.opacity),
+        );
+    }
     for p in &c.sprites {
         let mut sprite = el()
             .key(p.key.as_str())
@@ -205,7 +300,14 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
 /// for the next frame only while some are alive. Returns true only when a particle was removed
 /// (the view must be rebuilt); additions are the caller's: `spawn` runs inside an update.
 pub fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
-    let before = c.sprites.len();
+    let before = c.sprites.len() + c.glows.len();
+    c.glows.retain(|g| match glow_opacity(t - g.t_spawn) {
+        Some(o) => {
+            g.opacity.set(o as f32);
+            true
+        }
+        None => false,
+    });
     c.sprites.retain(|p| {
         if p.still {
             return match still_opacity(t - p.model.t_spawn) {
@@ -227,10 +329,10 @@ pub fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
             None => false,
         }
     });
-    if !c.sprites.is_empty() {
+    if !c.sprites.is_empty() || !c.glows.is_empty() {
         tx.wake_after(Duration::ZERO);
     }
-    c.sprites.len() != before
+    c.sprites.len() + c.glows.len() != before
 }
 
 #[cfg(test)]

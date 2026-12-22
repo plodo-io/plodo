@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use plodo_core::app::display::DisplayKey;
 use plodo_core::app::{AppEffect, Intent, Restored, State};
+use plodo_core::layout::Layout;
 use plodo_core::persist::{
     CredentialStore, MemoryStore, Prefs, StoreError, clear_session, parse_prefs, restore_session,
     save_session, write_prefs,
@@ -35,9 +36,16 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 4] = ["celebrate", "display", "session", "window"];
+const KEYS: [&str; 6] = [
+    "celebrate",
+    "display",
+    "glow",
+    "layout",
+    "session",
+    "window",
+];
 /// The members this module writes. `window` belongs to a later task and is left alone.
-const OWNED: [&str; 3] = ["celebrate", "display", "session"];
+const OWNED: [&str; 5] = ["celebrate", "display", "glow", "layout", "session"];
 /// At most one write of a session per this long.
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
 /// `flush` gives up after this long, so that quitting never hangs.
@@ -231,13 +239,22 @@ fn write_changes(rp: &mut rune::prefs::Prefs, old: Option<&Prefs>, new: &Prefs) 
 // ---------------------------------------------------------------------------------------------
 // The writer thread
 
+/// The preferences `SavePrefs` saves.
+#[derive(Clone)]
+struct PrefsJob {
+    celebrate: bool,
+    display: Option<DisplayKey>,
+    layout: Layout,
+    glow: bool,
+}
+
 /// A session with its token, or none.
 type SessionWithToken = Option<(Session, String)>;
 
 #[derive(Default)]
 struct Pending {
-    /// Set by `SavePrefs`: the celebrate switch and the display choice.
-    prefs: Option<(bool, Option<DisplayKey>)>,
+    /// Set by `SavePrefs`: the celebrate switch, the display choice, the layout and the glow.
+    prefs: Option<PrefsJob>,
     /// Set by `SaveSession`: `Some(None)` clears the saved session.
     session: Option<SessionWithToken>,
 }
@@ -297,7 +314,12 @@ impl Saver {
     pub fn on_effect(&self, effect: &AppEffect, state: &State) {
         match effect {
             AppEffect::SavePrefs => {
-                self.submit_prefs(state.celebrate, state.preferred_display().cloned());
+                self.submit_prefs(
+                    state.celebrate,
+                    state.preferred_display().cloned(),
+                    state.layout,
+                    state.glow,
+                );
             }
             AppEffect::SaveSession => {
                 let m = &state.machine;
@@ -308,11 +330,22 @@ impl Saver {
         }
     }
 
-    /// Queues the celebrate switch and the display choice.
-    pub fn submit_prefs(&self, celebrate: bool, display: Option<DisplayKey>) {
+    /// Queues the celebrate switch, the display choice, the layout of the reactions and the edge glow.
+    pub fn submit_prefs(
+        &self,
+        celebrate: bool,
+        display: Option<DisplayKey>,
+        layout: Layout,
+        glow: bool,
+    ) {
         let (m, cv) = &*self.shared;
         let mut g = lock(m);
-        g.pending.prefs = Some((celebrate, display));
+        g.pending.prefs = Some(PrefsJob {
+            celebrate,
+            display,
+            layout,
+            glow,
+        });
         g.urgent = true;
         cv.notify_all();
     }
@@ -409,9 +442,11 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
     let mut rp = files.open();
     let (old, parsed) = read_prefs(&rp);
     let mut new = old.clone();
-    if let Some((celebrate, display)) = job.prefs {
-        new.celebrate = celebrate;
-        new.display = display;
+    if let Some(p) = job.prefs {
+        new.celebrate = p.celebrate;
+        new.display = p.display;
+        new.layout = p.layout;
+        new.glow = p.glow;
     }
     match job.session {
         Some(Some((session, token))) => {
@@ -459,6 +494,8 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Option
     }
     Some(Restored {
         celebrate: prefs.celebrate,
+        layout: prefs.layout,
+        glow: prefs.glow,
         display: prefs.display,
         session,
         now,
@@ -586,7 +623,7 @@ mod tests {
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, Some(display()));
+            s.submit_prefs(true, Some(display()), Layout::default(), false);
             s.flush();
         }
         let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
@@ -595,7 +632,30 @@ mod tests {
         assert!(got.session.is_none());
         // and back to off, display forgotten
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, None);
+        s.submit_prefs(false, None, Layout::default(), false);
+        s.flush();
+        assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
+    }
+
+    #[test]
+    fn layout_and_glow_survive_a_restart() {
+        let dir = TempDir::new("look");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        {
+            let s = saver(&dir, store.clone(), Duration::ZERO);
+            s.submit_prefs(false, None, Layout::FullWidth, true);
+            s.flush();
+        }
+        assert!(
+            file_text(&dir).contains("\"layout\": \"full-width\""),
+            "{}",
+            file_text(&dir)
+        );
+        let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
+        assert_eq!((got.layout, got.glow), (Layout::FullWidth, true));
+        // Back to the defaults: nothing is left in the file.
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        s.submit_prefs(false, None, Layout::default(), false);
         s.flush();
         assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
     }
@@ -638,7 +698,7 @@ mod tests {
         let creds = TempDir::new("b13c");
         let token = jwt(2_000_000_000);
         let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
-        s.submit_prefs(true, Some(display()));
+        s.submit_prefs(true, Some(display()), Layout::default(), false);
         s.submit_session(Some((session(1), token.clone())));
         s.flush();
         let text = file_text(&dir);
@@ -668,7 +728,7 @@ mod tests {
         assert!(read_restored(&dir.files(), &store, 0).is_none());
         // and saving afterwards works
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(true, None);
+        s.submit_prefs(true, None, Layout::default(), false);
         s.flush();
         assert!(read_restored(&dir.files(), &store, 0).unwrap().celebrate);
     }
@@ -682,7 +742,7 @@ mod tests {
         )
         .unwrap();
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(true, None);
+        s.submit_prefs(true, None, Layout::default(), false);
         s.flush();
         assert!(file_text(&dir).contains("window"));
     }
@@ -737,7 +797,7 @@ mod tests {
         let dir = TempDir::new("down");
         let store = Arc::new(FallbackStore::new(Box::new(Down)));
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(true, None);
+        s.submit_prefs(true, None, Layout::default(), false);
         s.submit_session(Some((session(2), jwt(2_000_000_000))));
         s.flush();
         // this run still has the token in memory

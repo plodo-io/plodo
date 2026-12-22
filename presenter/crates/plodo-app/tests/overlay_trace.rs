@@ -14,6 +14,7 @@ use std::sync::Arc;
 use plodo_app::overlay_wire::{self, Env, OverlayControl, Reported};
 use plodo_core::app::{AppEffect, OverlayCmd, OverlayReport, State};
 use plodo_core::emoji::PALETTE;
+use plodo_core::layout::Layout;
 use plodo_core::motion::{Flight, RANDOMS, flight_pose};
 use plodo_core::particles::Rng;
 use plodo_ui::overlay::Celebration;
@@ -38,6 +39,11 @@ impl OverlayControl for InProcess {
     fn set_cap(&self, cap: usize) {
         self.0.borrow_mut().update(move |c, _| c.set_cap(cap));
     }
+    fn set_look(&self, layout: Layout, glow: bool) {
+        self.0
+            .borrow_mut()
+            .update(move |c, _| c.set_look(layout, glow));
+    }
     fn spawn(&self, id: &str) {
         let id = id.to_owned();
         self.0.borrow_mut().update(move |c, tx| {
@@ -48,6 +54,17 @@ impl OverlayControl for InProcess {
 
 #[test]
 fn overlay_trace_rectangles_equal_pose_in_every_frame() {
+    trace(Layout::BottomRight);
+}
+
+#[test]
+fn overlay_trace_follows_the_pose_in_every_other_layout_too() {
+    for layout in [Layout::BottomLeft, Layout::FullWidth, Layout::AllSides] {
+        trace(layout);
+    }
+}
+
+fn trace(layout: Layout) {
     // The app side: the overlay is attached to the real app, which still starts.
     let mut app = plodo_app::build_app();
     overlay_wire::attach(&mut app);
@@ -68,6 +85,8 @@ fn overlay_trace_rectangles_equal_pose_in_every_frame() {
     let mut rt = rune::App::new(spec).headless_runtime(SIZE, RuneEnv::new(true, 1.0));
     rt.frame(0.0);
     let rt = Rc::new(RefCell::new(rt));
+    rt.borrow_mut()
+        .update(move |c, _| c.set_look(layout, false));
 
     // Three spawns through the handler.
     let mut handler = overlay_wire::handler(
@@ -99,7 +118,7 @@ fn overlay_trace_rectangles_equal_pose_in_every_frame() {
             for v in &mut r {
                 *v = rng.next_f64();
             }
-            let model = Flight::spawn(id, t0, f64::from(SIZE.0), f64::from(SIZE.1), r);
+            let model = Flight::spawn(id, t0, f64::from(SIZE.0), f64::from(SIZE.1), layout, r);
             (format!("celebration-{n}"), model)
         })
         .collect();

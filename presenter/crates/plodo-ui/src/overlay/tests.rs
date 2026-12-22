@@ -1,4 +1,5 @@
 use plodo_core::emoji::PALETTE;
+use plodo_core::layout::{Layout, glow_rgb};
 use plodo_core::motion::flight_pose;
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
 use rune::{App, AppSpec, Env, Runtime};
@@ -232,4 +233,82 @@ fn soft_limit_is_at_least_one_and_never_above_the_cap() {
     assert_eq!(c.limit(), DEFAULT_CAP);
     c.set_cap(CPU_PAINTER_CAP);
     assert_eq!(c.limit(), CPU_PAINTER_CAP);
+}
+
+#[test]
+fn layout_decides_where_new_reactions_start_and_the_glow_follows_the_edge() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        c.set_look(Layout::BottomLeft, false);
+        for _ in 0..40 {
+            c.spawn(PALETTE[0].id, tx);
+        }
+        assert!(
+            c.sprites
+                .iter()
+                .all(|s| s.model.x0 < f64::from(SIZE.0) / 3.0),
+            "all start in the left third"
+        );
+        assert_eq!(c.glow_count(), 0, "no glow unless it is on");
+        c.clear();
+        c.set_look(Layout::BottomRight, true);
+        c.spawn(PALETTE[2].id, tx);
+        assert_eq!(c.glow_count(), 1);
+        let g = &c.glows[0];
+        assert_eq!(
+            g.rgb,
+            glow_rgb(PALETTE[2].id),
+            "the glow wears the emoji's colour"
+        );
+        assert!((g.at.1 - SIZE.1).abs() < 1.0, "on the bottom edge");
+        assert!(g.at.0 > SIZE.0 * 2.0 / 3.0, "under the right third");
+    });
+}
+
+#[test]
+fn glows_are_few_short_and_gone_without_a_trace() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        c.set_look(Layout::FullWidth, true);
+        for i in 0..40 {
+            c.spawn(PALETTE[i % PALETTE.len()].id, tx);
+        }
+        assert_eq!(c.glow_count(), MAX_GLOWS, "a burst does not pile up glows");
+    });
+    // Mid-glow the opacity is below one and never above the strength the element draws at.
+    for _ in 0..30 {
+        rt.frame(DT);
+    }
+    rt.update(|c, _| {
+        assert!(
+            c.glows
+                .iter()
+                .all(|g| g.opacity.get() > 0.0 && g.opacity.get() <= 1.0)
+        );
+    });
+    for _ in 0..(1.3 / DT) as usize {
+        rt.frame(DT);
+    }
+    rt.update(|c, _| assert_eq!(c.glow_count(), 0, "the glows ended before the emoji did"));
+    rt.update(|c, _| assert!(!c.is_empty(), "the emoji still fly"));
+}
+
+#[test]
+fn turning_the_glow_off_clears_the_glows_and_reduced_motion_has_none() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        c.set_look(Layout::AllSides, true);
+        c.spawn(PALETTE[0].id, tx);
+        assert_eq!(c.glow_count(), 1);
+        c.set_look(Layout::AllSides, false);
+        assert_eq!(c.glow_count(), 0);
+        c.set_look(Layout::AllSides, true);
+        c.set_reduced_motion(true);
+        c.spawn(PALETTE[1].id, tx);
+        assert_eq!(
+            c.glow_count(),
+            0,
+            "no pulses for someone who asked for less motion"
+        );
+    });
 }

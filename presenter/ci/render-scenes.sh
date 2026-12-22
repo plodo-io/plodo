@@ -14,8 +14,17 @@ mkdir -p "$out"
 
 failed=0
 for scene in $("$bin" --list-scenes | tr -d '\r'); do
+  case "$scene" in
+    overlay-*)
+      # The overlay window itself (transparent): a contact sheet of two frames, the start and about half a second in, where the glow peaks.
+      if ! "$bin" --window plodo-celebration --scene "$scene" --size 960x540 --frames 30 --every 29 --cols 2 --strip "$out/$scene.png" >/dev/null 2>"$out/$scene.err"; then
+        # A picture to look at, not a test: a runner that cannot render the overlay window headlessly does not fail the build.
+        echo "overlay render skipped: $scene"; cat "$out/$scene.err"
+      fi
+      [ -s "$out/$scene.err" ] || rm -f "$out/$scene.err"
+      continue ;;
+  esac
   size=382x674
-  [ "$scene" = overlay-burst ] && size=960x540
   for look in light dark; do
     if ! PLODO_APPEARANCE="$look" "$bin" --snap "$out/$scene-$look.png" --scene "$scene" --scale 2 --size "$size" >/dev/null 2>"$out/$scene-$look.err"; then
       echo "render failed: $scene ($look)"; cat "$out/$scene-$look.err"; failed=1

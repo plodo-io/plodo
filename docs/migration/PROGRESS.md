@@ -866,3 +866,15 @@ in a test; on macOS the real clipboard holds the picture (PNG/TIFF) and Apple's 
 the finder patterns keep square geometry, because `rqrr` refuses gaps and round finders (phones would likely cope; not tried). NOT verified:
 the Windows clipboard (arboard/clipboard-win) and pasting into Keynote or PowerPoint. Owner: `deny.toml` now allows BSL-1.0 (clipboard-win,
 error-code; Windows only). No code text under the QR yet (no text drawing in the picture; the code is on the slide anyway if the owner adds it).
+
+## 2026-12-22: reaction layout and edge glow (Settings)
+Settings, "Celebration settings": a picker of four layouts and a separate "Edge glow" switch (`plodo-core/src/layout.rs`, `motion.rs`,
+`plodo-ui/src/components/layout_picker.rs`, `overlay.rs`; saved as `layout` and `glow` in the prefs, defaults bottom right and no glow).
+Layouts: bottom right (right third, lower third), bottom left, full width (lower fifth), all sides (a band a sixth of the shorter side deep
+along every edge, the emoji drifting inward). Tests keep every flight of every layout inside its band over a grid of random numbers.
+Changed on purpose: the old motion rose 45 to 80 % of the screen height, not the lower third; it now stays in the band, so even
+"bottom right" is less intrusive than before (owner: the slide is what matters). The glow is a soft radial wash (peak 20 %, 1.1 s, at most 12
+at once, none under reduced motion) in the emoji's colour (a table for the eight palette emoji, blue for others) centred on the screen edge
+where the emoji enters; several emoji at once blend by overlap. Verified headless (`ci/render-scenes.sh` renders `overlay-*` at 1.0 s) and in
+tests; the live app restored layout and glow from the prefs file on macOS. NOT verified: the overlay with these settings above Keynote or
+PowerPoint on a real screen, the Windows overlay, and the glow's look on a bright slide.

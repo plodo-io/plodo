@@ -15,6 +15,7 @@ use plodo_app::net;
 use plodo_app::{CONTENT, build_app};
 use plodo_core::app::{AppEffect, DisplayInfo, Intent, OverlayCmd, Route, State};
 use plodo_core::emoji::PALETTE;
+use plodo_core::layout::Layout;
 use plodo_core::machine::{Event, NOTICE_END_FAILED, NetCmd, Phase, Pill};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
@@ -687,4 +688,44 @@ fn flow_against_the_stub() {
     assert_eq!(rt.state.pill(), Pill::Ready);
     handle.shutdown();
     tokio_rt.block_on(mock.shutdown());
+}
+
+#[test]
+fn flow_settings_layout_and_glow_reach_the_overlay_and_are_saved() {
+    let (mut rt, fakes) = app();
+    feed(&mut rt, Intent::GoTab(Route::Settings));
+    // Four tiles, the first is today's look and the selected one.
+    for i in 0..4 {
+        assert!(has(&rt, &format!("settings-layout-{i}")), "tile {i}");
+    }
+    assert_eq!(rt.state.layout, Layout::BottomRight);
+    click(&mut rt, "settings-layout-3");
+    assert_eq!(rt.state.layout, Layout::AllSides);
+    click(&mut rt, "settings-glow");
+    assert!(rt.state.glow);
+    // The glow is a switch of its own: choosing another layout keeps it.
+    click(&mut rt, "settings-layout-1");
+    assert_eq!((rt.state.layout, rt.state.glow), (Layout::BottomLeft, true));
+    let looks: Vec<_> = overlay_cmds(&fakes)
+        .into_iter()
+        .filter_map(|c| match c {
+            OverlayCmd::Look { layout, glow } => Some((layout, glow)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        looks,
+        [
+            (Layout::AllSides, false),
+            (Layout::AllSides, true),
+            (Layout::BottomLeft, true)
+        ]
+    );
+    let saves = fakes
+        .saving
+        .borrow()
+        .iter()
+        .filter(|e| **e == AppEffect::SavePrefs)
+        .count();
+    assert_eq!(saves, 3, "every change is saved");
 }

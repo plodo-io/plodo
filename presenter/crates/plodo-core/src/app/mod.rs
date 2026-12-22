@@ -13,6 +13,7 @@ pub mod strings;
 mod tests;
 
 use crate::emoji::{PALETTE, PaletteEmoji};
+use crate::layout::Layout;
 use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine};
 use crate::session::Session;
 use crate::stats::RateHistory;
@@ -91,6 +92,10 @@ pub struct State {
     pub histories: Vec<RateHistory>,
     /// Show the celebration.
     pub celebrate: bool,
+    /// Where the reactions are shown on the screen.
+    pub layout: Layout,
+    /// The soft glow in the emoji's colour at the screen edge where a reaction enters.
+    pub glow: bool,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
     displays: Vec<DisplayInfo>,
@@ -119,6 +124,8 @@ impl State {
             machine: SessionMachine::new(),
             histories: Vec::new(),
             celebrate: false,
+            layout: Layout::default(),
+            glow: false,
             overlay_status: OverlayStatus::Ok,
             displays: Vec::new(),
             preferred: None,
@@ -196,6 +203,10 @@ pub enum Intent {
     OpenJoinPage,
     /// The celebration switch.
     SetCelebrate(bool),
+    /// Choose where the reactions are shown.
+    SetLayout(Layout),
+    /// Switch the edge glow on or off (for every layout).
+    SetGlow(bool),
     /// Choose a display.
     ChooseDisplay(DisplayKey),
     /// End the session.
@@ -229,6 +240,10 @@ pub enum Intent {
 pub struct Restored {
     /// Saved celebration switch.
     pub celebrate: bool,
+    /// Saved layout of the reactions.
+    pub layout: Layout,
+    /// Saved edge glow switch.
+    pub glow: bool,
     /// Saved display choice.
     pub display: Option<DisplayKey>,
     /// Saved session and its token.
@@ -250,6 +265,13 @@ pub enum OverlayCmd {
     Spawn(String),
     /// Move to a display.
     MoveTo(DisplayKey),
+    /// How the next reactions look: where they come from, and whether they glow at the edge.
+    Look {
+        /// The layout.
+        layout: Layout,
+        /// The edge glow.
+        glow: bool,
+    },
 }
 
 /// What the shell carries out.
@@ -272,7 +294,7 @@ pub enum AppEffect {
     CopyJoinQr(String),
     /// Open a URL in the browser.
     OpenUrl(String),
-    /// Save the preferences (celebrate, display).
+    /// Save the preferences (celebrate, display, layout, glow).
     SavePrefs,
     /// Save the session and token (the machine's Persist).
     SaveSession,
@@ -333,6 +355,22 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             } else if state.overlay_ok() {
                 fx.push(AppEffect::Overlay(OverlayCmd::Show));
             }
+            fx.push(AppEffect::SavePrefs);
+        }
+        Intent::SetLayout(layout) => {
+            state.layout = layout;
+            fx.push(AppEffect::Overlay(OverlayCmd::Look {
+                layout,
+                glow: state.glow,
+            }));
+            fx.push(AppEffect::SavePrefs);
+        }
+        Intent::SetGlow(on) => {
+            state.glow = on;
+            fx.push(AppEffect::Overlay(OverlayCmd::Look {
+                layout: state.layout,
+                glow: on,
+            }));
             fx.push(AppEffect::SavePrefs);
         }
         Intent::ChooseDisplay(key) => {
@@ -465,6 +503,14 @@ fn reresolve(state: &mut State, fx: &mut Vec<AppEffect>) {
 
 fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
     state.celebrate = r.celebrate;
+    state.layout = r.layout;
+    state.glow = r.glow;
+    if (r.layout, r.glow) != (Layout::default(), false) {
+        fx.push(AppEffect::Overlay(OverlayCmd::Look {
+            layout: r.layout,
+            glow: r.glow,
+        }));
+    }
     state.preferred = r.display;
     if r.t.is_finite() {
         state.clock = r.t;

@@ -55,6 +55,12 @@ pub const RECONNECT_TOOLTIP: &str = "Reconnect";
 /// Heading of the first block.
 pub const SETTINGS_CELEBRATION_TITLE: &str = "Celebration settings";
 /// Row label of the display select.
+/// Row of the layout picker in the settings.
+pub const SETTINGS_LAYOUT_LABEL: &str = "Reaction layout";
+/// Row of the edge glow switch in the settings, and its tooltip.
+pub const SETTINGS_GLOW_LABEL: &str = "Edge glow";
+pub const SETTINGS_GLOW_TOOLTIP: &str =
+    "A soft glow in the colour of each emoji where it enters the screen";
 pub const SETTINGS_SCREEN_LABEL: &str = "Celebration screen";
 /// Heading "Support".
 pub const SETTINGS_SUPPORT_TITLE: &str = "Support";

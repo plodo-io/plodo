@@ -2,6 +2,7 @@
 
 use plodo_core::app::{DisplayInfo, Intent, Route, State, apply};
 use plodo_core::emoji::PALETTE;
+use plodo_core::layout::Layout;
 use plodo_core::machine::Event;
 use plodo_ui::overlay::Celebration;
 use rune::Tx;
@@ -20,6 +21,10 @@ pub const SCENES: &[Scene] = &[
     ("session-reconnecting", session_reconnecting),
     ("settings", settings),
     ("overlay-burst", overlay_burst),
+    ("overlay-bottom-left", overlay_burst),
+    ("overlay-full-width", overlay_burst),
+    ("overlay-all-sides", overlay_burst),
+    ("overlay-glow", overlay_burst),
 ];
 
 /// What `plodo --list-scenes` prints: one name per line.
@@ -133,9 +138,25 @@ pub type OverlayScene = (&'static str, fn(&mut Celebration));
 
 /// The overlay window's own `overlay-burst`: a handful of emoji spawned at clock 0 on the seed
 /// the overlay was made with, so `--at 1.0` shows them in flight.
-pub const OVERLAY_SCENES: &[OverlayScene] = &[("overlay-burst", burst)];
+pub const OVERLAY_SCENES: &[OverlayScene] = &[
+    ("overlay-burst", burst),
+    ("overlay-bottom-left", |c| {
+        look(c, Layout::BottomLeft, false)
+    }),
+    ("overlay-full-width", |c| look(c, Layout::FullWidth, true)),
+    ("overlay-all-sides", |c| look(c, Layout::AllSides, true)),
+    ("overlay-glow", |c| look(c, Layout::BottomRight, true)),
+];
+
+/// The burst in `layout`, with or without the edge glow.
+fn look(c: &mut Celebration, layout: Layout, glow: bool) {
+    c.set_look(layout, glow);
+    burst(c);
+}
 
 fn burst(c: &mut Celebration) {
+    // The headless overlay surface is the size the scenes are rendered at (`ci/render-scenes.sh`), not the live default.
+    c.set_size((960.0, 540.0));
     let mut tx = Tx::default();
     for &i in &BURST {
         c.spawn(PALETTE[i].id, &mut tx);

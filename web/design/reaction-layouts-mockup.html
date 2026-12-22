@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>plodo: reaction layout and edge glow (mockup)</title>
+<style>
+:root{--navy:#1b1464;--blue:#2e3192;--page:#f5f7ff;--text:#3f466b;--muted:#6a75a0;--border:#d6dcf0;--lb:#e3eaff}
+html,body{margin:0;width:1700px;height:1080px;background:linear-gradient(135deg,#e9eeff,#f5f7ff 50%,#dff3fb);font-family:-apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:var(--text);overflow:hidden}
+h2{font:700 22px Quicksand,"Avenir Next Rounded",ui-rounded,system-ui;color:var(--navy);margin:0 0 4px}
+.cap{font-size:15px;color:var(--muted);margin-bottom:18px}
+.app{position:absolute;left:60px;top:70px;width:400px;height:900px;border-radius:14px;background:var(--page);box-shadow:0 30px 70px -20px rgba(27,20,100,.45),0 0 0 1px rgba(27,20,100,.15);overflow:hidden}
+.bar{height:26px;background:#ececf4;border-bottom:1px solid #d6d6e2;display:flex;align-items:center;gap:7px;padding:0 11px;font-size:12px;color:#555}
+.bar i{width:10px;height:10px;border-radius:50%;background:#ff5f57}.bar i:nth-child(2){background:#febc2e}.bar i:nth-child(3){background:#28c840}.bar span{margin:0 auto;font-weight:600;padding-right:44px}
+.tabs{margin:14px auto 0;width:210px;height:36px;border-radius:18px;background:rgba(255,255,255,.6);box-shadow:0 4px 14px -6px rgba(27,20,100,.3),inset 0 0 0 1px #fff;display:flex;font-size:14px}
+.tabs b{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-weight:500}.tabs b.on{background:#fff;border-radius:18px;color:var(--navy);box-shadow:0 2px 8px -3px rgba(27,20,100,.35)}
+.sec{padding:0 18px}.lab{font-weight:700;font-size:13px;color:var(--muted);margin:22px 4px 8px}
+.card{background:#fff;border-radius:16px;box-shadow:0 6px 24px -12px rgba(27,20,100,.3),0 0 0 1px rgba(27,20,100,.05)}
+.row{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;font-size:15px;border-bottom:1px solid #e9edf8}.row:last-child{border:0}
+.sel{border:1px solid var(--border);border-radius:10px;padding:6px 12px;color:var(--muted);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:14px 14px 6px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:7px;font-size:11.5px;color:var(--muted)}
+.mini{position:relative;width:74px;height:48px;border-radius:7px;background:linear-gradient(160deg,#2a3a8a,#1b1464);box-shadow:0 0 0 1.5px var(--border);overflow:hidden}
+.tile.on .mini{box-shadow:0 0 0 2.5px var(--blue)}.tile.on{color:var(--navy);font-weight:700}
+.mini u{position:absolute;background:rgba(111,208,255,.85);border-radius:3px}
+.mini .dots{position:absolute;font-size:8px;line-height:1}
+.hint{padding:2px 16px 14px;font-size:12.5px;color:var(--muted)}
+.sw{width:42px;height:24px;border-radius:12px;background:var(--navy);position:relative}.sw:after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.foot{position:absolute;left:0;right:0;bottom:0;height:42px;background:#edf1ff;border-top:1px solid #dfe5f6;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font:700 20px Quicksand,system-ui;color:var(--navy)}
+.pill{font:500 13px system-ui;background:#22d56d;color:#fff;border-radius:12px;padding:4px 12px}
+.grid{position:absolute;left:520px;top:70px;width:1120px}
+.cells{display:grid;grid-template-columns:1fr 1fr;gap:26px 26px}
+.scr{position:relative;height:262px;border-radius:12px;overflow:hidden;box-shadow:0 18px 40px -16px rgba(27,20,100,.5),0 0 0 1px rgba(27,20,100,.25);background:radial-gradient(500px 300px at 20% 10%,#4b7bd8,transparent 60%),linear-gradient(150deg,#2e5fd0,#1b1464 65%,#0d0a3a)}
+.scr .slide{position:absolute;left:8%;top:11%;width:84%;height:62%;border-radius:6px;background:linear-gradient(135deg,#1b1464,#2e3192);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.scr .slide:before{content:"";position:absolute;left:8%;top:16%;width:46%;height:12%;border-radius:4px;background:rgba(255,255,255,.9)}
+.scr .slide:after{content:"";position:absolute;left:8%;top:38%;width:30%;height:7%;border-radius:4px;background:rgba(180,190,255,.6);box-shadow:0 22px 0 rgba(180,190,255,.45)}
+.glow{position:absolute;pointer-events:none;filter:blur(18px)}
+.e{position:absolute;line-height:1;font-family:"Apple Color Emoji",sans-serif;filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}
+.tag{position:absolute;left:10px;top:9px;background:rgba(255,255,255,.92);color:var(--navy);border-radius:10px;padding:3px 10px;font:700 12px system-ui}
+.ttl{font:700 15px system-ui;color:var(--navy);margin:10px 2px 0}
+.sub{font-size:13px;color:var(--muted);margin:2px 2px 0}
+</style></head><body>
+
+<div class="app">
+  <div class="bar"><i></i><i></i><i></i><span>plodo</span></div>
+  <div class="tabs"><b>Session</b><b class="on">Settings</b></div>
+  <div class="sec">
+    <div class="lab">Celebration settings</div>
+    <div class="card">
+      <div class="row"><span>🖥&#xFE0E; Celebration screen</span><span class="sel">Primary (2560×1440) ⌄</span></div>
+      <div class="row" style="display:block;padding:12px 16px 0"><span>Layout</span></div>
+      <div class="tiles">
+        <div class="tile on"><div class="mini"><u style="right:0;bottom:0;width:33%;height:33%;border-radius:3px 0 0 0"></u><span class="dots" style="right:6px;bottom:8px">🎉❤️</span></div>Bottom right</div>
+        <div class="tile"><div class="mini"><u style="left:0;bottom:0;width:33%;height:33%;border-radius:0 3px 0 0"></u></div>Bottom left</div>
+        <div class="tile"><div class="mini"><u style="left:0;right:0;bottom:0;height:20%"></u></div>Full width</div>
+        <div class="tile"><div class="mini"><u style="left:0;right:0;top:0;height:14%"></u><u style="left:0;right:0;bottom:0;height:14%"></u><u style="left:0;top:14%;bottom:14%;width:11%"></u><u style="right:0;top:14%;bottom:14%;width:11%"></u></div>All sides</div>
+      </div>
+      <div class="hint">Where the emoji float up from.</div>
+      <div class="row"><span>Edge glow<br><span style="font-size:12.5px;color:var(--muted)">A soft glow in the colour of each emoji where it enters</span></span><div class="sw"></div></div>
+    </div>
+    <div class="lab">Support</div>
+    <div class="card"><div class="row" style="display:block;line-height:1.45">Got an idea for a new feature or want to submit a bug? That is just awesome 💪 please let us know!</div><div class="row"><span>Open an issue on GitHub</span><span class="sel" style="color:var(--blue);border-color:var(--blue)">Open issue ↗</span></div></div>
+  </div>
+  <div class="foot"><span>plodo<small style="font-size:10px;font-weight:500">.io</small></span><span class="pill">Ready</span></div>
+</div>
+
+<div class="grid">
+  <h2>Layouts on the presenter's screen (glow on)</h2>
+  <div class="cap">The settings screen is on the left. Each preview shows the slideshow with emoji arriving where the layout says; the glow follows the emoji's colour.</div>
+  <div class="cells">
+
+    <div><div class="scr"><div class="slide"></div>
+      <div class="glow" style="right:-30px;bottom:-30px;width:64%;height:120px;background:radial-gradient(60% 100% at 55% 100%,rgba(255,70,110,.9),rgba(255,170,60,.55) 55%,transparent 80%)"></div>
+      <span class="e" style="right:150px;bottom:62px;font-size:34px">❤️</span><span class="e" style="right:70px;bottom:100px;font-size:30px">🎉</span><span class="e" style="right:28px;bottom:48px;font-size:38px">👍</span><span class="e" style="right:104px;bottom:20px;font-size:24px;opacity:.8">❤️</span>
+      <span class="tag">1 · Bottom right</span></div>
+      <div class="ttl">As today</div><div class="sub">Right third of the screen, rising through the lower third.</div></div>
+
+    <div><div class="scr"><div class="slide"></div>
+      <div class="glow" style="left:-30px;bottom:-30px;width:64%;height:120px;background:radial-gradient(60% 100% at 45% 100%,rgba(255,200,60,.9),rgba(60,200,255,.55) 55%,transparent 80%)"></div>
+      <span class="e" style="left:30px;bottom:52px;font-size:36px">👏</span><span class="e" style="left:96px;bottom:96px;font-size:30px">🎉</span><span class="e" style="left:140px;bottom:34px;font-size:32px">🔥</span>
+      <span class="tag">2 · Bottom left</span></div>
+      <div class="ttl">Mirrored</div><div class="sub">Left third, for a presenter who stands on the right.</div></div>
+
+    <div><div class="scr"><div class="slide"></div>
+      <div class="glow" style="left:-20px;right:-20px;bottom:-30px;height:100px;background:linear-gradient(90deg,rgba(255,70,110,.85),rgba(255,200,60,.8) 35%,rgba(70,220,150,.7) 60%,rgba(90,140,255,.85))"></div>
+      <span class="e" style="left:50px;bottom:44px;font-size:30px">❤️</span><span class="e" style="left:170px;bottom:84px;font-size:34px">👍</span><span class="e" style="left:300px;bottom:40px;font-size:32px">🎉</span><span class="e" style="left:420px;bottom:78px;font-size:30px">😍</span><span class="e" style="left:520px;bottom:36px;font-size:34px">🔥</span>
+      <span class="tag">3 · Full width</span></div>
+      <div class="ttl">Across the bottom</div><div class="sub">The whole width, lower fifth.</div></div>
+
+    <div><div class="scr"><div class="slide"></div>
+      <div class="glow" style="left:-30px;right:-30px;top:-38px;height:76px;background:linear-gradient(90deg,rgba(90,140,255,.8),rgba(255,70,110,.8),rgba(255,200,60,.8))"></div>
+      <div class="glow" style="left:-30px;right:-30px;bottom:-38px;height:76px;background:linear-gradient(90deg,rgba(255,200,60,.8),rgba(70,220,150,.75),rgba(255,70,110,.8))"></div>
+      <div class="glow" style="left:-38px;top:-30px;bottom:-30px;width:76px;background:linear-gradient(180deg,rgba(255,70,110,.8),rgba(90,140,255,.8))"></div>
+      <div class="glow" style="right:-38px;top:-30px;bottom:-30px;width:76px;background:linear-gradient(180deg,rgba(255,200,60,.8),rgba(70,220,150,.8))"></div>
+      <span class="e" style="left:50px;top:34px;font-size:30px">❤️</span><span class="e" style="right:70px;top:46px;font-size:30px">😍</span><span class="e" style="left:150px;bottom:28px;font-size:32px">👍</span><span class="e" style="right:40px;bottom:60px;font-size:30px">🎉</span><span class="e" style="left:26px;top:110px;font-size:28px">🔥</span><span class="e" style="left:290px;top:22px;font-size:26px">👏</span>
+      <span class="tag">4 · All sides</span></div>
+      <div class="ttl">From every edge</div><div class="sub">Emoji drift in from all four sides toward the middle.</div></div>
+  </div>
+
+  <h2 style="margin-top:26px">Glow off, same layout 1</h2>
+  <div class="cells" style="grid-template-columns:1fr 1fr">
+    <div><div class="scr" style="height:200px"><div class="slide"></div>
+      <span class="e" style="right:150px;bottom:48px;font-size:34px">❤️</span><span class="e" style="right:70px;bottom:84px;font-size:30px">🎉</span><span class="e" style="right:28px;bottom:36px;font-size:38px">👍</span>
+      <span class="tag">Glow off</span></div></div>
+    <div style="font-size:14px;line-height:1.5;color:var(--text);padding:6px 4px">
+      <b style="color:var(--navy)">Two settings, kept apart</b><br>
+      Layout picks <i>where</i> the emoji come from. The glow switch is independent and works with every layout.<br><br>
+      <b style="color:var(--navy)">Needs your call</b><br>
+      Glow colour when several emoji arrive at once: blend them (shown), or follow the latest one.
+    </div>
+  </div>
+</div>
+</body></html>

@@ -13,6 +13,7 @@ use plodo_core::app::display::{self, DisplayInfo};
 use plodo_core::app::{
     AppEffect, Capability, DisplayKey, Intent, OverlayCmd, OverlayReport, State,
 };
+use plodo_core::layout::Layout;
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
 use plodo_core::throttle::{Throttle, late_frames};
 use plodo_ui::overlay::{Celebration, poll as fly, view};
@@ -49,6 +50,8 @@ pub trait OverlayControl {
     fn set_cap(&self, cap: usize);
     /// Starts a particle for the emoji `id`.
     fn spawn(&self, id: &str);
+    /// Sets where the next particles come from and whether they glow at the screen edge.
+    fn set_look(&self, layout: Layout, glow: bool);
 }
 
 /// The overlay: full screen on one display, no input, no keys, above everything Rune offers,
@@ -319,6 +322,9 @@ impl OverlayControl for Live {
     fn set_cap(&self, cap: usize) {
         self.with(|h| h.update(move |c, _| c.set_cap(cap)));
     }
+    fn set_look(&self, layout: Layout, glow: bool) {
+        self.with(|h| h.update(move |c, _| c.set_look(layout, glow)));
+    }
     fn spawn(&self, id: &str) {
         let id = id.to_owned();
         self.with(|h| {
@@ -426,7 +432,8 @@ fn move_to(key: Option<&DisplayKey>, ctl: &dyn OverlayControl, env: &Env) {
 pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env: &Env) {
     match cmd {
         OverlayCmd::Show => {
-            // The overlay appears on the chosen display, at that display's size.
+            // The overlay appears on the chosen display, at that display's size, looking as it was set.
+            ctl.set_look(state.layout, state.glow);
             move_to(state.chosen_display(), ctl, env);
             let report = Arc::clone(&env.report);
             ctl.show(Box::new(move |r| report(r)));
@@ -434,6 +441,7 @@ pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env:
         OverlayCmd::Hide => ctl.hide(),
         OverlayCmd::Spawn(id) => ctl.spawn(id),
         OverlayCmd::MoveTo(key) => move_to(Some(key), ctl, env),
+        OverlayCmd::Look { layout, glow } => ctl.set_look(*layout, *glow),
     }
 }
 
@@ -497,6 +505,7 @@ mod tests {
         Display(DisplayTarget),
         Size((f32, f32)),
         Spawn(String),
+        Look(Layout, bool),
     }
 
     /// Records every call; a show reports the caps it was given at once.
@@ -534,6 +543,9 @@ mod tests {
         fn set_cap(&self, _: usize) {}
         fn spawn(&self, id: &str) {
             self.calls.borrow_mut().push(Call::Spawn(id.to_owned()));
+        }
+        fn set_look(&self, layout: Layout, glow: bool) {
+            self.calls.borrow_mut().push(Call::Look(layout, glow));
         }
     }
 
@@ -606,6 +618,45 @@ mod tests {
                 self.send(Intent::OverlayReported(r));
             }
         }
+    }
+
+    #[test]
+    fn overlay_wire_look_reaches_the_overlay_and_a_show_applies_the_current_look() {
+        let r = rig(good());
+        let env = Env {
+            displays: Box::new(Vec::new),
+            report: Arc::new(|_| {}),
+        };
+        let mut st = State::new();
+        let ctl = r.fake.clone();
+        carry_out(
+            &OverlayCmd::Look {
+                layout: Layout::FullWidth,
+                glow: true,
+            },
+            &st,
+            ctl.as_ref(),
+            &env,
+        );
+        let looks = |r: &Rig| -> Vec<Call> {
+            r.fake
+                .calls()
+                .into_iter()
+                .filter(|c| matches!(c, Call::Look(..)))
+                .collect()
+        };
+        assert_eq!(looks(&r), [Call::Look(Layout::FullWidth, true)]);
+        // The overlay may have been created after the setting was made: a show sends the look again.
+        st.layout = Layout::AllSides;
+        st.glow = true;
+        carry_out(&OverlayCmd::Show, &st, ctl.as_ref(), &env);
+        assert_eq!(
+            looks(&r),
+            [
+                Call::Look(Layout::FullWidth, true),
+                Call::Look(Layout::AllSides, true)
+            ]
+        );
     }
 
     #[test]
