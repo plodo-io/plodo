@@ -885,3 +885,9 @@ deploy and release jobs, no caches in release builds, test-tooling overrides (`d
 `cargo xtask ci` on macOS, and a local `wrangler deploy --dry-run` from the build artifact. NOT verified: the changed workflows on GitHub
 (the deploy and release jobs only run on master), an update check of a released app after this change.
 **Owner:** follow-up repository and hosting settings were handed over separately. The 600 limit is a choice made without the owner.
+
+## 2026-12-23: SonarQube Cloud
+
+Analysis runs from `.github/workflows/sonar.yml` (settings in `sonar-project.properties`, `presenter/spikes` excluded). Shell tests in the
+CI and smoke scripts use `[[ ]]`. Verified locally: `smoke.sh`, `render-scenes.sh`, `next-version.sh` (same output), `cargo xtask ci` (macOS).
+Unverified: `make-dmg.sh`, `make-release-files.sh` and `setup-update-key.sh` were not run.

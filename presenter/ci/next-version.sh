@@ -14,18 +14,18 @@ set -euo pipefail
 
 sha="${1:-HEAD}"
 line="$(sed -n 's/^version = "\([0-9][0-9]*\.[0-9][0-9]*\)\..*/\1/p' presenter/Cargo.toml | head -n 1)"
-[ -n "$line" ] || { echo "no version in presenter/Cargo.toml" >&2; exit 1; }
+[[ -n "$line" ]] || { echo "no version in presenter/Cargo.toml" >&2; exit 1; }
 last="$(git tag --list "v${line}.*" | sed "s/^v${line}\.//" | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)"
-if [ -z "$last" ]; then next=0; base=""; else next=$((last + 1)); base="v${line}.${last}"; fi
+if [[ -z "$last" ]]; then next=0; base=""; else next=$((last + 1)); base="v${line}.${last}"; fi
 
 run=true; publish=true; reason=""
 if ! grep -Eq 'PUBLIC_KEY_HEX: &str = "[0-9a-fA-F]{64}"' presenter/crates/plodo-app/src/update.rs; then
   publish=false
   reason="PUBLIC_KEY_HEX in presenter/crates/plodo-app/src/update.rs is empty: build only (presenter/ci/setup-update-key.sh makes the key)"
 fi
-if [ -n "$base" ]; then
+if [[ -n "$base" ]]; then
   changed="$(git diff --name-only "$base" "$sha" -- presenter artwork/icon | grep -vE '\.md$' || true)"
-  if [ -z "$changed" ]; then run=false; reason="nothing of the app changed since $base"; fi
+  if [[ -z "$changed" ]]; then run=false; reason="nothing of the app changed since $base"; fi
 fi
 echo "run=$run"
 echo "publish=$publish"

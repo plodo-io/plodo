@@ -11,8 +11,8 @@
 set -euo pipefail
 
 app="${1:?usage: make-dmg.sh APP_DIR OUT.dmg ICNS [VOLUME_NAME]}"; out="${2:?}"; icns="${3:?}"; name="${4:-plodo}"
-[ -d "$app" ] || { echo "no such app: $app" >&2; exit 1; }
-[ -f "$icns" ] || { echo "no such icon: $icns" >&2; exit 1; }
+[[ -d "$app" ]] || { echo "no such app: $app" >&2; exit 1; }
+[[ -f "$icns" ]] || { echo "no such icon: $icns" >&2; exit 1; }
 
 work="$(mktemp -d)"
 trap 'hdiutil detach "$work/mnt" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
@@ -20,7 +20,7 @@ mkdir -p "$work/stage" "$work/mnt"
 cp -R "$app" "$work/stage/"
 ln -s /Applications "$work/stage/Applications"
 cp "$icns" "$work/stage/.VolumeIcon.icns"
-if [ -z "${APPLE_SIGN_IDENTITY:-}" ]; then
+if [[ -z "${APPLE_SIGN_IDENTITY:-}" ]]; then
   cat > "$work/stage/If macOS will not open plodo.txt" <<'TXT'
 plodo is not signed with an Apple Developer ID yet, so macOS asks you to confirm the first start:
 
@@ -43,9 +43,9 @@ hdiutil detach -quiet "$work/mnt"
 rm -f "$out"
 hdiutil convert -quiet "$work/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$out"
 echo "wrote $out"
-if [ -n "${APPLE_SIGN_IDENTITY:-}" ]; then
+if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
   codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$out"
-  if [ -n "${APPLE_NOTARY_KEY:-}" ]; then
+  if [[ -n "${APPLE_NOTARY_KEY:-}" ]]; then
     xcrun notarytool submit "$out" --key "$APPLE_NOTARY_KEY" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait
     xcrun stapler staple "$out"
   fi
