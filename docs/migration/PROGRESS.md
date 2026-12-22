@@ -878,3 +878,10 @@ at once, none under reduced motion) in the emoji's colour (a table for the eight
 where the emoji enters; several emoji at once blend by overlap. Verified headless (`ci/render-scenes.sh` renders `overlay-*` at 1.0 s) and in
 tests; the live app restored layout and glow from the prefs file on macOS. NOT verified: the overlay with these settings above Keynote or
 PowerPoint on a real screen, the Windows overlay, and the glow's look on a bright slide.
+
+## 2026-12-22: security audit fixes (branch `security-audit-fixes`)
+Join limit before the code lookup (600 a minute per address), updater fails closed and opens only release URLs, CI split into build,
+deploy and release jobs, no caches in release builds, test-tooling overrides (`docs/web/SECURITY.md` findings 19 to 21). Verified: web tests,
+`cargo xtask ci` on macOS, and a local `wrangler deploy --dry-run` from the build artifact. NOT verified: the changed workflows on GitHub
+(the deploy and release jobs only run on master), an update check of a released app after this change.
+**Owner:** follow-up repository and hosting settings were handed over separately. The 600 limit is a choice made without the owner.
