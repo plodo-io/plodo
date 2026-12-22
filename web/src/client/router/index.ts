@@ -7,8 +7,10 @@ import { useSessionStore } from "../stores/session";
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
   const router = createRouter({
     history,
-    // A new page starts at the top (the in-page links scroll by themselves).
-    scrollBehavior: (to, from) => (to.name !== from.name ? { top: 0 } : false),
+    // A new page starts at the top, and so does a code link opened in a tab that is already on the site (the in-page
+    // links scroll by themselves).
+    scrollBehavior: (to, from) =>
+      to.name !== from.name || (to.params.id && to.params.id !== from.params.id) ? { top: 0 } : false,
     routes: [
       { path: "/start/:id?", name: "Start", component: Start, props: true },
       { path: "/session/:id?", name: "Session", component: Session, props: true },
