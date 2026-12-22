@@ -68,4 +68,6 @@ Set a billing alert in Cloudflare. The expected cost at the expected load is the
   release `web-vX.Y.Z` (the highest existing web tag plus one patch) is created, which creates the tag. Nobody tags by hand.
 - The QA build bakes in the QA origin and `noindex`; the production build the production origin. CI fails a build that carries the other
   environment's host. Details of both workflows: `.github/workflows/web-deploy.yml`.
+- Each environment is built, deployed and released by separate jobs: the build has no secrets, the deploy installs without install scripts
+  and alone gets the Cloudflare token, and only the release job can write to the repository.
 - The presenter app has its own release workflow: `docs/presenter/RELEASING.md`.

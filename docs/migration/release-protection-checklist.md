@@ -1,5 +1,7 @@
 # Release protection checklist (presenter, `larsbaunwall/plodo`)
 
+> **Superseded (2026-12-22).** Written for the Electron-era release design. The current one is in `docs/presenter/RELEASING.md`; kept for history.
+
 This checklist protects the stable release channel of the presenter. Old installs update themselves to whatever release is marked latest, with no signature check on the client, so publishing a release must need two people. The repo owner does this by hand in the GitHub settings, once, before the first beta tag. Tick a box only when you have seen the result; the "Check:" line says how.
 
 ## Before you start

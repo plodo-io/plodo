@@ -61,8 +61,11 @@ env:
 
 jobs:
   plan:
-    # On master only after presenter-ci has passed on the commit.
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    # On master only after presenter-ci has passed on a push to this repository. `branches: [master]` above matches the branch name of
+    # whatever triggered presenter-ci, a fork's `master` included, so the event and the repository are checked here.
+    if: >-
+      ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     outputs:
       run: ${{ steps.v.outputs.run }}
@@ -98,7 +101,9 @@ jobs:
     if: ${{ needs.plan.outputs.run == 'true' }}
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
+    # What is built here is signed and shipped, or signs it: nothing comes from the Actions cache, which other runs can write.
+    cache-mode: none
     strategy:
       fail-fast: false
       matrix:
@@ -116,20 +121,7 @@ jobs:
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: presenter
-          key: release-${{ hashFiles('presenter/Cargo.toml') }}
-      - name: The rune tools (cached by revision)
-        id: tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/rune
-            ~/.cargo/bin/rune.exe
-          key: rune-cli-${{ matrix.os }}-${{ needs.plan.outputs.rune_rev }}
       - name: Install rune
-        if: steps.tools.outputs.cache-hit != 'true'
         run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-cli --locked
       - name: Set the version
         # The binary reports the version it was built with, and the updater compares it with the manifest: it must be the tag's.
@@ -202,19 +194,13 @@ jobs:
 
   signer:
     # The tool that signs the manifest is built here, before the approval is asked for, and handed on: a cold cache must not make the
-    # approved publish wait for minutes, nor a toolchain surprise fail it.
+    # approved publish wait for minutes, nor a toolchain surprise fail it. Built from source every time: it is run with the signing key.
     needs: plan
     if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
+    cache-mode: none
     steps:
-      - name: The signer (cached by revision)
-        id: signer
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /home/runner/.cargo/bin/rune-update-sign
-          key: rune-update-sign-ubuntu-${{ needs.plan.outputs.rune_rev }}
-      - name: Install rune-update-sign
-        if: steps.signer.outputs.cache-hit != 'true'
+      - name: Build rune-update-sign
         run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -226,6 +212,7 @@ jobs:
     needs: [plan, build, signer]
     if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
+    cache-mode: none
     # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
     environment:
       name: presenter-release

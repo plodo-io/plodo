@@ -3,13 +3,18 @@
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
 # once approved it deploys the same commit that QA just passed, picks the next version `web-vX.Y.Z` by itself (the highest existing
 # web tag plus one patch) and publishes it as a GitHub release, which creates the tag. Rejecting the approval skips that release.
-# Every deploy is also a GitHub release: QA keeps one rolling pre-release `web-qa` (the build that is on www-qa now), production gets one
+# Every deploy is also a GitHub release: QA keeps one pre-release `web-qa-<commit>-<run>` (the build that is on www-qa now; older ones are removed), production gets one
 #     per deploy. Each carries the built `dist/`. Both are PRE-releases on purpose: the Worker serves the presenter downloads from the
 #     repo's latest release (`/v1/app/latest`), and a pre-release can never become "latest". (`--latest=false` was not enough: GitHub
 #     still made web-v1.0.0 the latest release, which broke the download buttons for an hour on 2026-12-20.) Both smoke tests check
 #     `/v1/app/latest` (the links, or the "no presenter release yet" answer).
 # Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and CLOUDFLARE_ACCOUNT_ID;
 # JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
+# Each environment is three jobs, so that code from npm never runs next to a secret or a token that can write:
+#   build    installs and builds; read-only, no secrets; hands dist/ on as an artifact.
+#   deploy   installs the locked packages WITHOUT install scripts, takes only dist/ from the artifact, checks which Worker and hosts it
+#            names, and runs `wrangler deploy`; the Cloudflare token is given to that one step.
+#   release  no npm at all; the only job that may write (the GitHub release and its tag).
 # Do not approve a production deploy during an announced talk: a deploy can cut streams that are open at that moment.
 name: web-deploy
 
@@ -29,10 +34,10 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -42,11 +47,47 @@ jobs:
       - run: npm test
       - run: npm run test:client
 
-  qa:
+  build-qa:
     needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Build for QA
+        # With the Vite plugin the environment is chosen at build time (CLOUDFLARE_ENV); wrangler then deploys that build.
+        run: |
+          npm run build:staging
+          # The QA build must not mention production hosts or be indexable, and must carry the QA site origin.
+          grep -q 'https://www-qa.plodo.io' dist/client/index.html
+          grep -q 'noindex' dist/client/index.html
+          if grep -q 'https://www.plodo.io' dist/client/index.html; then echo 'the QA build mentions the production host'; exit 1; fi
+        env:
+          VITE_APP_VERSION: qa-${{ github.sha }}
+      - name: Hand the build on
+        # .dev.vars is written by the Vite plugin from the env files; it is not needed to deploy and must not be published.
+        run: find dist -name .dev.vars -delete
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-qa-build
+          path: |
+            web/dist
+            web/.wrangler/deploy
+          include-hidden-files: true
+          if-no-files-found: error
+
+  qa:
+    needs: build-qa
+    runs-on: ubuntu-latest
     environment:
       name: qa
       url: https://www-qa.plodo.io
@@ -57,26 +98,35 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: Deploy QA
-        # With the Vite plugin the environment is chosen at build time (CLOUDFLARE_ENV); wrangler then deploys that build.
+          package-manager-cache: false
+      - name: Install wrangler from the lockfile, without install scripts
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-qa-build
+          path: ${{ runner.temp }}/build
+      - name: Take the build, and check where it would deploy
+        # The build ran third-party code, so it is data here: only dist/ is taken from it, the pointer to its config is written here,
+        # and the config must name this environment's Worker and hosts and run nothing.
         run: |
-          npm run build:staging
-          # The QA build must not mention production hosts or be indexable, and must carry the QA site origin.
-          grep -q 'https://www-qa.plodo.io' dist/client/index.html
-          grep -q 'noindex' dist/client/index.html
-          if grep -q 'https://www.plodo.io' dist/client/index.html; then echo 'the QA build mentions the production host'; exit 1; fi
-          npx wrangler deploy
+          rm -rf dist .wrangler
+          cp -R "$RUNNER_TEMP/build/dist" dist
+          mkdir -p .wrangler/deploy
+          echo '{"configPath":"../../dist/plodo_web/wrangler.json","auxiliaryWorkers":[]}' > .wrangler/deploy/config.json
+          jq -e --arg name 'plodo-web-staging' --argjson hosts '["www-qa.plodo.io","api-qa.plodo.io"]' \
+            '.name == $name and ([.routes[].pattern] == $hosts) and ([.routes[].custom_domain] | all) and (.build.command == null)' \
+            dist/plodo_web/wrangler.json > /dev/null || { echo 'the build asks for another Worker, other hosts or a build command'; exit 1; }
+      - name: Deploy
+        run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          VITE_APP_VERSION: qa-${{ github.sha }}
       - name: Smoke test QA
         # A new version takes a few seconds to reach every location, so retry for up to a minute.
         run: |
@@ -99,27 +149,91 @@ jobs:
             [ "$code" = 404 ] && grep -q 'No presenter release was found' <<< "$out"
           }
           app_latest_ok https://api-qa.plodo.io/v1/app/latest || { echo "/v1/app/latest gave neither the links nor the no-release answer"; exit 1; }
+
+  release-qa:
+    needs: qa
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: web-release-qa
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-qa-build
+          path: build
       - name: Publish the QA build as a pre-release
-        # One rolling pre-release: the tag moves to the commit that is deployed to QA.
+        # One QA pre-release at a time. Each has its own tag: with immutable releases a tag name cannot be used again.
         run: |
           short="${GITHUB_SHA::7}"
-          tar -czf "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" -C dist .
-          gh release delete web-qa --yes --cleanup-tag 2>/dev/null || true
-          gh release create web-qa "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" \
+          tag="web-qa-$short-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tar -czf "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" -C build/dist .
+          gh release create "$tag" "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "web QA ($short)" \
             --notes "The build deployed to https://www-qa.plodo.io (API: https://api-qa.plodo.io). Commit $GITHUB_SHA, [run $GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          old="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName | select(startswith("web-qa"))')"
+          for t in $old; do
+            if [ "$t" != "$tag" ]; then gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; fi
+          done
         env:
           GH_TOKEN: ${{ github.token }}
 
-  production:
+  build-production:
     # After QA has passed on this very commit. Not for manual runs of the workflow: those stop at QA.
     if: ${{ github.event_name == 'push' }}
-    needs: [test, qa]
+    needs: qa
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Next version
+        # The highest web tag plus one patch (web-v1.0.0 exists, so the next is web-v1.0.1). A minor or major step is a change of
+        # the tag list, not of this file: create web-vX.Y.0 by hand once, or edit the line below. The release job reads the tags again.
+        run: |
+          # A failed call stops the job: only an empty list of tags means "the first release".
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/web-v" --jq '.[].ref')"
+          last="$(sed 's#^refs/tags/web-v##' <<< "$refs" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ -z "$last" ]; then next=1.0.0; else IFS=. read -r a b c <<< "$last"; next="$a.$b.$((c + 1))"; fi
+          echo "WEB_VERSION=$next" >> "$GITHUB_ENV"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Build for production
+        run: |
+          npm run build
+          # The production build must carry the production origin, be indexable, and must not mention QA hosts.
+          grep -q 'https://www.plodo.io' dist/client/index.html
+          if grep -q 'noindex' dist/client/index.html; then echo 'the production build is not indexable'; exit 1; fi
+          if grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web; then echo 'the production build mentions a QA host'; exit 1; fi
+        env:
+          VITE_APP_VERSION: ${{ env.WEB_VERSION }}
+      - name: Hand the build on
+        # .dev.vars is written by the Vite plugin from the env files; it is not needed to deploy and must not be published.
+        run: find dist -name .dev.vars -delete
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-production-build
+          path: |
+            web/dist
+            web/.wrangler/deploy
+          include-hidden-files: true
+          if-no-files-found: error
+
+  production:
+    needs: build-production
     runs-on: ubuntu-latest
     # The manual approval gate: the `production` environment lists required reviewers, so this job pauses until one approves.
-    permissions:
-      contents: write
     environment:
       name: production
       url: https://www.plodo.io
@@ -130,36 +244,35 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: Next version
-        # The highest web tag plus one patch (web-v1.0.0 exists, so the next is web-v1.0.1). A minor or major step is a change of
-        # the tag list, not of this file: create web-vX.Y.0 by hand once, or edit the line below.
-        working-directory: .
+          package-manager-cache: false
+      - name: Install wrangler from the lockfile, without install scripts
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-production-build
+          path: ${{ runner.temp }}/build
+      - name: Take the build, and check where it would deploy
+        # The build ran third-party code, so it is data here: only dist/ is taken from it, the pointer to its config is written here,
+        # and the config must name this environment's Worker and hosts and run nothing.
         run: |
-          last="$(git tag --list 'web-v*' | sed 's/^web-v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
-          if [ -z "$last" ]; then next=1.0.0; else IFS=. read -r a b c <<< "$last"; next="$a.$b.$((c + 1))"; fi
-          echo "WEB_VERSION=$next" >> "$GITHUB_ENV"
-          echo "next web version: $next (after ${last:-none})"
-      - name: Deploy production
-        run: |
-          npm run build
-          # The production build must carry the production origin, be indexable, and must not mention QA hosts.
-          grep -q 'https://www.plodo.io' dist/client/index.html
-          if grep -q 'noindex' dist/client/index.html; then echo 'the production build is not indexable'; exit 1; fi
-          if grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web; then echo 'the production build mentions a QA host'; exit 1; fi
-          npx wrangler deploy
+          rm -rf dist .wrangler
+          cp -R "$RUNNER_TEMP/build/dist" dist
+          mkdir -p .wrangler/deploy
+          echo '{"configPath":"../../dist/plodo_web/wrangler.json","auxiliaryWorkers":[]}' > .wrangler/deploy/config.json
+          jq -e --arg name 'plodo-web' --argjson hosts '["www.plodo.io","api.plodo.io"]' \
+            '.name == $name and ([.routes[].pattern] == $hosts) and ([.routes[].custom_domain] | all) and (.build.command == null)' \
+            dist/plodo_web/wrangler.json > /dev/null || { echo 'the build asks for another Worker, other hosts or a build command'; exit 1; }
+      - name: Deploy
+        run: npx wrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          VITE_APP_VERSION: ${{ env.WEB_VERSION }}
       - name: Smoke test production
         # The page title tells the new site from the old one, so this cannot pass against the old backend. A new custom
         # domain can take a little longer than the page to start answering, so every check retries for up to a minute.
@@ -178,15 +291,32 @@ jobs:
           }
           check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
+
+  release-production:
+    needs: production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: web-release-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-production-build
+          path: build
       - name: Publish the production build as a release
         # A pre-release, so that it can never become "latest": see the header. Creating the release creates the tag at this commit.
         # The notes cover the commits since the previous web release.
         run: |
-          tag="web-v$WEB_VERSION"
-          tar -czf "$RUNNER_TEMP/plodo-web-$tag.tar.gz" -C dist .
-          prev="$(git tag --list 'web-v*' --sort=-v:refname | head -n 1 || true)"
+          # A failed call stops the job: only an empty list of tags means "the first release".
+          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/web-v" --jq '.[].ref')"
+          last="$(sed 's#^refs/tags/web-v##' <<< "$refs" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ -z "$last" ]; then next=1.0.0; else IFS=. read -r a b c <<< "$last"; next="$a.$b.$((c + 1))"; fi
+          tag="web-v$next"
+          tar -czf "$RUNNER_TEMP/plodo-web-$tag.tar.gz" -C build/dist .
           args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --generate-notes --title "web $tag")
-          [ -n "$prev" ] && args+=(--notes-start-tag "$prev")
+          [ -n "$last" ] && args+=(--notes-start-tag "web-v$last")
           gh release create "$tag" "$RUNNER_TEMP/plodo-web-$tag.tar.gz" "${args[@]}"
         env:
           GH_TOKEN: ${{ github.token }}

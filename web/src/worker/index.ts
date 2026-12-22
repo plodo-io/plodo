@@ -109,6 +109,9 @@ async function joinSession(request: Request, env: Env, sessionId: string): Promi
     if (!(await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
     return problem(404, SESSION_NOT_FOUND, `The session '${sessionId}' does not exist.`);
   };
+  // Counted before the code is looked up: a limit that is only consulted on a miss still answers a correct guess. It is far above the
+  // miss limit because a whole hall can share one address.
+  if (!(await env.RL_JOIN.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
   if (!ID_RE.test(sessionId)) return miss();
   const r = await stubFor(env, sessionId).join();
   if (r.status !== "ok") return miss();

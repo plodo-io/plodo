@@ -13,7 +13,7 @@ A release `v<version>` of this repository (the repository's *latest* release) ha
 | `plodo-macos-*.dmg`, `plodo-windows-*-setup.exe` | The installers people download. |
 | `downloads.json` | The Worker's `GET /v1/app/latest`, which feeds the website's download buttons and the app's fallback. |
 
-Web releases (`web-v*`, `web-qa`) are pre-releases on purpose, so they can never take over "latest".
+Web releases (`web-v*`, `web-qa-*`) are pre-releases on purpose, so they can never take over "latest".
 
 ## Icons
 
@@ -33,7 +33,10 @@ appearance the same drawing with its two blues lifted (`plodo-logo-dark.svg`), b
   is downloaded by the app itself, checked against the manifest's hash and signature and installed by Rune's updater (macOS: the
   `.app` is replaced; Windows: the installer's product entry is updated). A session that is running blocks the install until it ends.
 - **Fallback**: a build without a key, or an OS without an update backend (Linux), asks `GET /v1/app/latest` and opens the download
-  page for the newer installer. It never installs anything unsigned.
+  page for the newer installer. It never installs anything unsigned. That list is not signed, so it is asked **only** then: a signed check
+  that fails (network, missing manifest, bad signature, older sequence) is shown as a failure and offers nothing. Download pages are opened
+  only under this project's GitHub releases.
+- **Release builds use no Actions cache** (the app, the `rune` CLI and the signer are built from source each time), so they take longer.
 - **Channels**: a build whose version has a pre-release part (`2.1.0-beta.1`) reads the beta feed (`plodo-beta`, which does not exist
   yet); a stable build only accepts `stable` manifests.
 

@@ -6,7 +6,7 @@ Architecture: `ARCHITECTURE.md`. Security and capacity: `SECURITY.md`. The prese
 
 - **Production** `www.plodo.io` and `api.plodo.io`: the Worker `plodo-web`, deployed through `web-deploy` after QA has passed on the commit and a reviewer approves the run (the release `web-vX.Y.Z` and its tag are created by the workflow).
 - **QA** `www-qa.plodo.io` and `api-qa.plodo.io`: `plodo-web-staging`, deployed from every merge to `master` that changes `web/`.
-- CI runs only for `master` and for pull requests into it. `web-qa` and `web-v*` GitHub releases are pre-releases so that `/v1/app/latest`
+- CI runs only for `master` and for pull requests into it. `web-qa-*` and `web-v*` GitHub releases are pre-releases so that `/v1/app/latest`
   keeps reading the presenter's latest release.
 
 ## Verified

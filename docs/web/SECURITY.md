@@ -28,7 +28,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
     | Route | Needs | Wrong role | Also checked |
     | --- | --- | --- | --- |
     | `POST /v1/sessions` | nothing (anonymous) | n/a | 20 a minute per client key |
-    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 30 misses a minute per client key |
+    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 600 attempts and 30 misses a minute per client key |
     | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 403 | 10 a second per member, 800 a second per session |
     | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 403 | |
     | `GET /session-stream` | `Host`, epoch | 403 | 60 a minute per client key, 100 streams per session |
@@ -43,7 +43,9 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 - **Vote limits**: token buckets, O(1) per vote, in memory in the Durable Object.
 - **Presenter**: tokens live in the operating system's credential store and never in the preferences file; every log line passes a mask
   that removes JWTs; TLS verification is on in every build; updates are Ed25519-signed with sequence numbers and the signature mode is
-  `Required`. `PUBLIC_KEY_HEX` is still empty, so a build without a key never installs anything: it opens the download page.
+  `Required`. A signed check that fails (network, missing or refused manifest, bad signature, older sequence) is reported as a failure and offers nothing.
+  Only an install that cannot update itself (no key, no update backend) asks `/v1/app/latest`, which is not signed. Download pages are opened only
+  under this project's GitHub releases.
 
 ## Findings that were fixed
 
@@ -61,23 +63,27 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | 10 | Low | The README told developers to use `local-secret-change-me` as `JWT_SECRET`, which is not valid base64, so every token request failed. | It now generates one with `openssl rand -base64 48`. |
 | 11 | Low | A release build would send its bearer token over plain `http` if `PLODO_API` or `PLODO_STREAM` said so. | Release builds accept `http` only for this machine (`localhost`, `127.0.0.1`, `::1`); debug builds are unchanged. |
 | 12 | High (availability) | **The production download buttons broke.** GitHub made the `web-v1.0.0` release "latest" even with `--latest=false`, and `/v1/app/latest` reads the repo's latest release. | `v1.0.1` was set as latest again; web releases are now published as pre-releases, which can never be "latest"; both smoke tests check `/v1/app/latest`. |
-| 13 | Medium (accepted) | **Session codes are short enough to find by guessing with enough sources.** An 8-character code (1.8e12) was implemented and then reverted by decision: usability over security. | Kept at 6 characters. The guessing is limited by the per-client-key miss limit (30 a minute, per /64 for IPv6), by what a code allows (voting only, at 10 a second per member and 800 a second per session), and by the other measures in this table. If abuse shows up: raise `CODE_LENGTH` to 8 (a one-line change in two places), lower the miss limit, or add a presenter-set PIN. |
+| 13 | Medium (accepted) | **Session codes are short enough to find by guessing with enough sources.** An 8-character code (1.8e12) was implemented and then reverted by decision: usability over security. | Kept at 6 characters. The guessing is limited by the per-client-key join limit (600 attempts a minute, counted before the code is looked up, per /64 for IPv6; see finding 19), by what a code allows (voting only, at 10 a second per member and 800 a second per session), and by the other measures in this table. If abuse shows up: raise `CODE_LENGTH` to 8 (a one-line change in two places), lower the join limit, or add a presenter-set PIN. |
 | 14 | Medium | **The audience could be filled.** Anyone with a code could join 5,000 times and every later person got "not found". | The audience is no longer stored at all: a token is valid if it is signed, names the session and carries its epoch. Joining writes nothing and no number of joins fills anything. The per-member bucket map is bounded (10,000, oldest dropped) and the session vote budget still holds when ids are rotated. |
 | 15 | Medium | **Rate limits per IPv6 address limit nobody**: one subscriber holds a /64 (2^64 addresses). | Client keys are the /64 for IPv6 (and the IPv4 address for IPv4 and IPv4-mapped IPv6). |
 | 16 | Medium | **Junk sessions stayed until their expiry** (60 hours), so a flood of creates could pile up storage and alarms. | A session whose presenter never opens the stream is deleted after 15 minutes (`UNACTIVATED_MINUTES`); a real presenter does that within seconds. |
 | 17 | Low | A token header of `null` (valid JSON) caused an unauthenticated 500. | Header and payload must be objects. |
 | 18 | Info | Sessions were never kept longer than the token lifetime and there was no separate bound. | A hard session lifetime of 30 days (`SESSION_TTL_DAYS`) from creation, enforced by the alarm and by every request, after which the Durable Object's storage and alarm are deleted. |
+| 19 | Medium | **The miss limit did not limit guessing** (audit of 2026-12-22): it was consulted only after a miss, so a correct code was still answered once the limit was reached. The figures given here before were wrong. | A second limit of 600 attempts a minute per client key is counted before the code is looked up. A test asserts that a valid code gets 429 past it. More than 600 joins a minute behind one address are refused. |
+| 20 | Medium | **A failed signed update check fell back to the unsigned download list.** | It now fails closed (see Algorithms). |
+| 21 | High | **Build code ran next to deploy secrets and write tokens in CI**, and release builds restored shared Actions caches. | `web-deploy` is split into build, deploy (no install scripts; the build is checked for the Worker and hosts it names) and release jobs; actions are pinned by SHA; release builds use no cache; `presenter-release` runs only after a push to this repository. |
 
 ## Accepted or open
 
 - **The token travels in a header only**: the stream no longer reads `?access_token=` (it existed for the old presenter), so no token ends up in a URL or in the request logs.
-- **Joining is anonymous and not limited per address on success** (a conference shares one address among hundreds). Someone who knows a
+- **Joining is anonymous**, and its limit per address (600 a minute) is high because a conference shares one address among hundreds. Someone who knows a
   code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
   audience prove something there is no better answer; the length of the code is the defence.
-- **Code guessing**: 30.5 bits, so this is a real limit and not a wall. At 30 misses a minute per client key and 100 live sessions: a single
-  address needs about a year to hit one; an attacker holding 100,000 distinct keys (a botnet, or IPv6 /64s) hits one live session about
-  every 5 minutes. What they get is the right to vote in that session, within the limits above; the presenter's screen shows the votes and
-  the presenter can end the session. That is the price of a code people can type; see finding 13 for the levers.
+- **Code guessing**: 30.5 bits, so this is a real limit and not a wall. At 600 attempts a minute per client key and 100 live sessions (about 15
+  million guesses on average for one hit): a single address needs about 18 days; an attacker holding 100,000 distinct keys (a botnet, or
+  IPv6 /64s) hits a live session about every 15 seconds. What they get is the right to vote in that session, within the limits above; the
+  presenter's screen shows the votes and the presenter can end the session. That is the price of a code people can type; see finding 13 for
+  the levers, and the zone rate limiting rule below.
 - **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
   one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 15
   minutes, nothing fills, no id space runs out: 30 million junk sessions, a botnet creating two million a minute for the 15 minutes they live, occupy about 2% of the codes, and a create that meets an occupied code retries up to 6 times, so it fails with a chance of about 1e-10) but does not make it free. The
@@ -87,9 +93,9 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 - **Rate limiting counts per Cloudflare location** and is approximate. The Cloudflare dashboard's own WAF rate limiting (per zone)
   would add a second layer in front of the Worker; it needs no code.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.
-- **`PUBLIC_KEY_HEX` is empty** (owner decision): no update is ever installed by the app.
-- **Dev dependencies**: `npm audit` reports 5 moderate advisories in `glob` and `minimatch`, reached only through `@vue/test-utils` (tests).
-  Nothing in the shipped bundle: `npm audit --omit=dev` is clean. `cargo audit` is clean (319 crates).
+- **Installers are not publisher-signed** (no Apple Developer ID or Windows certificate yet): a browser download is not authenticated.
+- **Dependencies**: `npm audit` and `cargo audit` were clean on 2026-12-22 (`glob` and `minimatch`, used by tests only, are overridden in
+  `web/package.json`).
 - **The `eventsource_stream` crate** in the presenter buffers one SSE line without a limit; the server it talks to is ours, over TLS.
 - **Unauthenticated `/health`** is fine. It reveals nothing.
 

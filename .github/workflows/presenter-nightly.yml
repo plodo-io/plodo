@@ -51,6 +51,8 @@ jobs:
   rune-dev:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    # This builds whatever is on Rune's dev branch today: it gets no access to the Actions cache of master.
+    cache-mode: none
     permissions:
       contents: read
       issues: write
@@ -71,11 +73,6 @@ jobs:
       - name: Install the toolchain from rust-toolchain.toml
         if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
-        with:
-          workspaces: presenter
-          key: rune-dev
       - name: Point Rune at the dev branch
         id: pin
         if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}

@@ -8,3 +8,4 @@ target/
 *.profraw
 /snapshots/**/*.diff.png
 .vite/
+.gstack/
