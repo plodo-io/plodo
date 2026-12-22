@@ -80,13 +80,10 @@ Nothing is tagged by hand. A merge to `master` does the rest, and the only manua
 | | Address | What happens |
 | --- | --- | --- |
 | QA | https://www-qa.plodo.io, API https://api-qa.plodo.io | Every merge that changes `web/`: tests, deploy, smoke test. |
-| Production | https://www.plodo.io, API https://api.plodo.io | The same commit, after QA passed and a reviewer approves the run: deploy, smoke test, and a release `web-vX.Y.Z` (the next patch number) that creates the tag. |
+| Production | https://www.plodo.io, API https://api.plodo.io | The same commit, after QA passed and a reviewer approves the run: deploy and smoke test. |
 | Presenter app | GitHub releases | After the presenter tests pass on `master` and the app changed: build for macOS (Apple silicon) and Windows, and after a reviewer approves, a release `vX.Y.Z` that the installed apps update themselves from (`docs/presenter/RELEASING.md`). |
 
-Web deploys are also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached: QA has one
-pre-release `web-qa-<commit>-<run>`, the build that is on www-qa (older ones are removed), and production gets one per deploy. Both are pre-releases on
-purpose: the site's download buttons read the presenter app downloads from the repository's latest release, and a pre-release can never
-become it.
+[Releases](https://github.com/plodo-io/plodo/releases) holds the presenter app only; web deploys are not published there.
 
 Do not approve a deploy during a talk. A deploy can cut streams that are open at that moment. To skip a release, reject the approval.
 A new minor or major line of the presenter (2.1, 3.0) starts by changing `version` in `presenter/Cargo.toml`.

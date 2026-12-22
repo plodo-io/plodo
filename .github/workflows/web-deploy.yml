@@ -1,20 +1,16 @@
 # web-deploy.yml: deploys web/ to Cloudflare (docs/web/ARCHITECTURE.md). Nothing is tagged by hand.
 # Every push to master that touches web/ runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
-# once approved it deploys the same commit that QA just passed, picks the next version `web-vX.Y.Z` by itself (the highest existing
-# web tag plus one patch) and publishes it as a GitHub release, which creates the tag. Rejecting the approval skips that release.
-# Every deploy is also a GitHub release: QA keeps one pre-release `web-qa-<commit>-<run>` (the build that is on www-qa now; older ones are removed), production gets one
-#     per deploy. Each carries the built `dist/`. Both are PRE-releases on purpose: the Worker serves the presenter downloads from the
-#     repo's latest release (`/v1/app/latest`), and a pre-release can never become "latest". (`--latest=false` was not enough: GitHub
-#     still made web-v1.0.0 the latest release, which broke the download buttons for an hour on 2026-12-20.) Both smoke tests check
-#     `/v1/app/latest` (the links, or the "no presenter release yet" answer).
-# Needs the repository secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit, Workers Routes:Edit, DNS:Edit) and CLOUDFLARE_ACCOUNT_ID;
-# JWT_SECRET is set once per environment with `wrangler secret put` and never lives here.
-# Each environment is three jobs, so that code from npm never runs next to a secret or a token that can write:
+# once approved it deploys the same commit that QA just passed. A web deploy is NOT a GitHub release and creates no tag: the releases of
+# this repository are the presenter app only (the Worker serves its downloads from the latest one, `/v1/app/latest`, which both smoke
+# tests check). The version a build reports is the commit it was built from.
+# Needs, in each of the environments `qa` and `production`, the secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit on the account,
+# Workers Routes:Edit on the plodo.io zone) and CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per Worker with `wrangler secret put` and
+# never lives here.
+# Each environment is two jobs, so that code from npm never runs next to a secret, and no job can write to the repository:
 #   build    installs and builds; read-only, no secrets; hands dist/ on as an artifact.
 #   deploy   installs the locked packages WITHOUT install scripts, takes only dist/ from the artifact, checks which Worker and hosts it
 #            names, and runs `wrangler deploy`; the Cloudflare token is given to that one step.
-#   release  no npm at all; the only job that may write (the GitHub release and its tag).
 # Do not approve a production deploy during an announced talk: a deploy can cut streams that are open at that moment.
 name: web-deploy
 
@@ -150,36 +146,6 @@ jobs:
           }
           app_latest_ok https://api-qa.plodo.io/v1/app/latest || { echo "/v1/app/latest gave neither the links nor the no-release answer"; exit 1; }
 
-  release-qa:
-    needs: qa
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: web-release-qa
-      cancel-in-progress: false
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: web-qa-build
-          path: build
-      - name: Publish the QA build as a pre-release
-        # One QA pre-release at a time. Each has its own tag: with immutable releases a tag name cannot be used again.
-        run: |
-          short="${GITHUB_SHA::7}"
-          tag="web-qa-$short-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          tar -czf "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" -C build/dist .
-          gh release create "$tag" "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "web QA ($short)" \
-            --notes "The build deployed to https://www-qa.plodo.io (API: https://api-qa.plodo.io). Commit $GITHUB_SHA, [run $GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
-          old="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName | select(startswith("web-qa"))')"
-          for t in $old; do
-            if [ "$t" != "$tag" ]; then gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; fi
-          done
-        env:
-          GH_TOKEN: ${{ github.token }}
-
   build-production:
     # After QA has passed on this very commit. Not for manual runs of the workflow: those stop at QA.
     if: ${{ github.event_name == 'push' }}
@@ -198,17 +164,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - name: Next version
-        # The highest web tag plus one patch (web-v1.0.0 exists, so the next is web-v1.0.1). A minor or major step is a change of
-        # the tag list, not of this file: create web-vX.Y.0 by hand once, or edit the line below. The release job reads the tags again.
-        run: |
-          # A failed call stops the job: only an empty list of tags means "the first release".
-          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/web-v" --jq '.[].ref')"
-          last="$(sed 's#^refs/tags/web-v##' <<< "$refs" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [ -z "$last" ]; then next=1.0.0; else IFS=. read -r a b c <<< "$last"; next="$a.$b.$((c + 1))"; fi
-          echo "WEB_VERSION=$next" >> "$GITHUB_ENV"
-        env:
-          GH_TOKEN: ${{ github.token }}
       - name: Build for production
         run: |
           npm run build
@@ -217,7 +172,7 @@ jobs:
           if grep -q 'noindex' dist/client/index.html; then echo 'the production build is not indexable'; exit 1; fi
           if grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web; then echo 'the production build mentions a QA host'; exit 1; fi
         env:
-          VITE_APP_VERSION: ${{ env.WEB_VERSION }}
+          VITE_APP_VERSION: ${{ github.sha }}
       - name: Hand the build on
         # .dev.vars is written by the Vite plugin from the env files; it is not needed to deploy and must not be published.
         run: find dist -name .dev.vars -delete
@@ -291,32 +246,3 @@ jobs:
           }
           check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
-
-  release-production:
-    needs: production
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    concurrency:
-      group: web-release-production
-      cancel-in-progress: false
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: web-production-build
-          path: build
-      - name: Publish the production build as a release
-        # A pre-release, so that it can never become "latest": see the header. Creating the release creates the tag at this commit.
-        # The notes cover the commits since the previous web release.
-        run: |
-          # A failed call stops the job: only an empty list of tags means "the first release".
-          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/web-v" --jq '.[].ref')"
-          last="$(sed 's#^refs/tags/web-v##' <<< "$refs" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [ -z "$last" ]; then next=1.0.0; else IFS=. read -r a b c <<< "$last"; next="$a.$b.$((c + 1))"; fi
-          tag="web-v$next"
-          tar -czf "$RUNNER_TEMP/plodo-web-$tag.tar.gz" -C build/dist .
-          args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --generate-notes --title "web $tag")
-          [ -n "$last" ] && args+=(--notes-start-tag "web-v$last")
-          gh release create "$tag" "$RUNNER_TEMP/plodo-web-$tag.tar.gz" "${args[@]}"
-        env:
-          GH_TOKEN: ${{ github.token }}
