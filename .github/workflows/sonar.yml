@@ -1,0 +1,33 @@
+# sonar.yml: static analysis in SonarQube Cloud (settings in sonar-project.properties).
+# Needs the repository secret SONAR_TOKEN, and "Automatic Analysis" switched off for the project in SonarQube Cloud.
+# The job only checks out and scans: no npm or cargo build, so no third-party code runs next to the token.
+# Pull requests from forks and from Dependabot get no secrets and are skipped.
+name: sonar
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  scan:
+    if: >-
+      ${{ github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
