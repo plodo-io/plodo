@@ -71,7 +71,7 @@ fn tab<S: 'static>(
         .child(label);
     if selected {
         r = r
-            .fill(glass::ink((255, 255, 255, 235), (52, 66, 140, 255)))
+            .fill(glass::ink((255, 255, 255, 235), (99, 99, 104, 255)))
             .box_shadow(Shadow {
                 x: 0.0,
                 y: 1.0,

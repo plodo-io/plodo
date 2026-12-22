@@ -41,7 +41,7 @@ pub const fn native() -> bool {
 fn tint(reduced: bool) -> Color {
     ink(
         (255, 255, 255, if reduced { 246 } else { 150 }),
-        (21, 27, 72, if reduced { 246 } else { 150 }),
+        (44, 44, 48, if reduced { 246 } else { 150 }),
     )
 }
 

@@ -3,26 +3,28 @@
 `presenter/` is the Rust tray app (see `presenter/CLAUDE.md`), `web/` is the Cloudflare Worker and the audience website (see
 `docs/web/ARCHITECTURE.md`), `artwork/` is the source of the logos (keep it, never edit the originals), `docs/` the documentation.
 
-## Visual identity (CVI): one family, blue
+## Visual identity (CVI): blue accents, neutral surfaces
 The site and the presenter app look like one product. The brand is the **logo's navy and blue**, not purple: `#1b1464` (navy, ink) and
-`#2e3192` (blue). Calm, bright, simple: soft blue-white pages, white glass panels, one quiet aurora, the emoji as the colourful part.
+`#2e3192` (blue). **Blue is for ACCENTS** (links, buttons, ids, selection, gradients, the logo), **not for filling backgrounds.** In the
+presenter app, surfaces, text, borders, bars and glass stay neutral greys (light and dark). The website keeps its own soft blue-white
+page and navy dark page.
 
 | Role | Light | Dark |
 |---|---|---|
-| Ink / headings | `#1b1464` | `#f2f5ff` |
-| Body text | `#46508a` (site), `#3f466b` (app) | `#bcc6ee` (site), `#d5dbf5` (app) |
-| Muted text | `#7580ab` (site), `#6a75a0` (app) | `#8b97c8` |
+| Ink / headings | `#1b1464` (site) | `#f2f5ff` (site) |
+| Body text | `#46508a` (site), `#4a4a4a` (app) | `#bcc6ee` (site), `#e5e5ea` (app) |
+| Muted text | `#7580ab` (site), `#7a7a7a` (app) | `#8b97c8` (site), `#a1a1a6` (app) |
 | Accent (links, buttons, ids) | `#2e3192` | `#7d92ff` (site), `#8fa9ff` (app secondary) |
 | Accent 2 (gradients) | `#3f6fe0` | `#5aa0ff` |
 | Accent 3 (gradient end, highlights) | `#1fb4e6` | `#4fd8f5` |
-| Page / window | `#f5f7ff` | `#0a0d2a` |
-| Panels | white glass | navy `#151b47` (app), `rgba(30,27,72,.5)` glass (site) |
-| Hairlines | `#d6dcf0` | `#2c3578` |
+| Selected / hover tint (app) | `#e8eeff` / `#d2dcfb` | `#262d5a` / `#3a4486` |
+| Page / window | `#f5f7ff` (site), `#fafafa` (app) | `#0a0d2a` (site), `#1c1c1e` (app) |
+| Panels | white glass (site), white (app) | `rgba(30,27,72,.5)` glass (site), `#2c2c2e` (app) |
+| Hairlines | `#d6dcf0` (site), `#dbdbdb` (app) | `#2c3578` (site), `#48484a` (app) |
 | Good / bad | `#14b86b` / `#e5365f` (the app's green start button `#22d56d`) | `#35d98a` / `#ff6b8b` |
 
 Rules:
-- No purple, violet or pink in the chrome (backgrounds, buttons, borders, shadows, the screenshots' wallpapers). Blue-tinted neutrals,
-  never system greys, for surfaces and text in the app too. Colour variety comes from the emoji.
+- No purple, violet or pink in the chrome (backgrounds, buttons, borders, shadows, the screenshots' wallpapers). In the app, surfaces, text, borders and bars are neutral greys; blue is only the accent. Colour variety comes from the emoji.
 - Backgrounds stay quiet: the aurora is pale blue and cyan, blobs at about 0.2 to 0.3 opacity. Do not add more gradients.
 - Gradients run navy to blue to cyan (`#1b1464` / `#2e3192`, `#3f6fe0`, `#1fb4e6`) and are for the headline accent and the primary button only.
 - Logos come from `artwork/` (the web copies are `web/src/client/assets/logo*.svg`, the app's `presenter/assets/brand/`). Use the dark

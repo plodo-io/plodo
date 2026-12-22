@@ -63,7 +63,7 @@ fn button<S: 'static>(
 /// - `id`: the session id, shown in the mono face, bold, secondary colour.
 /// - `copy_icon`: the copy icon, ready made (secondary colour; the caller sizes it).
 /// - `qr_icon`: the QR-code icon, ready made (secondary colour).
-/// - `open_icon`: the external-link icon, ready made (blue-grey `#6A75A0`).
+/// - `open_icon`: the external-link icon, ready made (grey `#7A7A7A`).
 /// - `on_id`: runs when the id is pressed; the old app copies the id, so the caller passes its copy action.
 /// - `on_copy`: runs when the copy icon is pressed.
 /// - `on_qr`: runs when the QR icon is pressed (copies the join QR code as a picture).

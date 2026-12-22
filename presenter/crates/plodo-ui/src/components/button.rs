@@ -136,7 +136,7 @@ pub fn pill_button<S: 'static>(
         (fill, rune::Color::WHITE)
     } else {
         (
-            rune::Color::srgba_u8(110, 120, 170, 46),
+            rune::Color::srgba_u8(120, 120, 128, 46),
             T.colors.footnote.color(),
         )
     };
