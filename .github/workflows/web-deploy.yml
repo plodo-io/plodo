@@ -3,7 +3,7 @@
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
 # once approved it deploys the same commit that QA just passed, picks the next version `web-vX.Y.Z` by itself (the highest existing
 # web tag plus one patch) and publishes it as a GitHub release, which creates the tag. Rejecting the approval skips that release.
-# Every deploy is also a GitHub release: QA keeps one rolling pre-release `web-qa` (the build that is on www-qa now), production gets one
+# Every deploy is also a GitHub release: QA keeps one pre-release `web-qa-<commit>-<run>` (the build that is on www-qa now; older ones are removed), production gets one
 #     per deploy. Each carries the built `dist/`. Both are PRE-releases on purpose: the Worker serves the presenter downloads from the
 #     repo's latest release (`/v1/app/latest`), and a pre-release can never become "latest". (`--latest=false` was not enough: GitHub
 #     still made web-v1.0.0 the latest release, which broke the download buttons for an hour on 2026-12-20.) Both smoke tests check
@@ -164,15 +164,19 @@ jobs:
           name: web-qa-build
           path: build
       - name: Publish the QA build as a pre-release
-        # One rolling pre-release: the tag moves to the commit that is deployed to QA.
+        # One QA pre-release at a time. Each has its own tag: with immutable releases a tag name cannot be used again.
         run: |
           short="${GITHUB_SHA::7}"
+          tag="web-qa-$short-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           tar -czf "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" -C build/dist .
-          gh release delete web-qa --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
-          gh release create web-qa "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" \
+          gh release create "$tag" "$RUNNER_TEMP/plodo-web-qa-$short.tar.gz" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "web QA ($short)" \
             --notes "The build deployed to https://www-qa.plodo.io (API: https://api-qa.plodo.io). Commit $GITHUB_SHA, [run $GITHUB_RUN_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          old="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName | select(startswith("web-qa"))')"
+          for t in $old; do
+            if [ "$t" != "$tag" ]; then gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; fi
+          done
         env:
           GH_TOKEN: ${{ github.token }}
 

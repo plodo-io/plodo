@@ -13,7 +13,7 @@ A release `v<version>` of this repository (the repository's *latest* release) ha
 | `plodo-macos-*.dmg`, `plodo-windows-*-setup.exe` | The installers people download. |
 | `downloads.json` | The Worker's `GET /v1/app/latest`, which feeds the website's download buttons and the app's fallback. |
 
-Web releases (`web-v*`, `web-qa`) are pre-releases on purpose, so they can never take over "latest".
+Web releases (`web-v*`, `web-qa-*`) are pre-releases on purpose, so they can never take over "latest".
 
 ## Icons
 

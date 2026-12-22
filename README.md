@@ -84,7 +84,7 @@ Nothing is tagged by hand. A merge to `master` does the rest, and the only manua
 | Presenter app | GitHub releases | After the presenter tests pass on `master` and the app changed: build for macOS (Apple silicon) and Windows, and after a reviewer approves, a release `vX.Y.Z` that the installed apps update themselves from (`docs/presenter/RELEASING.md`). |
 
 Web deploys are also published under [Releases](https://github.com/plodo-io/plodo/releases) with the built files attached: QA has one
-rolling pre-release called `web-qa`, which always matches what is on www-qa, and production gets one per deploy. Both are pre-releases on
+pre-release `web-qa-<commit>-<run>`, the build that is on www-qa (older ones are removed), and production gets one per deploy. Both are pre-releases on
 purpose: the site's download buttons read the presenter app downloads from the repository's latest release, and a pre-release can never
 become it.
 
