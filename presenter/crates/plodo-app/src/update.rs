@@ -397,11 +397,20 @@ pub fn is_newer(latest: &str, current: &str) -> Option<bool> {
     compare_semver(latest, current).map(|o| o == Ordering::Greater)
 }
 
-/// The same rule as `effects.rs` for opening a URL: http and https only.
-fn is_web_url(url: &str) -> bool {
-    url.split_once(':').is_some_and(|(scheme, _)| {
-        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
-    })
+/// Where a download page or installer may live. Neither the download list nor the URLs in the manifest are signed.
+const RELEASE_PREFIXES: [&str; 2] = [
+    "https://github.com/plodo-io/plodo/releases/",
+    "https://github.com/plodo-io/plodo-beta/releases/",
+];
+
+/// Whether `url` is a download of the app's own releases. Dot segments are refused in any spelling: a browser resolves them.
+fn is_release_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    RELEASE_PREFIXES.iter().any(|p| url.starts_with(p))
+        && !lower.contains("..")
+        && !lower.contains("%2e")
+        && !url.contains('\\')
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -504,17 +513,19 @@ enum Found {
     },
 }
 
-/// The check with the signed manifest. The platform is kept for the download that may follow.
-fn feed_check(
-    channel: Channel,
-    data_dir: Option<&Path>,
-    keep: &Mutex<Option<Arc<dyn Platform>>>,
-) -> Result<Found, String> {
-    let key = public_key().ok_or("this build has no update key")?;
-    let dir = data_dir.ok_or("no data folder")?;
-    let exe = std::env::current_exe().map_err(|e| format!("current exe: {e}"))?;
-    let platform = make_platform(build_engine(channel, key, dir), &exe)?;
-    let found = match platform.check()? {
+/// Why the signed manifest gave no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FeedError {
+    /// This install cannot update itself at all: the only case in which the unsigned download list may be asked.
+    Unsupported(String),
+    /// The check ran and failed (network, missing or refused manifest, bad signature, older sequence). It is reported as a failure:
+    /// asking the unsigned list instead would let whoever broke the signed one choose what is offered.
+    Failed(String),
+}
+
+/// One check of the signed manifest.
+fn check_platform(platform: &dyn Platform) -> Result<Found, FeedError> {
+    let found = match platform.check().map_err(FeedError::Failed)? {
         None => Found::Nothing,
         Some(Target::External { version, url }) => Found::Newer {
             version,
@@ -525,8 +536,40 @@ fn feed_check(
             download_url: None,
         },
     };
+    Ok(found)
+}
+
+/// The check with the signed manifest. The platform is kept for the download that may follow.
+fn feed_check(
+    channel: Channel,
+    data_dir: Option<&Path>,
+    keep: &Mutex<Option<Arc<dyn Platform>>>,
+) -> Result<Found, FeedError> {
+    let unsupported = FeedError::Unsupported;
+    let key = public_key().ok_or_else(|| unsupported("this build has no update key".into()))?;
+    let dir = data_dir.ok_or_else(|| unsupported("no data folder".into()))?;
+    let exe = std::env::current_exe().map_err(|e| unsupported(format!("current exe: {e}")))?;
+    let platform = make_platform(build_engine(channel, key, dir), &exe).map_err(unsupported)?;
+    let found = check_platform(platform.as_ref())?;
     *keep.lock().unwrap_or_else(|e| e.into_inner()) = Some(platform);
     Ok(found)
+}
+
+/// The answer of a check: that of the signed manifest, or of `fallback`.
+fn or_fallback(
+    feed: Result<Found, FeedError>,
+    fallback: impl FnOnce() -> Result<Found, String>,
+) -> Result<Found, String> {
+    match feed {
+        Ok(found) => Ok(found),
+        Err(FeedError::Unsupported(why)) => {
+            log::info(&format!(
+                "no signed update check on this install ({why}); asking the API"
+            ));
+            fallback()
+        }
+        Err(FeedError::Failed(why)) => Err(why),
+    }
 }
 
 /// The fallback: ask the plodo API for the newest version (`os` and `arch` as `std::env::consts::OS` and `ARCH`).
@@ -616,10 +659,8 @@ fn kept_platform(flow: &Flow) -> Option<Arc<dyn Platform>> {
 }
 
 fn run_check(flow: &Flow) -> Result<Found, String> {
-    feed_check(flow.channel, flow.data_dir.as_deref(), &flow.platform).or_else(|why| {
-        log::info(&format!(
-            "update check by manifest not possible ({why}); asking the API"
-        ));
+    let signed = feed_check(flow.channel, flow.data_dir.as_deref(), &flow.platform);
+    or_fallback(signed, || {
         let endpoints = flow.endpoints.as_ref().ok_or("no network configuration")?;
         fallback_check(
             endpoints,
@@ -708,12 +749,12 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             }
         }),
         Action::OpenDownload(url) => {
-            if is_web_url(&url) {
+            if is_release_url(&url) {
                 if let Err(err) = tx.open_url(&url) {
                     log::warn(&format!("could not open the download page: {err}"));
                 }
             } else {
-                log::warn("refused to open a URL that is not http or https");
+                log::warn("refused to open a download URL outside the plodo releases");
             }
         }
         Action::Notice { error, text } => spawn("plodo-update-notice", move || {
@@ -1080,15 +1121,6 @@ mod tests {
     // ---- versions, URLs, keys ----------------------------------------------------------------
 
     #[test]
-    fn update_only_web_urls_are_opened() {
-        assert!(is_web_url("https://github.com/x"));
-        assert!(is_web_url("HTTP://localhost/x"));
-        assert!(!is_web_url("file:///etc/passwd"));
-        assert!(!is_web_url("javascript:alert(1)"));
-        assert!(!is_web_url("no scheme"));
-    }
-
-    #[test]
     fn update_key_hex_parses_only_64_digits() {
         assert_eq!(parse_key_hex(&"ab".repeat(32)), Some([0xab; 32]));
         assert_eq!(parse_key_hex(""), None);
@@ -1103,7 +1135,71 @@ mod tests {
         // Without a data folder there is nowhere to keep the updater's state: the check says so instead of going to the network.
         let keep = Mutex::new(None);
         let err = feed_check(Channel::Stable, None, &keep).unwrap_err();
-        assert!(err.contains("no data folder"), "{err}");
+        assert_eq!(err, FeedError::Unsupported("no data folder".into()));
+    }
+
+    // ---- what may reach the unsigned download list -----------------------------------------
+
+    /// A platform whose check answers as told.
+    struct Checked(Result<Option<Target>, String>);
+
+    impl Platform for Checked {
+        fn version(&self) -> &str {
+            "2.0.0"
+        }
+        fn check(&self) -> Result<Option<Target>, String> {
+            self.0.clone()
+        }
+        fn stage(&self, _: rune_update::platform::Report<'_>) -> Result<(), String> {
+            Err("not staged in this test".into())
+        }
+        fn install(&self) -> Result<(), String> {
+            Err("not installed in this test".into())
+        }
+    }
+
+    #[test]
+    fn update_a_check_that_fails_is_a_failure() {
+        let got = check_platform(&Checked(Err("signature verification failed".into())));
+        assert_eq!(
+            got,
+            Err(FeedError::Failed("signature verification failed".into()))
+        );
+    }
+
+    #[test]
+    fn update_a_failed_signed_check_never_asks_the_unsigned_list() {
+        let got = or_fallback(Err(FeedError::Failed("bad signature".into())), || {
+            panic!("the unsigned list was asked")
+        });
+        assert_eq!(got, Err("bad signature".into()));
+    }
+
+    #[test]
+    fn update_an_install_that_cannot_update_itself_asks_the_list() {
+        let got = or_fallback(Err(FeedError::Unsupported("no key".into())), || {
+            Ok(Found::Nothing)
+        });
+        assert_eq!(got, Ok(Found::Nothing));
+    }
+
+    #[test]
+    fn update_only_downloads_of_our_releases_are_opened() {
+        let ours = "https://github.com/plodo-io/plodo/releases/download/v2.0.1/a-setup.exe";
+        assert!(is_release_url(ours));
+        assert!(is_release_url(
+            "https://github.com/plodo-io/plodo-beta/releases/download/v2.1.0-beta.1/a.dmg"
+        ));
+        for bad in [
+            "https://example.invalid/setup.exe",
+            "http://github.com/plodo-io/plodo/releases/download/v2.0.1/a.exe",
+            "https://github.com/someone/else/releases/download/v1/a.exe",
+            "https://github.com/plodo-io/plodo/releases/../../../someone/else",
+            "https://github.com/plodo-io/plodo/releases/download/%2e%2e/%2E%2E/x",
+            "file:///etc/passwd",
+        ] {
+            assert!(!is_release_url(bad), "{bad}");
+        }
     }
 
     // ---- the manifests of the release signer through rune-update's verifier -----------------
