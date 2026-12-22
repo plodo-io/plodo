@@ -3,7 +3,7 @@
 # Jobs:
 #   ubuntu         REQUIRED. cargo xtask ci (fmt, clippy -D warnings, all tests including xtask's, Rune check, licences), the asset
 #                  check, then the scenes rendered to PNG (artifact `screens-ubuntu-24.04`).
-#   desktop-tests  REQUIRED. The tests of the app crates on windows-2025 and macos-latest (xtask's tests are about files in the repository,
+#   desktop-tests  REQUIRED. The tests of the app crates on windows-latest and macos-latest (xtask's tests are about files in the repository,
 #                  not about the OS, and run on Ubuntu only), then, on macOS, the scenes rendered to PNG (artifact `screens-macos-latest`).
 # Speed: debug info is off (it is most of the link time and cache size, and nothing in CI reads it), incremental builds are off (a CI
 # build starts from the cache and incremental data only makes the cache bigger), and only master saves the cache.
@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-latest]
+        os: [windows-latest, macos-latest]
     defaults:
       run:
         working-directory: presenter
