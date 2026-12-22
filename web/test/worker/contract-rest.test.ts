@@ -284,6 +284,16 @@ describe("rate limits (5c)", () => {
     expect(last).toBe(429);
   });
 
+  it("past 600 join attempts in a minute from one address, even a valid code is refused (guessing cannot continue past a 429)", async () => {
+    const { sessionId } = await createSession();
+    const addr = ip();
+    const join = (code: string) => call(`/v1/sessions/${code}/audience`, { method: "POST", headers: { "CF-Connecting-IP": addr } });
+    for (let i = 0; i < 600; i++) await join("ZZZ-ZZZ");
+    expect((await join(sessionId)).status).toBe(429);
+    // Another address is not affected.
+    expect((await call(`/v1/sessions/${sessionId}/audience`, { method: "POST" })).status).toBe(200);
+  });
+
   it("500 successful joins from one address in a minute are all 200", async () => {
     const { sessionId } = await createSession();
     const addr = ip();

@@ -6,6 +6,7 @@ export interface Env {
   SESSIONS: DurableObjectNamespace;
   ASSETS: Fetcher;
   RL_CREATE: RateLimit;
+  RL_JOIN: RateLimit;
   RL_JOIN_MISS: RateLimit;
   RL_STREAM: RateLimit;
   WEB_ORIGIN: string;
