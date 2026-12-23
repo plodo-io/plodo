@@ -95,11 +95,16 @@ known and accepted, and how the service is expected to behave under load.
 
 ## Contributing
 
-Open an issue for anything you would like to see or that does not work. Pull requests are welcome.
+Open an issue for anything you would like to see or that does not work. Pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md), which asks you to accept a [contributor agreement](CLA.md).
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE).
+- **Code and documentation:** [GNU Affero General Public License v3.0 or later](LICENSE). If you run a modified version
+  as a network service, you must offer its users your source code.
+- **Name, logos and artwork:** not under the AGPL, all rights reserved. See [BRAND.md](BRAND.md).
+- **Third-party software and assets:** [presenter](presenter/THIRD_PARTY_LICENSES.txt),
+  [website](web/public/third-party-licenses.txt).
 
 ## Sponsors
 

@@ -370,6 +370,7 @@ fn screens_links_take_focus_and_open() {
             st::SETUP_FOOTER_SUPPORT_URL,
         ),
         (State::new(), "setup-link-site", st::SETUP_FOOTER_SITE_URL),
+        (State::new(), "setup-link-terms", st::SETUP_TERMS_URL),
     ];
     for (state, key, url) in cases {
         for how in [Key::Enter, Key::Text(" ".into())] {
@@ -390,6 +391,10 @@ fn screens_links_take_focus_and_open() {
     for (key, url) in [
         ("settings-link-github", st::SETTINGS_INVOLVED_URL),
         ("settings-issue", st::SETTINGS_ISSUE_URL),
+        (
+            "settings-link-licenses",
+            crate::screens::settings::CREDITS_LICENSES_URL,
+        ),
     ] {
         let mut state = State::new();
         apply(&mut state, Intent::GoTab(Route::Settings));

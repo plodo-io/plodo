@@ -20,7 +20,8 @@ M0a gate: p1-overlay, p2-shell, p3-sprites, p4-update, frame-check; results in `
 used by the workflows. Assets and licences: `assets/`.
 
 ## Commands
-`cd presenter && cargo xtask ci` (fmt, clippy -D warnings, tests, Rune check, cargo deny). Also `cargo xtask assets --check`, `pins`,
+`cd presenter && cargo xtask ci` (fmt, clippy -D warnings, tests, Rune check, cargo deny). Also `cargo xtask notices` (run it after a dependency change; `--check` is part
+of `ci`), `assets --check`, `pins`,
 `--help`. Stub: `cargo run -p plodo-mock -- --demo-votes 2` prints `PLODO_API=... PLODO_STREAM=...`; app:
 `PLODO_API=... PLODO_STREAM=... cargo run -p plodo-app`. Against the real web app locally: `cd ../web && npm run dev -- --host 127.0.0.1`
 and `PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-stream`. Scenes headless:
@@ -46,6 +47,12 @@ bar: ask the owner to click it.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
 - The release workflow signs macOS builds ad hoc and does not sign Windows builds (no certificates yet).
 
+## Licensing (owner decision, 2026-12-23)
+Code is AGPL-3.0-or-later (a major, well-known licence, on purpose), with contributions under `../CLA.md` so it can be dual
+licensed later. Name, logos and artwork are not under the AGPL (`../BRAND.md`). The legal party is
+thinkability ApS. `../docs/legal/` holds drafts that are not in effect; the terms in force are
+`../web/src/client/views/Terms.vue`.
+
 ## Rules the owner set (keep following them)
 - Do not invent product wording or layout numbers without saying so.
 - Report honestly what is verified and what is not; record anything unverified in `PROGRESS.md`.
@@ -53,5 +60,5 @@ bar: ask the owner to click it.
 - The repository `plodo-io/plodo` was archived and unarchived by the owner on 2026-12-20; ask before changing that.
 
 ## Open owner decisions (do not decide for them)
-Brand licence, Apple Developer ID and Windows code-signing certificates (the app is unsigned or ad hoc signed today), a beta channel
+Apple Developer ID and Windows code-signing certificates (the app is unsigned or ad hoc signed today), a beta channel
 (`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The backlog and the owner-review list are in `docs/migration/PROGRESS.md`.

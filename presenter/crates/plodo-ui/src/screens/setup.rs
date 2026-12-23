@@ -249,6 +249,17 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                             st::SETUP_FOOTER_SITE_URL,
                         ),
                     ],
+                ))
+                .child(foot(
+                    "setup-foot3",
+                    &[
+                        Seg::Words(st::SETUP_TERMS_BEFORE),
+                        Seg::Link(
+                            "setup-link-terms",
+                            st::SETUP_TERMS_LINK,
+                            st::SETUP_TERMS_URL,
+                        ),
+                    ],
                 )),
         )
 }

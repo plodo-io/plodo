@@ -1,0 +1,22 @@
+plodo
+Copyright (C) 2019-2026 thinkability ApS
+
+Code and documentation
+  This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+  Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option)
+  any later version. It is distributed WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+  FITNESS FOR A PARTICULAR PURPOSE. See the file LICENSE.
+
+  Because of section 13 of that licence, anyone who runs a modified version as a network service must offer its users
+  the source code of that version.
+
+Name, logos and artwork
+  These are NOT covered by the GNU Affero General Public License. All rights are reserved. See BRAND.md.
+
+Other terms
+  The copyright holder may also offer this software under other licence terms. Contributions are accepted under the
+  contributor agreement in CLA.md.
+
+Third-party material
+  presenter/THIRD_PARTY_LICENSES.txt  (the presenter app)
+  web/public/third-party-licenses.txt (the website)

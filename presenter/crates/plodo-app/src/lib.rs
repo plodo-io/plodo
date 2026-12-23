@@ -17,3 +17,7 @@ pub mod view;
 pub mod win;
 
 pub use app::{CONTENT, Install, build_app, run};
+
+/// The licence texts of everything in this binary (`cargo xtask notices`). Embedded so that every copy of the app carries them,
+/// whatever it was packaged as.
+pub const THIRD_PARTY_LICENSES: &str = include_str!("../../../THIRD_PARTY_LICENSES.txt");

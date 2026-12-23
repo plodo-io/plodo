@@ -2,6 +2,7 @@ import { createRouter, createWebHashHistory, type RouterHistory } from "vue-rout
 import Start from "../views/Start.vue";
 import Session from "../views/Session.vue";
 import Privacy from "../views/PrivacyPolicy.vue";
+import Terms from "../views/Terms.vue";
 import { useSessionStore } from "../stores/session";
 
 export function createAppRouter(history: RouterHistory = createWebHashHistory()) {
@@ -15,6 +16,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       { path: "/start/:id?", name: "Start", component: Start, props: true },
       { path: "/session/:id?", name: "Session", component: Session, props: true },
       { path: "/privacy", name: "Privacy", component: Privacy },
+      { path: "/terms", name: "Terms", component: Terms },
       { path: "/:pathMatch(.*)*", redirect: { name: "Start" } },
     ],
   });

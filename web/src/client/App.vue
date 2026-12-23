@@ -10,6 +10,7 @@
         <Logo :height="24" />
         <nav aria-label="Footer">
           <a href="#/privacy">Privacy</a>
+          <a href="#/terms">Terms</a>
           <a href="https://github.com/plodo-io/plodo">Source on GitHub</a>
           <a href="https://github.com/plodo-io/plodo/issues">Send feedback</a>
         </nav>

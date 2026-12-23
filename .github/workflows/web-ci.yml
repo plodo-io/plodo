@@ -29,6 +29,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --ignore-scripts
+      - name: Third-party licences are up to date
+        run: npm run notices -- --check
       - name: Typecheck
         run: npm run typecheck
       - name: Contract tests (Worker and Durable Object in workerd)
