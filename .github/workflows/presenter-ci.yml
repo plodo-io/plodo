@@ -66,7 +66,7 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends libxkbcommon0 libwayland-client0
       - name: Render the scenes to PNG (for review)
         run: |
-          cargo build -p plodo-app
+          cargo build -p plodo-app --locked
           ci/render-scenes.sh "$RUNNER_TEMP/screens"
       - name: Upload the scene pictures
         if: ${{ !cancelled() }}
@@ -105,7 +105,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         shell: bash
         run: |
-          cargo build -p plodo-app
+          cargo build -p plodo-app --locked
           ci/render-scenes.sh "$RUNNER_TEMP/screens"
       - name: Upload the scene pictures
         if: ${{ !cancelled() && runner.os == 'macOS' }}

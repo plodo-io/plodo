@@ -21,7 +21,7 @@ for scene in $("$bin" --list-scenes | tr -d '\r'); do
         # A picture to look at, not a test: a runner that cannot render the overlay window headlessly does not fail the build.
         echo "overlay render skipped: $scene"; cat "$out/$scene.err"
       fi
-      [ -s "$out/$scene.err" ] || rm -f "$out/$scene.err"
+      [[ -s "$out/$scene.err" ]] || rm -f "$out/$scene.err"
       continue ;;
   esac
   size=382x674

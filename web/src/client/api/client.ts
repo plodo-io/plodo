@@ -33,6 +33,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Without trailing slashes (a loop, not a regular expression: `/\/+$/` backtracks on long runs of slashes). */
+function trimSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || "dev";
 const DEFAULT_BASE = "/v1";
 
@@ -49,7 +56,7 @@ export function getBaseURL(): Promise<string> {
       const res = await fetch("/cfg.json", { headers: { Accept: "application/json" } });
       if (!res.ok) return DEFAULT_BASE;
       const cfg = (await res.json()) as { baseURL?: unknown };
-      return typeof cfg.baseURL === "string" && cfg.baseURL ? cfg.baseURL.replace(/\/+$/, "") : DEFAULT_BASE;
+      return typeof cfg.baseURL === "string" && cfg.baseURL ? trimSlashes(cfg.baseURL) : DEFAULT_BASE;
     } catch {
       return DEFAULT_BASE;
     }

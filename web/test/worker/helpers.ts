@@ -76,7 +76,7 @@ function b64url(bytes: ArrayBuffer | string): string {
   const raw = typeof bytes === "string" ? new TextEncoder().encode(bytes) : new Uint8Array(bytes);
   let s = "";
   for (const b of raw) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/={1,2}$/, "");
 }
 
 /** A token signed by the test, for tokens the server would not issue (expired, other key, other claims). */

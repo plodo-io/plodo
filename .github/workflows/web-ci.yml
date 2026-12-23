@@ -28,7 +28,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Typecheck
         run: npm run typecheck
       - name: Contract tests (Worker and Durable Object in workerd)
@@ -38,4 +38,4 @@ jobs:
       - name: Build
         run: npm run build
       - name: Dry-run deploy (validates wrangler.jsonc against the build)
-        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry"
+        run: ./node_modules/.bin/wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry"
