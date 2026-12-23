@@ -108,8 +108,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos-arm64, os: macos-15, arch: aarch64, icon: packaging/plodo.icns, formats: 'app,app-zip' }
-          - { name: windows-x64, os: windows-2025, arch: x86_64, icon: packaging/plodo.ico, formats: 'win-zip,win-setup' }
+          - { name: macos-arm64, os: macos-latest, arch: aarch64, icon: packaging/plodo.icns, formats: 'app,app-zip' }
+          - { name: windows-x64, os: windows-latest, arch: x86_64, icon: packaging/plodo.ico, formats: 'win-zip,win-setup' }
     defaults:
       run:
         shell: bash
