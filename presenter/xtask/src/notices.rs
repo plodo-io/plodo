@@ -335,4 +335,14 @@ mod tests {
         assert!(text.contains("rune "));
         assert!(text.contains("KaTeX"));
     }
+
+    #[test]
+    fn the_committed_file_is_what_would_be_written_now() {
+        assert_eq!(run(&["--check".to_string()]), 0);
+    }
+
+    #[test]
+    fn an_unknown_argument_is_a_usage_error() {
+        assert_eq!(run(&["--nope".to_string()]), 2);
+    }
 }
