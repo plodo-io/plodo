@@ -4,7 +4,8 @@ The plodo presenter bundles the files below, unchanged, from the upstream releas
 SHA-256, source URL, tag, commit and licence id, is listed in `assets/manifest.json`; the licence texts are in
 `assets/licenses/`. `cargo xtask assets --check` verifies all of it.
 
-The notices of the Rust dependencies are added at release time.
+The notices of the Rust dependencies are in `THIRD_PARTY_LICENSES.txt`, which `cargo xtask notices` writes from this file,
+`assets/licenses/` and the crates themselves.
 
 ## Twemoji graphics
 
@@ -18,7 +19,7 @@ The notices of the Rust dependencies are added at release time.
 - **Source:** https://github.com/jdecked/twemoji, tag `v17.0.3`, commit `b6b55fef1e8636b540a6d016a4729ca8cdf2e60b`.
 - Checked against upstream on 2026-12-20: https://raw.githubusercontent.com/jdecked/twemoji/b6b55fef1e8636b540a6d016a4729ca8cdf2e60b/LICENSE
   and .../LICENSE-GRAPHICS (the local copy equals `LICENSE-GRAPHICS`).
-- **Attribution sentence** (for Settings/About): "Emoji graphics: Twemoji by Twitter, Inc. and other contributors,
+- **Attribution sentence**: "Emoji graphics: Twemoji by Twitter, Inc. and other contributors,
   maintained at github.com/jdecked/twemoji, licensed under CC-BY 4.0 (creativecommons.org/licenses/by/4.0/). The
   pictures were scaled and, for some uses, converted to PNG."
 
@@ -62,9 +63,9 @@ The fonts are embedded as they are, not modified and not sold on their own, whic
 ## plodo's own artwork
 
 `assets/brand/plodo-logo.svg` and `assets/brand/communication.svg` are the project's own files (copied from
-`artwork/logo/SVG/` and `presenter-app/src/assets/artwork/icons/`), under the project licence, AGPL-3.0-or-later
-(`assets/licenses/AGPL-3.0-or-later.txt`).
+`artwork/logo/SVG/` and `presenter-app/src/assets/artwork/icons/`), and are **not** under the AGPL: all rights are reserved
+(`assets/licenses/plodo-brand.txt`, and `BRAND.md` at the root of the repository).
 
 ## Rune
 
-The notices of Rune and its dependencies are added at release time with the Rust dependencies' notices.
+The notices of Rune and its dependencies are in `THIRD_PARTY_LICENSES.txt` with the other Rust crates.

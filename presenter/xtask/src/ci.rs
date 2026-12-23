@@ -1,7 +1,8 @@
 //! `cargo xtask ci`: the local equivalent of the Ubuntu job (plan section 12).
 //!
 //! Steps, in order, stopping at the first failure with its exit code:
-//! fmt check, clippy (`-D warnings`), tests, the Rune check, `cargo deny check licenses`.
+//! fmt check, clippy (`-D warnings`), tests, the Rune check, `cargo deny check licenses`, and that
+//! `THIRD_PARTY_LICENSES.txt` is up to date.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -202,7 +203,12 @@ fn ci() -> Result<(), i32> {
     rune_check()?;
     run_step("pins", &["xtask", "pins"])?;
     deny_check()?;
-    println!("xtask: ci passed (fmt, clippy, test, rune, pins, deny)");
+    println!("==> notices: cargo xtask notices --check");
+    match crate::notices::run(&["--check".to_string()]) {
+        0 => {}
+        code => return Err(code),
+    }
+    println!("xtask: ci passed (fmt, clippy, test, rune, pins, deny, notices)");
     Ok(())
 }
 

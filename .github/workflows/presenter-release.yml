@@ -171,6 +171,7 @@ jobs:
           fi
           rune bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --version "${{ needs.plan.outputs.version }}" \
             --name plodo --id io.plodo.presenter --icon "${{ matrix.icon }}" \
+            --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
             --format "${{ matrix.formats }}" ${sign[@]+"${sign[@]}"} --out-dir "$RUNNER_TEMP/out"
           ls -l "$RUNNER_TEMP/out"
       - name: Disk image (macOS)

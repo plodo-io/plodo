@@ -17,15 +17,14 @@ use crate::theme::{T, rem};
 /// Glyph of the "Open issue" button: the button's own font size (a Font Awesome glyph is as big as the text around it).
 const ICON_PX: f32 = rem(1.0);
 
-// OPEN: the old app has no attributions; the wording is that of presenter/THIRD_PARTY_NOTICES.md.
 /// Heading of the attributions.
 pub const CREDITS_TITLE: &str = "Credits";
-/// Twemoji attribution.
-pub const CREDITS_TWEMOJI: &str = "Emoji graphics: Twemoji by Twitter, Inc. and other contributors, maintained at github.com/jdecked/twemoji, licensed under CC-BY 4.0 (creativecommons.org/licenses/by/4.0/). The pictures were scaled and, for some uses, converted to PNG.";
-/// Font Awesome attribution.
-pub const CREDITS_FONT_AWESOME: &str = "Icons: Font Awesome Free by Fonticons, Inc. (fontawesome.com), licensed under CC BY 4.0 (creativecommons.org/licenses/by/4.0/).";
-/// Fonts attribution.
-pub const CREDITS_FONTS: &str = "Fonts: Quicksand (copyright 2011 The Quicksand Project Authors) and Courier Prime (copyright 2015 The Courier Prime Project Authors), licensed under the SIL Open Font License 1.1.";
+/// The one row under it: the attributions and licence texts of everything the app contains are in the linked file
+/// (`cargo xtask notices`; also printed by `plodo --licenses`).
+pub const CREDITS_LICENSES: &str = "Credits and open-source licences";
+/// Target of [`CREDITS_LICENSES`].
+pub const CREDITS_LICENSES_URL: &str =
+    "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
 
 /// A paragraph of the settings text, inside a grouped section.
 fn para_plain(key: &str, segs: &[Seg]) -> El {
@@ -105,18 +104,6 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .role("link"),
     );
 
-    let small = fonts::style(Role::Tag);
-    let credit = |key: &str, t: &'static str| {
-        flow(
-            key,
-            &[Seg::Words(t)],
-            small,
-            T.colors.footnote.color(),
-            T.colors.muted.color(),
-            false,
-        )
-        .mb(rem(0.5))
-    };
     let para_in = |key: &str, segs: &[Seg]| list_block(para_plain(key, segs));
 
     col()
@@ -176,11 +163,15 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             )],
         ))
         .child(section_header("settings-h-credits", CREDITS_TITLE))
-        .child(
-            col()
-                .px(rem(1.0))
-                .child(credit("settings-credit1", CREDITS_TWEMOJI))
-                .child(credit("settings-credit2", CREDITS_FONT_AWESOME))
-                .child(credit("settings-credit3", CREDITS_FONTS)),
-        )
+        .child(grouped(
+            "settings-credits-group",
+            vec![para_in(
+                "settings-licenses",
+                &[Seg::Link(
+                    "settings-link-licenses",
+                    CREDITS_LICENSES,
+                    CREDITS_LICENSES_URL,
+                )],
+            )],
+        ))
 }

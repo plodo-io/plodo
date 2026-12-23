@@ -28,6 +28,12 @@ pub const SETUP_FOOTER_SUPPORT_URL: &str = "https://paypal.me/larslb";
 pub const SETUP_FOOTER_READ_MORE: &str = "Read more about plodo at";
 /// Footer line 2, link text and target.
 pub const SETUP_FOOTER_SITE_URL: &str = "https://www.plodo.io";
+/// The terms line under the footnotes of the setup screen: words, link, target.
+pub const SETUP_TERMS_BEFORE: &str = "By starting a session you accept the";
+/// Link text of the terms line.
+pub const SETUP_TERMS_LINK: &str = "terms";
+/// Target of the terms link.
+pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/#/terms";
 
 // --- Session (views/PlayingSession.vue) ---
 /// Row label of the session id.

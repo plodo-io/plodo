@@ -891,3 +891,15 @@ deploy and release jobs, no caches in release builds, test-tooling overrides (`d
 Analysis runs from `.github/workflows/sonar.yml` (settings in `sonar-project.properties`, `presenter/spikes` excluded). Shell tests in the
 CI and smoke scripts use `[[ ]]`. Verified locally: `smoke.sh`, `render-scenes.sh`, `next-version.sh` (same output), `cargo xtask ci` (macOS).
 Unverified: `make-dmg.sh`, `make-release-files.sh` and `setup-update-key.sh` were not run.
+
+## 2026-12-23: licensing and legal documents (branch `legal-and-attribution`)
+Owner decisions: keep AGPL-3.0 (major licences only), contributor agreement for later dual licensing, brand and artwork out of
+the AGPL. Added `NOTICE`, `BRAND.md`, `CLA.md`, `CONTRIBUTING.md`, the notices files and their CI checks (`cargo xtask notices`,
+`web/scripts/notices.mjs`), a rewritten privacy policy, a terms page on the site with a line in the app, and a draft EULA in `docs/legal/`. The licence texts of the Rust dependencies now
+ship with the app. Verified on macOS: `cargo xtask ci`, assets check, web typecheck, both test suites and
+build, a local bundle holds both licence files, the Settings scene. NOT verified: Windows packaging, the workflows on GitHub, the
+"Open-source licences" link (it works only after the merge), `plodo.exe --licenses` output on Windows.
+**Owner:** a lawyer's review of `CLA.md`, `BRAND.md`, `docs/legal/` and the privacy policy; a private contact address for the
+privacy policy (GitHub issues are public); a written assignment of the code from Lars Baunwall to thinkability ApS
+(the legal documents name the company); its CVR number, address and contact email for the terms and privacy pages. Consider serving the
+Quicksand font from the site itself instead of Google Fonts.
