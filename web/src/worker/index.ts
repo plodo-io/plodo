@@ -67,10 +67,17 @@ function sessionTtlMs(env: Env): number {
   return (Number(env.SESSION_TTL_DAYS) || 30) * 24 * 3600 * 1000;
 }
 
+/** Without trailing slashes (a loop, not a regular expression: `/\/+$/` backtracks on long runs of slashes). */
+function trimSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end--;
+  return text.slice(0, end);
+}
+
 /** The bearer token of the Authorization header, if any. */
 function bearer(request: Request): string | null {
   const h = request.headers.get("Authorization");
-  const m = h && /^Bearer\s+(.+)$/i.exec(h);
+  const m = h && /^Bearer\s+(\S.*)$/i.exec(h);
   return m ? m[1].trim() : null;
 }
 
@@ -172,7 +179,7 @@ async function sessionStream(request: Request, env: Env): Promise<Response> {
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const path = trimSlashes(url.pathname) || "/";
   const m = request.method;
 
   if (path === "/health") return m === "GET" ? new Response("Healthy", { headers: { "content-type": "text/plain; charset=utf-8" } }) : empty(405, { Allow: "GET" });

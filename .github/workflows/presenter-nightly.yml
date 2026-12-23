@@ -80,10 +80,12 @@ jobs:
         run: |
           sed -i -E 's/rev = "[0-9a-f]{40}"/branch = "dev"/' Cargo.toml
           cargo update -p rune
+          # Settles whatever the dev branch added, without upgrading anything else, so that the build can be --locked.
+          cargo metadata --format-version 1 > /dev/null
       - name: Build against Rune dev
         id: build
         if: ${{ hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
-        run: cargo build --workspace
+        run: cargo build --workspace --locked
       - name: Open an issue on failure
         if: ${{ failure() && hashFiles('presenter/crates/plodo-app/Cargo.toml') != '' }}
         env:

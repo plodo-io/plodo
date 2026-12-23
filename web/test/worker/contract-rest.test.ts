@@ -26,6 +26,11 @@ describe("health", () => {
     expect(res.headers.get("content-type")).toContain("text/plain");
     expect(await res.text()).toBe("Healthy");
   });
+
+  it("ignores trailing slashes on a path", async () => {
+    const res = await call("/health//");
+    expect(await res.text()).toBe("Healthy");
+  });
 });
 
 describe("create session", () => {
