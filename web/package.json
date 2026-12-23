@@ -11,6 +11,7 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:client": "vitest run -c vitest.client.config.ts",
+    "coverage": "vitest run --coverage.enabled --coverage.provider=istanbul --coverage.include='src/worker/**/*.ts' --coverage.reporter=text-summary --coverage.reporter=lcovonly --coverage.reportsDirectory=coverage/worker && vitest run -c vitest.client.config.ts --coverage.enabled --coverage.provider=istanbul --coverage.include='src/client/**/*.ts' --coverage.include='src/client/**/*.vue' --coverage.reporter=text-summary --coverage.reporter=lcovonly --coverage.reportsDirectory=coverage/client",
     "deploy": "vite build && wrangler deploy",
     "build:staging": "CLOUDFLARE_ENV=staging vite build --mode staging",
     "deploy:staging": "npm run build:staging && wrangler deploy"
@@ -25,6 +26,7 @@
     "@cloudflare/vitest-plugin": "^1.13.0",
     "@cloudflare/workers-types": "^4.0.0",
     "@vitejs/plugin-vue": "^6.0.0",
+    "@vitest/coverage-istanbul": "^5.1.2",
     "@vue/test-utils": "^2.6.0",
     "jsdom": "^31.3.0",
     "typescript": "^5.9.0",

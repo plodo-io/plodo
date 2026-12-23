@@ -9,3 +9,7 @@ target/
 /snapshots/**/*.diff.png
 .vite/
 .gstack/
+
+# coverage output
+web/coverage/
+coverage-reports/
