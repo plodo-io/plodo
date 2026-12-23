@@ -71,7 +71,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | 18 | Info | Sessions were never kept longer than the token lifetime and there was no separate bound. | A hard session lifetime of 30 days (`SESSION_TTL_DAYS`) from creation, enforced by the alarm and by every request, after which the Durable Object's storage and alarm are deleted. |
 | 19 | Medium | **The miss limit did not limit guessing** (audit of 2026-12-22): it was consulted only after a miss, so a correct code was still answered once the limit was reached. The figures given here before were wrong. | A second limit of 600 attempts a minute per client key is counted before the code is looked up. A test asserts that a valid code gets 429 past it. More than 600 joins a minute behind one address are refused. |
 | 20 | Medium | **A failed signed update check fell back to the unsigned download list.** | It now fails closed (see Algorithms). |
-| 21 | High | **Build code ran next to deploy secrets and write tokens in CI**, and release builds restored shared Actions caches. | `web-deploy` is split into build, deploy (no install scripts; the build is checked for the Worker and hosts it names) and release jobs; actions are pinned by SHA; release builds use no cache; `presenter-release` runs only after a push to this repository. |
+| 21 | High | **Build code ran next to deploy secrets and write tokens in CI**, and release builds restored shared Actions caches. | `web-deploy` is split into build and deploy jobs (no install scripts; the build is checked for the Worker and hosts it names) with no write access to the repository; actions are pinned by SHA; release builds use no cache; `presenter-release` runs only after a push to this repository. |
 
 ## Accepted or open
 
