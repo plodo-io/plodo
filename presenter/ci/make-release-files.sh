@@ -23,7 +23,7 @@ find "$bundles" -type f \( -name '*.zip' -o -name '*.dmg' -o -name '*-setup.exe'
 # The signed manifest, over every receipt. Sequence: seconds since 1970, so each release is higher than the one before.
 args=()
 while IFS= read -r receipt; do args+=(--from-bundle "$receipt@$base"); done < <(find "$bundles" -type f -name '*.bundle.json' | sort)
-[ "${#args[@]}" -gt 0 ] || { echo "no *.bundle.json receipt under $bundles" >&2; exit 1; }
+[[ "${#args[@]}" -gt 0 ]] || { echo "no *.bundle.json receipt under $bundles" >&2; exit 1; }
 channel=stable
 case "$version" in *-*) channel=beta ;; esac
 rune-update-sign manifest --app plodo --artifact desktop --channel "$channel" \
@@ -32,8 +32,8 @@ rune-update-sign manifest --app plodo --artifact desktop --channel "$channel" \
 # The installer links for the API (`GET /v1/app/latest`). Each is a file of this release.
 pick() { (cd "$out" && compgen -G "$1" | head -n 1) || true; }
 win="$(pick '*setup*.exe')"; mac_arm="$(pick '*macos-aarch64*.dmg')"
-if [ "${ALLOW_MISSING:-0}" != 1 ]; then
-  [ -n "$win" ] && [ -n "$mac_arm" ] || { echo "missing an installer: windows='$win' macos-arm='$mac_arm'" >&2; exit 1; }
+if [[ "${ALLOW_MISSING:-0}" != 1 ]]; then
+  [[ -n "$win" ]] && [[ -n "$mac_arm" ]] || { echo "missing an installer: windows='$win' macos-arm='$mac_arm'" >&2; exit 1; }
 fi
 jq -n --arg version "$version" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg base "$base" \
   --arg win "$win" --arg arm "$mac_arm" '

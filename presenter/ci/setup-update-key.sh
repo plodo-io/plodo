@@ -20,14 +20,14 @@ repo="${PLODO_REPO:-plodo-io/plodo}"
 backup="${PLODO_KEY_BACKUP:-$HOME/plodo-update-signing-key.txt}"
 command -v rune-update-sign >/dev/null || { echo "rune-update-sign is not installed (see .github/workflows/presenter-release.yml, 'Install rune-update-sign')" >&2; exit 2; }
 command -v gh >/dev/null || { echo "gh is not installed" >&2; exit 2; }
-[ ! -e "$backup" ] || { echo "$backup exists: not overwriting. Move it away first (or use the key in it by hand)." >&2; exit 2; }
+[[ ! -e "$backup" ]] || { echo "$backup exists: not overwriting. Move it away first (or use the key in it by hand)." >&2; exit 2; }
 
 umask 077
 rune-update-sign keygen > "$backup"
 chmod 600 "$backup"
 seed="$(sed -n 's/^secret_key_base64: //p' "$backup")"
 pub="$(sed -n 's/^public_key_hex: //p' "$backup")"
-[ -n "$seed" ] && [ -n "$pub" ] || { echo "unexpected keygen output in $backup" >&2; exit 1; }
+[[ -n "$seed" ]] && [[ -n "$pub" ]] || { echo "unexpected keygen output in $backup" >&2; exit 1; }
 
 me="$(gh api user --jq .id)"
 gh api -X PUT "repos/$repo/environments/presenter-release" --input - >/dev/null <<JSON
