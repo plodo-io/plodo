@@ -18,7 +18,10 @@ pub fn hold(open: bool) {
 }
 
 /// Whether the window is to be above the others now.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code, reason = "only macOS raises it"))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only macOS raises it")
+)]
 fn raised() -> bool {
     is_pinned() && HELD.load(Ordering::Acquire) == 0
 }
