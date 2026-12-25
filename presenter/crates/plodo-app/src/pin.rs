@@ -18,9 +18,19 @@ pub fn set(on: bool) {
     }
 }
 
-/// Applies the switch to the window, which may not have existed when it was set.
-#[cfg(target_os = "macos")]
+/// Applies the switch to the window, which may not have existed when it was set. A window that already has the
+/// settings is left alone, so a focus change does not take it off its Space for a moment.
 pub fn refresh() {
+    apply(false);
+}
+
+/// Sets the window up anew, even when it has the settings: after the Dock icon changed, or a pinned window opened.
+pub fn reapply() {
+    apply(true);
+}
+
+#[cfg(target_os = "macos")]
+fn apply(anew: bool) {
     use objc2::{ClassType, MainThreadMarker, runtime::NSObjectProtocol};
     use objc2_app_kit::{
         NSApplication, NSNormalWindowLevel, NSPanel, NSWindowCollectionBehavior as Behavior,
@@ -48,9 +58,13 @@ pub fn refresh() {
         if !window.isKindOfClass(NSPanel::class())
             && window.title().to_string() == crate::view::APP_NAME
         {
+            if anew {
+                // Cleared first: AppKit ignores a value it already has, and places the window only on a change.
+                window.setCollectionBehavior(Behavior::Default);
+            } else if window.level() == level && window.collectionBehavior() == behavior {
+                continue;
+            }
             window.setLevel(level);
-            // Cleared first: AppKit ignores a value it already has, and places the window anew only on a change.
-            window.setCollectionBehavior(Behavior::Default);
             window.setCollectionBehavior(behavior);
         }
     }
@@ -58,4 +72,4 @@ pub fn refresh() {
 
 /// Elsewhere there is no button, so nothing to apply.
 #[cfg(not(target_os = "macos"))]
-pub fn refresh() {}
+fn apply(_anew: bool) {}

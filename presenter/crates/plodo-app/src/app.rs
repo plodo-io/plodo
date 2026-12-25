@@ -195,7 +195,7 @@ fn reapply_pin(app: AppHandle<State>) {
     if crate::pin::is_pinned() {
         std::thread::spawn(move || {
             std::thread::sleep(POLICY_SETTLE);
-            app.update(|_, _| crate::pin::refresh());
+            app.update(|_, _| crate::pin::reapply());
         });
     }
 }
@@ -203,6 +203,10 @@ fn reapply_pin(app: AppHandle<State>) {
 /// The window is about to be opened or hidden.
 fn window_shown(shown: bool) {
     update_dock_icon(|p| p.window(shown));
+    // After a restart the pin is restored before there is a window, and opening it changes no icon.
+    if shown && let Some(app) = APP.get() {
+        reapply_pin(app.clone());
+    }
 }
 
 /// Called after every change of the model.
@@ -290,10 +294,10 @@ fn toggle_window(
         window_exists,
         visible: window_exists && app.is_visible(),
         // On Windows and Linux a click on the tray takes the focus away first, so it says nothing there.
-        // A pinned window cannot be covered, so a click on the tray hides it.
+        // A pinned window cannot be covered, so a click on the tray hides it, unless it is minimized.
         focused: !cfg!(target_os = "macos")
             || FOCUSED.load(Ordering::Acquire)
-            || crate::pin::is_pinned(),
+            || (crate::pin::is_pinned() && app.is_minimized() != Some(true)),
         tray_rect,
     };
     match tray::toggle(input) {

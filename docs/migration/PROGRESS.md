@@ -919,5 +919,5 @@ drawing; label "Stay on top"), saved in the preferences, macOS only. The window 
 on every Space; set through `objc2-app-kit` (`plodo-app/src/pin.rs`) because Rune stops at the floating level. While the window
 is pinned and open the app has NO Dock icon: a probe showed macOS keeps the window off another app's full-screen Space
 otherwise. Verified on macOS with a temporary probe: level 26 under 27, visible over a full-screen test app, level 0 and Dock
-icon back when unpinned. NOT verified: a real click on the button in the app window, PowerPoint itself, several displays, and
-restoring the pin after a restart on the live app. Windows has no button: Rune exposes no way to pin the main window there.
+icon back when unpinned; it stayed through focus moving to plodo and back over that app, and came back after a restart. The on
+state was rendered in light and dark. NOT verified: a real click on the button in the app window, PowerPoint itself, or several displays. Windows has no button: no public Rune handle for the main window was found.
