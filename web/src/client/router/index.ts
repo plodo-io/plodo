@@ -22,10 +22,11 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
   });
 
   router.beforeEach((to) => {
-    if (to.name === "Session" && !useSessionStore().isAuthenticated) {
-      const id = to.params.id;
-      return { name: "Start", params: { id: Array.isArray(id) ? id[0] : id } };
-    }
+    if (to.name !== "Session") return;
+    const store = useSessionStore();
+    const id = Array.isArray(to.params.id) ? to.params.id[0] : to.params.id;
+    // Not joined, or joined to another session than the address names: join that one first.
+    if (!store.isAuthenticated || (id && id !== store.session?.id)) return { name: "Start", params: { id } };
   });
   return router;
 }
