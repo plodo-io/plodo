@@ -457,3 +457,20 @@ fn a_copy_shows_what_was_copied() {
     apply(&mut s, Intent::Copied(Copied::Qr));
     assert!(shows(&runtime(s, SIZES[0]), st::COPIED_QR));
 }
+
+/// The button itself, on every platform: the window only mounts it on macOS.
+#[test]
+fn pin_button_shows_and_toggles_the_switch() {
+    fn alone(s: &State, _: &mut Cx<State>) -> El {
+        rune::col()
+            .w_full()
+            .h_full()
+            .child(super::pin_button(s.pinned, recording))
+    }
+    let mut rt = Runtime::new(State::new(), alone, SIZES[0], Env::new(true, 1.0));
+    for on in [true, false] {
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "pin");
+        assert_eq!(rt.state.pinned, on);
+    }
+}
