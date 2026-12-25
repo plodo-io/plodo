@@ -450,7 +450,7 @@ fn every_control_has_a_tooltip() {
 #[test]
 fn a_copy_shows_what_was_copied() {
     let mut rt = runtime(session_live(), SIZES[0]);
-    assert!(!has(&rt, "copied"));
+    assert!(!shows(&rt, st::COPIED_CODE));
     click(&mut rt, "session-group-copy");
     assert!(shows(&rt, st::COPIED_CODE));
     let mut s = session_live();

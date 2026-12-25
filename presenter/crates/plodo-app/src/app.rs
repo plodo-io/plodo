@@ -116,12 +116,12 @@ thread_local! {
     static COPY_NOTICE: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
 }
 
-/// Takes the copy notice down when its time is up; a new copy starts the time again.
-fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) {
+/// Takes the copy notice down when its time is up; a new copy starts the time again. True when it took it down.
+fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     let Some((_, n)) = s.copied() else {
         COPY_NOTICE.with(|c| c.set(None));
         tx.cancel_wake(COPY_WAKE);
-        return;
+        return false;
     };
     let due = match COPY_NOTICE.with(Cell::get) {
         Some((seen, due)) if seen == n => due,
@@ -130,8 +130,10 @@ fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) {
     COPY_NOTICE.with(|c| c.set(Some((n, due))));
     if t >= due {
         dispatch(s, Intent::CopyExpired, tx);
+        true
     } else {
         tx.wake_at_key(COPY_WAKE, due);
+        false
     }
 }
 
@@ -140,11 +142,11 @@ fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) {
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // The logo's glint runs with or without a session; it needs no state.
     plodo_ui::components::glint::poll(t, tx);
-    expire_copy_notice(s, t, tx);
+    let expired = expire_copy_notice(s, t, tx);
     if s.session().is_none() {
         LAST_SAMPLE.with(|l| l.set(None));
         tx.cancel_wake(SAMPLE_WAKE);
-        return false;
+        return expired;
     }
     let due = LAST_SAMPLE
         .with(Cell::get)
@@ -158,7 +160,7 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         due
     };
     tx.wake_at_key(SAMPLE_WAKE, next);
-    ran
+    ran || expired
 }
 
 /// The user's data folder for plodo: `LOCALAPPDATA` on Windows, `~/.local/share` elsewhere.
@@ -571,6 +573,26 @@ mod tests {
         assert!(rt.state.copied().is_some(), "still there after a second");
         run_for(&mut rt, 2.0);
         assert!(rt.state.copied().is_none());
+    }
+
+    #[test]
+    fn app_copy_notice_leaves_the_screen_with_and_without_a_session() {
+        for scene in ["setup-empty", "session-live"] {
+            let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+            rt.frame(0.0);
+            pose(&mut rt, scene);
+            plodo_core::app::apply(&mut rt.state, Intent::Copied(plodo_core::app::Copied::Qr));
+            let shown = |rt: &rune::Runtime<State>| {
+                rt.elements()
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some("QR code copied"))
+            };
+            rt.invalidate();
+            run_for(&mut rt, 0.5);
+            assert!(shown(&rt), "{scene}: shown");
+            run_for(&mut rt, 2.0);
+            assert!(!shown(&rt), "{scene}: gone");
+        }
     }
 
     #[test]

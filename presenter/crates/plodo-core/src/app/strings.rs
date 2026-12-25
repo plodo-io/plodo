@@ -111,6 +111,8 @@ pub const SETTINGS_INVOLVED_EMOJI_2: &str = "\u{2764}";
 pub const VOTES_MAY_BE_MISSING: &str = "votes may be missing";
 
 // --- Tooltips and notices added in plodo's Rust app; the wording is ours. ---
+/// Tooltip of the pin button.
+pub const PIN_TOOLTIP: &str = "Keep this window above other apps";
 /// Tooltip of the session tab.
 pub const TAB_SESSION_TOOLTIP: &str = "Your session and its reactions";
 /// Tooltip of the settings tab.

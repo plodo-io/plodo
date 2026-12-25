@@ -248,7 +248,7 @@ pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
 }
 
 /// The small pill that says what went to the clipboard: it slides up above the footer and fades away again.
-fn copied_notice(what: Copied, bottom: f32) -> El {
+fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
     let words = match what {
         Copied::Code => strings::COPIED_CODE,
         Copied::Qr => strings::COPIED_QR,
@@ -260,7 +260,8 @@ fn copied_notice(what: Copied, bottom: f32) -> El {
         .raise()
         .child(
             row()
-                .key("copied")
+                // A new key per copy, so that copying again is seen.
+                .key(format!("copied{n}"))
                 .px(rem(1.0))
                 .py(rem(0.375))
                 .radius(T.radius.pill)
@@ -301,7 +302,7 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
         .radius(T.radius.pill)
         .role("switch")
         .label(STAY_ON_TOP)
-        .help(STAY_ON_TOP)
+        .help(strings::PIN_TOOLTIP)
         .checked(on)
         .focusable(true)
         .press_on_return()
@@ -418,8 +419,8 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         window = window.child(veil);
     }
     let mut window = window.child(bar_top).child(content).child(bar_bottom);
-    if let Some((what, _)) = s.copied() {
-        window = window.child(copied_notice(what, footer::FOOTER_HEIGHT + rem(0.75)));
+    if let Some((what, n)) = s.copied() {
+        window = window.child(copied_notice(what, n, footer::FOOTER_HEIGHT + rem(0.75)));
     }
     for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
         window = window.child(overlay);
