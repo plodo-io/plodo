@@ -929,3 +929,10 @@ the clipboard). All wording is mine, for the owner to check. Verified on macOS: 
 the pinned window opens a tooltip above it; a real click on the pin toggles the window level. NOT verified: a real click on the
 copy buttons in the running app, the slide and fade by eye, whether the tooltip of the disabled Start button shows, and Windows.
 The pin's tooltip is "Keep this window above other apps".
+
+## Updater dialogs (branch `update-dialog`, owner request)
+macOS: the alert is built in `plodo-app/src/dialog.rs` (JavaScript for Automation `NSAlert`) with the bundle's `plodo.icns`
+instead of the folder icon; a pinned window steps down while a dialog is open. New wording on every update dialog (mine, for
+the owner to check). Windows and Linux keep Rune's dialogs with the new text. Verified: `cargo xtask ci`; a trial of the same
+script showed the icon. NOT verified: the dialogs from a real update in the built app, the layering over a pinned window, and
+Windows.

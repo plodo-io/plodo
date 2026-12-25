@@ -660,6 +660,14 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Shows a dialog with a pinned window out of its way. Blocks until it is answered.
+fn over_the_window<T>(flow: &Flow, dialog: impl FnOnce() -> T) -> T {
+    flow.app.update(|_, _| crate::pin::hold(true));
+    let answer = dialog();
+    flow.app.update(|_, _| crate::pin::hold(false));
+    answer
+}
+
 fn kept_platform(flow: &Flow) -> Option<Arc<dyn Platform>> {
     flow.platform
         .lock()
@@ -702,14 +710,16 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             send(&flow, event);
         }),
         Action::AskInstall(version) => spawn("plodo-update-ask", move || {
-            let accept = crate::dialog::confirm(
-                "Update available",
-                &format!(
-                    "plodo {version} is ready to download. You have {VERSION}. plodo asks again before it restarts."
-                ),
-                "Download",
-                "Not now",
-            );
+            let accept = over_the_window(&flow, || {
+                crate::dialog::confirm(
+                    "Update available",
+                    &format!(
+                        "plodo {version} is ready to download. You have {VERSION}. plodo asks again before it restarts."
+                    ),
+                    "Download",
+                    "Not now",
+                )
+            });
             send(&flow, Event::InstallAnswer { accept });
         }),
         Action::StartDownload => spawn("plodo-update-download", move || {
@@ -732,12 +742,14 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             send(&flow, event);
         }),
         Action::AskRestart(version) => spawn("plodo-update-ask", move || {
-            let accept = crate::dialog::confirm(
-                "Ready to update",
-                &format!("plodo {version} is downloaded. Restart plodo to start using it."),
-                "Restart now",
-                "Later",
-            );
+            let accept = over_the_window(&flow, || {
+                crate::dialog::confirm(
+                    "Ready to update",
+                    &format!("plodo {version} is downloaded. Restart plodo to start using it."),
+                    "Restart now",
+                    "Later",
+                )
+            });
             send(&flow, Event::RestartAnswer { accept });
         }),
         Action::Restart => spawn("plodo-update-install", move || {
@@ -769,7 +781,7 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             }
         }
         Action::Notice { error, text } => spawn("plodo-update-notice", move || {
-            crate::dialog::alert(error, &text);
+            over_the_window(&flow, || crate::dialog::alert(error, &text));
         }),
     }
 }
