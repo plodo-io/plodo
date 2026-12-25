@@ -232,7 +232,7 @@ pub fn build_app() -> App<State> {
     .on_reopen(on_reopen)
     .on_window_focus(|e| FOCUSED.store(e.focused(), Ordering::Release));
     let app = log::configure(app);
-    // macOS: no Dock icon; hidden title bar with the traffic lights inset, drawn by the view.
+    // macOS: starts without a Dock icon (`Presence` adds it); hidden title bar with the traffic lights inset, drawn by the view.
     // Windows and Linux keep the standard OS frame.
     #[cfg(target_os = "macos")]
     let app = app
