@@ -903,3 +903,29 @@ build, a local bundle holds both licence files, the Settings scene. NOT verified
 privacy policy (GitHub issues are public); a written assignment of the code from Lars Baunwall to thinkability ApS
 (the legal documents name the company); its CVR number, address and contact email for the terms and privacy pages. Consider serving the
 Quicksand font from the site itself instead of Google Fonts.
+
+## Dock icon and tray click (branch `dock-icon-and-tray-click`)
+Owner report: the window disappears under PowerPoint's presenter view. Owner chose a Dock icon (so it is in Cmd-Tab) while the
+window is open or a session runs, and a first tray click that brings a covered window forward instead of hiding it (macOS: hide
+only when the window has the keyboard; Windows and Linux unchanged). Verified on macOS: `cargo xtask ci`; a bundle is `accessory` with the window hidden and `regular` with it open; with Finder in
+front of the open window, running the tray toggle brought plodo to the front and running it again hid it (temporary probe, not a real
+click). NOT verified: a real tray click and Cmd-Tab over PowerPoint's presenter view; the overlay after the app switches from
+accessory to regular at run time, and over PowerPoint in its own full-screen Space.
+Known limit: with the window closed during a session the Dock icon stays and clicking it opens the window, but Cmd-Tab only
+activates the app (no reopen is sent, and Rune has no app-activation hook that was found).
+
+"Stay on top" (same branch, owner request): a pin button at the right of the tab bar (my placement and my own thumbtack
+drawing; label "Stay on top"), saved in the preferences, macOS only. The window goes to level 26, just under the overlay (27),
+on every Space; set through `objc2-app-kit` (`plodo-app/src/pin.rs`) because Rune stops at the floating level. While the window
+is pinned and open the app has NO Dock icon: a probe showed macOS keeps the window off another app's full-screen Space
+otherwise. Verified on macOS with a temporary probe: level 26 under 27, visible over a full-screen test app, level 0 and Dock
+icon back when unpinned; it stayed through focus moving to plodo and back over that app, and came back after a restart. The on
+state was rendered in light and dark. NOT verified: PowerPoint itself, or several displays. Windows has no button: no public Rune handle for the main window was found.
+
+Tooltips and copy notice (same branch, owner request): every button, switch, tab, select and reaction-menu item has a short
+tooltip (text links have none); "Copy to clipboard" became "Copy session code" and "Open in browser" became "Open the join
+page". Copying shows "Code copied" or "QR code copied" for 1.6 s above the footer (the QR one only when the picture reached
+the clipboard). All wording is mine, for the owner to check. Verified on macOS: tests, renders of the notice, and a hover over
+the pinned window opens a tooltip above it; a real click on the pin toggles the window level. NOT verified: a real click on the
+copy buttons in the running app, the slide and fade by eye, whether the tooltip of the disabled Start button shows, and Windows.
+The pin's tooltip is "Keep this window above other apps".

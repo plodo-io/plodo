@@ -1364,6 +1364,8 @@ version = "2.0.0-dev.0"
 dependencies = [
  "arboard",
  "embed-resource",
+ "objc2",
+ "objc2-app-kit",
  "plodo-api",
  "plodo-core",
  "plodo-mock",

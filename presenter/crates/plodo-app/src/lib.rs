@@ -8,6 +8,7 @@ pub mod log;
 pub mod net;
 pub mod overlay_wire;
 pub mod persist;
+mod pin;
 pub mod qr;
 pub mod scenes;
 pub mod tray;

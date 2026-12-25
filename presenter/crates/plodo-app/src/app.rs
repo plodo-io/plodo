@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use plodo_core::app::placement::{Os, window_origin};
 use plodo_core::app::{DisplayInfo, Intent, State};
@@ -15,7 +16,7 @@ use rune::{
 use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 
 use crate::effects::dispatch;
-use crate::tray::{self, ToggleAction, ToggleInput, UpdateMenuState};
+use crate::tray::{self, Presence, ToggleAction, ToggleInput, UpdateMenuState};
 use crate::{log, scenes, view};
 
 /// Single-instance name and update application id.
@@ -106,15 +107,46 @@ pub fn quit(app: &AppHandle<State>) {
     app.quit();
 }
 
+/// How long "Code copied" stays.
+const COPY_NOTICE_SECONDS: f64 = 1.6;
+const COPY_WAKE: WakeKey = WakeKey::new(3);
+
+thread_local! {
+    /// The copy the notice is for, and when it goes.
+    static COPY_NOTICE: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
+}
+
+/// Takes the copy notice down when its time is up; a new copy starts the time again. True when it took it down.
+fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) -> bool {
+    let Some((_, n)) = s.copied() else {
+        COPY_NOTICE.with(|c| c.set(None));
+        tx.cancel_wake(COPY_WAKE);
+        return false;
+    };
+    let due = match COPY_NOTICE.with(Cell::get) {
+        Some((seen, due)) if seen == n => due,
+        _ => t + COPY_NOTICE_SECONDS,
+    };
+    COPY_NOTICE.with(|c| c.set(Some((n, due))));
+    if t >= due {
+        dispatch(s, Intent::CopyExpired, tx);
+        true
+    } else {
+        tx.wake_at_key(COPY_WAKE, due);
+        false
+    }
+}
+
 /// Rune's poll hook, at the start of every frame: while a session exists, the sample tick runs
 /// every half second; with none, nothing is armed.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // The logo's glint runs with or without a session; it needs no state.
     plodo_ui::components::glint::poll(t, tx);
+    let expired = expire_copy_notice(s, t, tx);
     if s.session().is_none() {
         LAST_SAMPLE.with(|l| l.set(None));
         tx.cancel_wake(SAMPLE_WAKE);
-        return false;
+        return expired;
     }
     let due = LAST_SAMPLE
         .with(Cell::get)
@@ -128,7 +160,7 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         due
     };
     tx.wake_at_key(SAMPLE_WAKE, next);
-    ran
+    ran || expired
 }
 
 /// The user's data folder for plodo: `LOCALAPPDATA` on Windows, `~/.local/share` elsewhere.
@@ -171,8 +203,54 @@ fn is_tooling_invocation(args: &[String]) -> bool {
     args.iter().any(|a| FLAGS.contains(&a.as_str()))
 }
 
+/// Whether the main window has the keyboard.
+static FOCUSED: AtomicBool = AtomicBool::new(false);
+
+/// What decides the Dock icon.
+static PRESENCE: Mutex<Presence> = Mutex::new(Presence::new());
+
+/// macOS: applies a change of `PRESENCE`. Elsewhere Rune ignores it.
+fn update_dock_icon(change: impl FnOnce(&mut Presence) -> Option<bool>) {
+    let changed = change(&mut PRESENCE.lock().unwrap_or_else(|e| e.into_inner()));
+    if let (Some(visible), Some(app)) = (changed, APP.get()) {
+        app.set_dock_icon(visible);
+        reapply_pin(app.clone());
+    }
+}
+
+/// How long macOS gets to finish switching the Dock icon before the window's settings are applied again.
+const POLICY_SETTLE: Duration = Duration::from_millis(300);
+
+/// A pinned window only joins other apps' full-screen Spaces when it is set up after the Dock icon is gone.
+fn reapply_pin(app: AppHandle<State>) {
+    if crate::pin::is_pinned() {
+        std::thread::spawn(move || {
+            std::thread::sleep(POLICY_SETTLE);
+            app.update(|_, _| crate::pin::reapply());
+        });
+    }
+}
+
+/// The window is about to be opened or hidden.
+fn window_shown(shown: bool) {
+    update_dock_icon(|p| p.window(shown));
+    // After a restart the pin is restored before there is a window, and opening it changes no icon.
+    if shown && let Some(app) = APP.get() {
+        reapply_pin(app.clone());
+    }
+}
+
+/// Called after every change of the model.
+pub(crate) fn model_changed(s: &State) {
+    // First the switch, so that `reapply_pin` sees it.
+    crate::pin::set(s.pinned);
+    update_dock_icon(|p| p.session(s.session().is_some()));
+    update_dock_icon(|p| p.pinned(s.pinned));
+}
+
 /// Close hides the window: with `keep_running` the app stays.
 fn on_close_request(_: &mut State, _: &mut Tx) -> CloseResponse {
+    window_shown(false);
     CloseResponse::Close
 }
 
@@ -180,6 +258,7 @@ fn on_close_request(_: &mut State, _: &mut Tx) -> CloseResponse {
 /// first process owns the single-instance name. An accessory app has no default: open here.
 fn on_reopen(_: &mut State, _has_visible_windows: bool, _: &mut Tx) -> bool {
     if let Some(app) = APP.get() {
+        window_shown(true);
         app.open();
     }
     true
@@ -203,9 +282,13 @@ pub fn build_app() -> App<State> {
     )
     .on_close_request(on_close_request)
     .on_quit(on_quit)
-    .on_reopen(on_reopen);
+    .on_reopen(on_reopen)
+    .on_window_focus(|e| {
+        FOCUSED.store(e.focused(), Ordering::Release);
+        crate::pin::refresh();
+    });
     let app = log::configure(app);
-    // macOS: no Dock icon; hidden title bar with the traffic lights inset, drawn by the view.
+    // macOS: starts without a Dock icon (`Presence` adds it); hidden title bar with the traffic lights inset, drawn by the view.
     // Windows and Linux keep the standard OS frame.
     #[cfg(target_os = "macos")]
     let app = app
@@ -241,14 +324,23 @@ fn toggle_window(
     let input = ToggleInput {
         window_exists,
         visible: window_exists && app.is_visible(),
+        // On Windows and Linux a click on the tray takes the focus away first, so it says nothing there.
+        // A pinned window cannot be covered, so a click on the tray hides it, unless it is minimized.
+        focused: !cfg!(target_os = "macos")
+            || FOCUSED.load(Ordering::Acquire)
+            || (crate::pin::is_pinned() && app.is_minimized() != Some(true)),
         tray_rect,
     };
     match tray::toggle(input) {
-        ToggleAction::Hide => app.hide(),
+        ToggleAction::Hide => {
+            window_shown(false);
+            app.hide();
+        }
         ToggleAction::Open { anchor } => {
             let handle = app.clone();
             // `displays()` answers on the UI thread only, so the placement is computed there.
             app.update(move |_, _| {
+                window_shown(true);
                 handle.set_position(origin_for(anchor));
                 match token {
                     Some(token) => handle.activate(token),
@@ -376,6 +468,7 @@ pub fn run() {
         on_ready_flag.store(true, Ordering::Release);
         // Development and screenshots: open the window at launch instead of waiting for a tray click.
         if let (Some(_), Some(app)) = (std::env::var_os("PLODO_SHOW_WINDOW"), APP.get()) {
+            window_shown(true);
             app.open();
         }
         let list = display_infos(&rune::displays());
@@ -469,6 +562,37 @@ mod tests {
             rt.state.histories.iter().all(|h| h.len() >= 3),
             "about 4 ticks in 2 s"
         );
+    }
+
+    #[test]
+    fn app_copy_notice_goes_away_by_itself() {
+        let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+        rt.frame(0.0);
+        plodo_core::app::apply(&mut rt.state, Intent::Copied(plodo_core::app::Copied::Qr));
+        run_for(&mut rt, 1.0);
+        assert!(rt.state.copied().is_some(), "still there after a second");
+        run_for(&mut rt, 2.0);
+        assert!(rt.state.copied().is_none());
+    }
+
+    #[test]
+    fn app_copy_notice_leaves_the_screen_with_and_without_a_session() {
+        for scene in ["setup-empty", "session-live"] {
+            let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+            rt.frame(0.0);
+            pose(&mut rt, scene);
+            plodo_core::app::apply(&mut rt.state, Intent::Copied(plodo_core::app::Copied::Qr));
+            let shown = |rt: &rune::Runtime<State>| {
+                rt.elements()
+                    .iter()
+                    .any(|e| !e.exiting && e.text.as_deref() == Some("QR code copied"))
+            };
+            rt.invalidate();
+            run_for(&mut rt, 0.5);
+            assert!(shown(&rt), "{scene}: shown");
+            run_for(&mut rt, 2.0);
+            assert!(!shown(&rt), "{scene}: gone");
+        }
     }
 
     #[test]

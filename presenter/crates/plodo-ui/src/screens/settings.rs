@@ -101,6 +101,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 tx.open_url(st::SETTINGS_ISSUE_URL).ok();
             },
         )
+        .help(st::ISSUE_TOOLTIP)
         .role("link"),
     );
 

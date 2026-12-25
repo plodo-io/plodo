@@ -39,11 +39,11 @@ pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/#/terms";
 /// Row label of the session id.
 pub const SESSION_ID_LABEL: &str = "Session ID";
 /// Tooltip of the id button and the copy button.
-pub const SESSION_COPY_TOOLTIP: &str = "Copy to clipboard";
-/// Tooltip of the open button.
+pub const SESSION_COPY_TOOLTIP: &str = "Copy session code";
 /// Tooltip of the button that copies the join QR code as a picture.
 pub const SESSION_QR_TOOLTIP: &str = "Copy QR code for your slides";
-pub const SESSION_OPEN_TOOLTIP: &str = "Open in browser";
+/// Tooltip of the open button.
+pub const SESSION_OPEN_TOOLTIP: &str = "Open the join page";
 /// Row label of the display select.
 pub const SESSION_SCREEN_LABEL: &str = "Screen";
 /// Row label of the celebration switch.
@@ -109,6 +109,34 @@ pub const SETTINGS_INVOLVED_EMOJI_2: &str = "\u{2764}";
 // OPEN: the three screens carry no text for these new elements; wording is mine.
 /// Marker on a stat card while the stream gap may have lost votes (B19).
 pub const VOTES_MAY_BE_MISSING: &str = "votes may be missing";
+
+// --- Tooltips and notices added in plodo's Rust app; the wording is ours. ---
+/// Tooltip of the pin button.
+pub const PIN_TOOLTIP: &str = "Keep this window above other apps";
+/// Tooltip of the session tab.
+pub const TAB_SESSION_TOOLTIP: &str = "Your session and its reactions";
+/// Tooltip of the settings tab.
+pub const TAB_SETTINGS_TOOLTIP: &str = "Screen, layout and about";
+/// Tooltip of an empty reaction slot.
+pub const SLOT_CHOOSE_TOOLTIP: &str = "Pick a reaction";
+/// Tooltip of a filled reaction slot.
+pub const SLOT_REMOVE_TOOLTIP: &str = "Remove this reaction";
+/// Tooltip of the start button.
+pub const START_TOOLTIP: &str = "Start a session with these reactions";
+/// Tooltip of the start button while nothing is chosen.
+pub const START_DISABLED_TOOLTIP: &str = "Pick a reaction first";
+/// Tooltip of the end button.
+pub const END_TOOLTIP: &str = "Stop collecting reactions";
+/// Tooltip of the display select.
+pub const SCREEN_TOOLTIP: &str = "Where the reactions appear";
+/// Tooltip of the issue button.
+pub const ISSUE_TOOLTIP: &str = "Report a bug or idea on GitHub";
+/// Tooltip of the dismiss button of a notice.
+pub const DISMISS_TOOLTIP: &str = "Hide this message";
+/// Notice after copying the session code.
+pub const COPIED_CODE: &str = "Code copied";
+/// Notice after copying the QR code.
+pub const COPIED_QR: &str = "QR code copied";
 
 /// Join page of a session (PlayingSession.vue:112-113).
 pub fn join_url(session_id: &str) -> String {

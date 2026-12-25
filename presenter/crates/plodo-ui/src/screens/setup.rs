@@ -52,7 +52,7 @@ fn slot(s: &State, i: usize, dispatch: Dispatch) -> El {
             square_button(
                 &key,
                 &format!("Remove {}", e.name),
-                None,
+                Some(st::SLOT_REMOVE_TOOLTIP),
                 Face::Emoji(EMOJI_PX),
                 emoji(e.id, EMOJI_PX).unwrap_or_else(|| el().size(EMOJI_PX, EMOJI_PX)),
                 true,
@@ -62,7 +62,7 @@ fn slot(s: &State, i: usize, dispatch: Dispatch) -> El {
         None => square_button(
             &key,
             &format!("Choose reaction {}", i + 1),
-            None,
+            Some(st::SLOT_CHOOSE_TOOLTIP),
             Face::Icon,
             icon(
                 Icons::Question,
@@ -154,7 +154,12 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         )),
         s.can_start(),
         go(dispatch, Intent::Start),
-    );
+    )
+    .help(if s.can_start() {
+        st::START_TOOLTIP
+    } else {
+        st::START_DISABLED_TOOLTIP
+    });
     let start = if s.can_start() {
         start.default_button()
     } else {

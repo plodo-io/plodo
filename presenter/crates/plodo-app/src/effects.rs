@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
-use plodo_core::app::{AppEffect, Intent, State, apply};
+use plodo_core::app::{AppEffect, Copied, Intent, State, apply};
 use rune::Tx;
 
 use crate::log;
@@ -91,18 +91,21 @@ pub fn clear_unhandled() {
 /// Applies an intent and carries out every effect, in order. Never panics, never blocks.
 pub fn dispatch(s: &mut State, intent: Intent, tx: &mut Tx) {
     for effect in apply(s, intent) {
-        carry_out(&effect, s, tx);
+        // What an effect found out goes back into the model (it asks for nothing further).
+        if let Some(next) = carry_out(&effect, s, tx) {
+            apply(s, next);
+        }
     }
+    crate::app::model_changed(s);
 }
 
-fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) {
+fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) -> Option<Intent> {
     match effect {
         AppEffect::CopyText(text) => tx.copy(text.as_str()),
-        AppEffect::CopyJoinQr(url) => {
-            if let Err(err) = crate::qr::copy_to_clipboard(&for_this_backend(url)) {
-                log::warn(&format!("could not copy the QR code: {err}"));
-            }
-        }
+        AppEffect::CopyJoinQr(url) => match crate::qr::copy_to_clipboard(&for_this_backend(url)) {
+            Ok(()) => return Some(Intent::Copied(Copied::Qr)),
+            Err(err) => log::warn(&format!("could not copy the QR code: {err}")),
+        },
         AppEffect::OpenUrl(url) => open_url(url, tx),
         _ => {
             if let Some(group) = group_of(effect) {
@@ -110,6 +113,7 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) {
             }
         }
     }
+    None
 }
 
 /// The join link is built for the production site; a QA or local backend has its own site, and a session code only exists there.

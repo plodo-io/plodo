@@ -105,16 +105,19 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         // `.buttons`: each button has `margin-bottom: 0.5rem`, and the row (not the last child) has
         // `margin-bottom: $block-spacing` = 1 rem (Bulma 0.7.5 buttons.sass).
         .mb(rem(0.5) + rem(1.0))
-        .child(pill_button(
-            "session-end",
-            PillVariant::Secondary,
-            st::SESSION_END,
-            Some(icon(Icons::SignOutAlt, ICON_PX, rune::Color::WHITE)),
-            true,
-            move |state: &mut State, tx: &mut Tx| {
-                dispatch(state, Intent::EndSession { now: now() }, tx);
-            },
-        ));
+        .child(
+            pill_button(
+                "session-end",
+                PillVariant::Secondary,
+                st::SESSION_END,
+                Some(icon(Icons::SignOutAlt, ICON_PX, rune::Color::WHITE)),
+                true,
+                move |state: &mut State, tx: &mut Tx| {
+                    dispatch(state, Intent::EndSession { now: now() }, tx);
+                },
+            )
+            .help(st::END_TOOLTIP),
+        );
 
     let mut cards = col().key("session-cards").w_full().gap(T.space.card_gap);
     let empty = RateHistory::new();

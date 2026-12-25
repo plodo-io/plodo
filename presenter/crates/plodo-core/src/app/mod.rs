@@ -79,6 +79,15 @@ impl SetupDraft {
     }
 }
 
+/// What a copy put on the clipboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copied {
+    /// The session code.
+    Code,
+    /// The picture of the join QR code.
+    Qr,
+}
+
 /// The state of the main window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -92,12 +101,17 @@ pub struct State {
     pub histories: Vec<RateHistory>,
     /// Show the celebration.
     pub celebrate: bool,
+    /// Whether the main window stays on top of other windows.
+    pub pinned: bool,
     /// Where the reactions are shown on the screen.
     pub layout: Layout,
     /// The soft glow in the emoji's colour at the screen edge where a reaction enters.
     pub glow: bool,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
+    /// What was just copied, and the count of copies so far.
+    copied: Option<Copied>,
+    copies: u32,
     displays: Vec<DisplayInfo>,
     /// The stored choice; kept while its display is unplugged.
     preferred: Option<DisplayKey>,
@@ -124,14 +138,27 @@ impl State {
             machine: SessionMachine::new(),
             histories: Vec::new(),
             celebrate: false,
+            pinned: false,
             layout: Layout::default(),
             glow: false,
             overlay_status: OverlayStatus::Ok,
+            copied: None,
+            copies: 0,
             displays: Vec::new(),
             preferred: None,
             chosen: None,
             clock: 0.0,
         }
+    }
+
+    /// What the notice says was copied, with a number that changes on every copy.
+    pub fn copied(&self) -> Option<(Copied, u32)> {
+        self.copied.map(|what| (what, self.copies))
+    }
+
+    fn note_copy(&mut self, what: Copied) {
+        self.copied = Some(what);
+        self.copies = self.copies.wrapping_add(1);
     }
 
     /// The known displays.
@@ -199,10 +226,16 @@ pub enum Intent {
     CopySessionId,
     /// Copy the join QR code (a picture) to the clipboard.
     CopyJoinQr,
+    /// Something reached the clipboard: say so.
+    Copied(Copied),
+    /// The notice has been up long enough.
+    CopyExpired,
     /// Open the join page.
     OpenJoinPage,
     /// The celebration switch.
     SetCelebrate(bool),
+    /// Keep the main window on top, or not.
+    SetPinned(bool),
     /// Choose where the reactions are shown.
     SetLayout(Layout),
     /// Switch the edge glow on or off (for every layout).
@@ -240,6 +273,8 @@ pub enum Intent {
 pub struct Restored {
     /// Saved celebration switch.
     pub celebrate: bool,
+    /// Saved "stay on top" switch.
+    pub pinned: bool,
     /// Saved layout of the reactions.
     pub layout: Layout,
     /// Saved edge glow switch.
@@ -294,7 +329,7 @@ pub enum AppEffect {
     CopyJoinQr(String),
     /// Open a URL in the browser.
     OpenUrl(String),
-    /// Save the preferences (celebrate, display, layout, glow).
+    /// Save the preferences (celebrate, pinned, display, layout, glow).
     SavePrefs,
     /// Save the session and token (the machine's Persist).
     SaveSession,
@@ -336,8 +371,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::CopySessionId => {
             if let Some(s) = state.machine.session() {
                 fx.push(AppEffect::CopyText(s.id.clone()));
+                state.note_copy(Copied::Code);
             }
         }
+        Intent::Copied(what) => state.note_copy(what),
+        Intent::CopyExpired => state.copied = None,
         Intent::CopyJoinQr => {
             if let Some(s) = state.machine.session() {
                 fx.push(AppEffect::CopyJoinQr(strings::join_url(&s.id)));
@@ -355,6 +393,10 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             } else if state.overlay_ok() {
                 fx.push(AppEffect::Overlay(OverlayCmd::Show));
             }
+            fx.push(AppEffect::SavePrefs);
+        }
+        Intent::SetPinned(on) => {
+            state.pinned = on;
             fx.push(AppEffect::SavePrefs);
         }
         Intent::SetLayout(layout) => {
@@ -503,6 +545,7 @@ fn reresolve(state: &mut State, fx: &mut Vec<AppEffect>) {
 
 fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
     state.celebrate = r.celebrate;
+    state.pinned = r.pinned;
     state.layout = r.layout;
     state.glow = r.glow;
     if (r.layout, r.glow) != (Layout::default(), false) {

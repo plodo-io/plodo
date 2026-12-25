@@ -14,7 +14,8 @@ pub const LOGO_ASPECT: f32 = 363.58 / 119.34;
 /// Illustration viewBox, width over height: 256 x 145.5.
 pub const ILLUSTRATION_ASPECT: f32 = 256.0 / 145.5;
 
-/// The icons of the app (Font Awesome 5 Free, CC-BY 4.0; see THIRD_PARTY_NOTICES.md).
+/// The icons of the app: Font Awesome 5 Free (CC-BY 4.0; see THIRD_PARTY_NOTICES.md), except the thumbtack, which is
+/// plodo's own drawing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icons {
     Bullhorn,
@@ -31,11 +32,12 @@ pub enum Icons {
     Question,
     Heart,
     Qrcode,
+    Thumbtack,
 }
 
 impl Icons {
-    /// All 14 icons, in the order of the plan's component table.
-    pub const ALL: [Icons; 14] = [
+    /// All 15 icons, in the order of the plan's component table.
+    pub const ALL: [Icons; 15] = [
         Icons::Bullhorn,
         Icons::Cog,
         Icons::Play,
@@ -50,6 +52,7 @@ impl Icons {
         Icons::Question,
         Icons::Heart,
         Icons::Qrcode,
+        Icons::Thumbtack,
     ];
 
     /// The icon's name as Font Awesome spells it.
@@ -69,6 +72,7 @@ impl Icons {
             Icons::Question => "question",
             Icons::Heart => "heart",
             Icons::Qrcode => "qrcode",
+            Icons::Thumbtack => "thumbtack",
         }
     }
 
@@ -88,10 +92,15 @@ impl Icons {
             Icons::Question => &QUESTION,
             Icons::Heart => &HEART,
             Icons::Qrcode => &QRCODE,
+            Icons::Thumbtack => &THUMBTACK,
         }
     }
 }
 
+static THUMBTACK: Icon = Icon::svg(
+    "plodo-thumbtack",
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M7 2h10v2h-2v6l3 3v2h-5v6l-1 3-1-3v-6H6v-2l3-3V4H7z"/></svg>"##,
+);
 static BULLHORN: Icon = Icon::svg(
     "fa-bullhorn",
     include_str!("../../../../assets/icons/solid/bullhorn.svg"),

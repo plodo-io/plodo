@@ -449,6 +449,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            pinned: false,
             celebrate: true,
             layout: Layout::default(),
             glow: false,
@@ -481,6 +482,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            pinned: false,
             celebrate: false,
             layout: Layout::default(),
             glow: false,
@@ -500,6 +502,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            pinned: false,
             celebrate: false,
             layout: Layout::default(),
             glow: false,
@@ -568,6 +571,7 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            pinned: false,
             celebrate: false,
             layout: Layout::BottomLeft,
             glow: true,
@@ -623,6 +627,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::NAN },
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
+            pinned: false,
             celebrate: true,
             layout: Layout::default(),
             glow: false,
@@ -638,6 +643,7 @@ fn all_intents() -> Vec<Intent> {
             t: f64::NAN,
         }),
         Intent::Restore(Restored {
+            pinned: false,
             celebrate: false,
             layout: Layout::default(),
             glow: false,
@@ -742,4 +748,48 @@ fn invariants(s: &State) {
     seen.sort();
     seen.dedup();
     assert_eq!(seen.len(), s.setup.chosen_count());
+}
+
+#[test]
+fn stay_on_top_is_saved_and_restored() {
+    let mut s = State::new();
+    assert!(!s.pinned, "off until asked for");
+    assert_eq!(
+        apply(&mut s, Intent::SetPinned(true)),
+        vec![AppEffect::SavePrefs]
+    );
+    assert!(s.pinned);
+    let mut restored = State::new();
+    apply(
+        &mut restored,
+        Intent::Restore(Restored {
+            celebrate: false,
+            pinned: true,
+            layout: Layout::default(),
+            glow: false,
+            display: None,
+            session: None,
+            now: 0,
+            t: 0.0,
+        }),
+    );
+    assert!(restored.pinned);
+}
+
+#[test]
+fn copying_the_code_says_so_until_it_expires() {
+    let mut s = running();
+    apply(&mut s, Intent::CopySessionId);
+    assert_eq!(s.copied(), Some((Copied::Code, 1)));
+    // Again restarts the notice, and the QR code replaces it (the app says so once the picture is there).
+    apply(&mut s, Intent::CopySessionId);
+    assert_eq!(s.copied(), Some((Copied::Code, 2)));
+    apply(&mut s, Intent::Copied(Copied::Qr));
+    assert_eq!(s.copied(), Some((Copied::Qr, 3)));
+    apply(&mut s, Intent::CopyExpired);
+    assert_eq!(s.copied(), None);
+    // Without a session nothing is copied.
+    let mut idle = State::new();
+    apply(&mut idle, Intent::CopySessionId);
+    assert_eq!(idle.copied(), None);
 }

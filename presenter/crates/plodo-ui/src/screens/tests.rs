@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Intent, Route, State, apply};
+use plodo_core::app::{Copied, Intent, Route, State, apply};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -150,6 +150,20 @@ fn tab_to(rt: &mut Runtime<State>, key: &str) {
         press(rt, Key::Tab);
     }
     panic!("Tab never reached {key}; focus is on {:?}", focused(rt));
+}
+
+/// The button is macOS only: elsewhere the shell has no way to pin the window yet.
+#[test]
+fn stay_on_top_button_toggles_and_is_only_on_macos() {
+    let mut rt = runtime(State::new(), (382.0, 674.0));
+    if !cfg!(target_os = "macos") {
+        assert!(!has(&rt, "pin"));
+        return;
+    }
+    click(&mut rt, "pin");
+    assert!(rt.state.pinned);
+    click(&mut rt, "pin");
+    assert!(!rt.state.pinned);
 }
 
 #[test]
@@ -409,5 +423,54 @@ fn screens_links_take_focus_and_open() {
             asked[0].starts_with(url.trim_end_matches('/')),
             "{key}: {asked:?}"
         );
+    }
+}
+
+#[test]
+fn every_control_has_a_tooltip() {
+    let mut states = poses();
+    let mut open_menu = State::new();
+    apply(&mut open_menu, Intent::OpenDropdown(0));
+    states.push(("setup-menu", open_menu));
+    for (name, state) in states {
+        let rt = runtime(state, SIZES[0]);
+        let bare: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                !e.exiting && ["button", "switch", "tab", "combobox", "menuitem"].contains(&e.role)
+            })
+            .filter(|e| e.help.as_deref().is_none_or(str::is_empty))
+            .map(|e| e.key)
+            .collect();
+        assert!(bare.is_empty(), "{name}: no tooltip on {bare:?}");
+    }
+}
+
+#[test]
+fn a_copy_shows_what_was_copied() {
+    let mut rt = runtime(session_live(), SIZES[0]);
+    assert!(!shows(&rt, st::COPIED_CODE));
+    click(&mut rt, "session-group-copy");
+    assert!(shows(&rt, st::COPIED_CODE));
+    let mut s = session_live();
+    apply(&mut s, Intent::Copied(Copied::Qr));
+    assert!(shows(&runtime(s, SIZES[0]), st::COPIED_QR));
+}
+
+/// The button itself, on every platform: the window only mounts it on macOS.
+#[test]
+fn pin_button_shows_and_toggles_the_switch() {
+    fn alone(s: &State, _: &mut Cx<State>) -> El {
+        rune::col()
+            .w_full()
+            .h_full()
+            .child(super::pin_button(s.pinned, recording))
+    }
+    let mut rt = Runtime::new(State::new(), alone, SIZES[0], Env::new(true, 1.0));
+    for on in [true, false] {
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "pin");
+        assert_eq!(rt.state.pinned, on);
     }
 }
