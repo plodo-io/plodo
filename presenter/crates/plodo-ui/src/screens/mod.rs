@@ -6,9 +6,9 @@
 
 use std::cell::Cell;
 
-use plodo_core::app::{Intent, Route, State, display};
+use plodo_core::app::{Copied, Intent, Route, State, display, strings};
 use rune::tok::TextStyle;
-use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Tx, col, el, row, text};
+use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Transition, Tx, col, el, row, text};
 
 use crate::components::button::outlined_button;
 use crate::components::emoji::emoji_inline;
@@ -225,13 +225,16 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
                         .wrap()
                         .grow(1.0),
                 )
-                .child(outlined_button(
-                    "notice-dismiss",
-                    NOTICE_DISMISS,
-                    None,
-                    true,
-                    go(dispatch, Intent::DismissNotice),
-                )),
+                .child(
+                    outlined_button(
+                        "notice-dismiss",
+                        NOTICE_DISMISS,
+                        None,
+                        true,
+                        go(dispatch, Intent::DismissNotice),
+                    )
+                    .help(strings::DISMISS_TOOLTIP),
+                ),
         );
     }
     live
@@ -242,6 +245,35 @@ pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
     let top = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.5);
     let bottom = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.5);
     (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
+}
+
+/// The small pill that says what went to the clipboard: it slides up above the footer and fades away again.
+fn copied_notice(what: Copied, bottom: f32) -> El {
+    let words = match what {
+        Copied::Code => strings::COPIED_CODE,
+        Copied::Qr => strings::COPIED_QR,
+    };
+    row()
+        .key("copied-layer")
+        .pin(Some(0.0), None, Some(0.0), Some(bottom))
+        .justify_center()
+        .raise()
+        .child(
+            row()
+                .key("copied")
+                .px(rem(1.0))
+                .py(rem(0.375))
+                .radius(T.radius.pill)
+                .fill(T.colors.success.color())
+                .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
+                .live_region(LiveRegion::Polite)
+                .child(
+                    text(words)
+                        .font(fonts::style(Role::Body))
+                        .color(Color::WHITE)
+                        .nowrap(),
+                ),
+        )
 }
 
 /// Label of the pin button.
@@ -386,6 +418,9 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         window = window.child(veil);
     }
     let mut window = window.child(bar_top).child(content).child(bar_bottom);
+    if let Some((what, _)) = s.copied() {
+        window = window.child(copied_notice(what, footer::FOOTER_HEIGHT + rem(0.75)));
+    }
     for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
         window = window.child(overlay);
     }

@@ -921,3 +921,10 @@ is pinned and open the app has NO Dock icon: a probe showed macOS keeps the wind
 otherwise. Verified on macOS with a temporary probe: level 26 under 27, visible over a full-screen test app, level 0 and Dock
 icon back when unpinned; it stayed through focus moving to plodo and back over that app, and came back after a restart. The on
 state was rendered in light and dark. NOT verified: a real click on the button in the app window, PowerPoint itself, or several displays. Windows has no button: no public Rune handle for the main window was found.
+
+Tooltips and copy notice (same branch, owner request): every button, switch, tab, select and reaction-menu item has a short
+tooltip (text links have none); "Copy to clipboard" became "Copy session code" and "Open in browser" became "Open the join
+page". Copying shows "Code copied" or "QR code copied" for 1.6 s above the footer (the QR one only when the picture reached
+the clipboard). All wording is mine, for the owner to check. Verified on macOS: tests, renders of the notice, and a hover over
+the pinned window opens a tooltip above it. NOT verified: a real click on the copy buttons in the running app, the slide and
+fade by eye, and Windows.

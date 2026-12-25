@@ -107,11 +107,40 @@ pub fn quit(app: &AppHandle<State>) {
     app.quit();
 }
 
+/// How long "Code copied" stays.
+const COPY_NOTICE_SECONDS: f64 = 1.6;
+const COPY_WAKE: WakeKey = WakeKey::new(3);
+
+thread_local! {
+    /// The copy the notice is for, and when it goes.
+    static COPY_NOTICE: Cell<Option<(u32, f64)>> = const { Cell::new(None) };
+}
+
+/// Takes the copy notice down when its time is up; a new copy starts the time again.
+fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) {
+    let Some((_, n)) = s.copied() else {
+        COPY_NOTICE.with(|c| c.set(None));
+        tx.cancel_wake(COPY_WAKE);
+        return;
+    };
+    let due = match COPY_NOTICE.with(Cell::get) {
+        Some((seen, due)) if seen == n => due,
+        _ => t + COPY_NOTICE_SECONDS,
+    };
+    COPY_NOTICE.with(|c| c.set(Some((n, due))));
+    if t >= due {
+        dispatch(s, Intent::CopyExpired, tx);
+    } else {
+        tx.wake_at_key(COPY_WAKE, due);
+    }
+}
+
 /// Rune's poll hook, at the start of every frame: while a session exists, the sample tick runs
 /// every half second; with none, nothing is armed.
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // The logo's glint runs with or without a session; it needs no state.
     plodo_ui::components::glint::poll(t, tx);
+    expire_copy_notice(s, t, tx);
     if s.session().is_none() {
         LAST_SAMPLE.with(|l| l.set(None));
         tx.cancel_wake(SAMPLE_WAKE);
@@ -531,6 +560,17 @@ mod tests {
             rt.state.histories.iter().all(|h| h.len() >= 3),
             "about 4 ticks in 2 s"
         );
+    }
+
+    #[test]
+    fn app_copy_notice_goes_away_by_itself() {
+        let mut rt = build_app().headless_runtime(CONTENT, Env::new(true, 1.0));
+        rt.frame(0.0);
+        plodo_core::app::apply(&mut rt.state, Intent::Copied(plodo_core::app::Copied::Qr));
+        run_for(&mut rt, 1.0);
+        assert!(rt.state.copied().is_some(), "still there after a second");
+        run_for(&mut rt, 2.0);
+        assert!(rt.state.copied().is_none());
     }
 
     #[test]

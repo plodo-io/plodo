@@ -86,6 +86,7 @@ pub fn dropdown<S: 'static>(
         let mut item = row()
             .key(format!("{key}-row{i}"))
             .role("menuitem")
+            .help(r.name.clone())
             .label(r.name)
             .focusable(true)
             .size(TILE, TILE)

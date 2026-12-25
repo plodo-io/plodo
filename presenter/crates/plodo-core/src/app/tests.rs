@@ -775,3 +775,21 @@ fn stay_on_top_is_saved_and_restored() {
     );
     assert!(restored.pinned);
 }
+
+#[test]
+fn copying_the_code_says_so_until_it_expires() {
+    let mut s = running();
+    apply(&mut s, Intent::CopySessionId);
+    assert_eq!(s.copied(), Some((Copied::Code, 1)));
+    // Again restarts the notice, and the QR code replaces it (the app says so once the picture is there).
+    apply(&mut s, Intent::CopySessionId);
+    assert_eq!(s.copied(), Some((Copied::Code, 2)));
+    apply(&mut s, Intent::Copied(Copied::Qr));
+    assert_eq!(s.copied(), Some((Copied::Qr, 3)));
+    apply(&mut s, Intent::CopyExpired);
+    assert_eq!(s.copied(), None);
+    // Without a session nothing is copied.
+    let mut idle = State::new();
+    apply(&mut idle, Intent::CopySessionId);
+    assert_eq!(idle.copied(), None);
+}

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Intent, Route, State, apply};
+use plodo_core::app::{Copied, Intent, Route, State, apply};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -424,4 +424,36 @@ fn screens_links_take_focus_and_open() {
             "{key}: {asked:?}"
         );
     }
+}
+
+#[test]
+fn every_control_has_a_tooltip() {
+    let mut states = poses();
+    let mut open_menu = State::new();
+    apply(&mut open_menu, Intent::OpenDropdown(0));
+    states.push(("setup-menu", open_menu));
+    for (name, state) in states {
+        let rt = runtime(state, SIZES[0]);
+        let bare: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                !e.exiting && ["button", "switch", "tab", "combobox", "menuitem"].contains(&e.role)
+            })
+            .filter(|e| e.help.as_deref().is_none_or(str::is_empty))
+            .map(|e| e.key)
+            .collect();
+        assert!(bare.is_empty(), "{name}: no tooltip on {bare:?}");
+    }
+}
+
+#[test]
+fn a_copy_shows_what_was_copied() {
+    let mut rt = runtime(session_live(), SIZES[0]);
+    assert!(!has(&rt, "copied"));
+    click(&mut rt, "session-group-copy");
+    assert!(shows(&rt, st::COPIED_CODE));
+    let mut s = session_live();
+    apply(&mut s, Intent::Copied(Copied::Qr));
+    assert!(shows(&runtime(s, SIZES[0]), st::COPIED_QR));
 }

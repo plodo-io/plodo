@@ -81,9 +81,15 @@ fn tab<S: 'static>(
                 inset: false,
             });
     }
+    let tooltip = if name == strings::TAB_SESSION {
+        strings::TAB_SESSION_TOOLTIP
+    } else {
+        strings::TAB_SETTINGS_TOOLTIP
+    };
     r.key(key)
         .role("tab")
         .label(name)
+        .help(tooltip)
         .a11y_selected(selected)
         .focusable(true)
         .press_on_return()

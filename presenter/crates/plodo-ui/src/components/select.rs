@@ -116,6 +116,7 @@ pub fn select_with<S: 'static>(
         .key(trigger_key.clone())
         .role("combobox")
         .label(name)
+        .help(strings::SCREEN_TOOLTIP)
         .a11y_value(shown.unwrap_or(strings::SCREEN_PLACEHOLDER))
         .has_popup(HasPopup::Listbox)
         .expanded(open)

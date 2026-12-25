@@ -79,6 +79,15 @@ impl SetupDraft {
     }
 }
 
+/// What a copy put on the clipboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copied {
+    /// The session code.
+    Code,
+    /// The picture of the join QR code.
+    Qr,
+}
+
 /// The state of the main window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -100,6 +109,9 @@ pub struct State {
     pub glow: bool,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
+    /// What was just copied, and the count of copies so far.
+    copied: Option<Copied>,
+    copies: u32,
     displays: Vec<DisplayInfo>,
     /// The stored choice; kept while its display is unplugged.
     preferred: Option<DisplayKey>,
@@ -130,11 +142,23 @@ impl State {
             layout: Layout::default(),
             glow: false,
             overlay_status: OverlayStatus::Ok,
+            copied: None,
+            copies: 0,
             displays: Vec::new(),
             preferred: None,
             chosen: None,
             clock: 0.0,
         }
+    }
+
+    /// What the notice says was copied, with a number that changes on every copy.
+    pub fn copied(&self) -> Option<(Copied, u32)> {
+        self.copied.map(|what| (what, self.copies))
+    }
+
+    fn note_copy(&mut self, what: Copied) {
+        self.copied = Some(what);
+        self.copies = self.copies.wrapping_add(1);
     }
 
     /// The known displays.
@@ -202,6 +226,10 @@ pub enum Intent {
     CopySessionId,
     /// Copy the join QR code (a picture) to the clipboard.
     CopyJoinQr,
+    /// Something reached the clipboard: say so.
+    Copied(Copied),
+    /// The notice has been up long enough.
+    CopyExpired,
     /// Open the join page.
     OpenJoinPage,
     /// The celebration switch.
@@ -343,8 +371,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::CopySessionId => {
             if let Some(s) = state.machine.session() {
                 fx.push(AppEffect::CopyText(s.id.clone()));
+                state.note_copy(Copied::Code);
             }
         }
+        Intent::Copied(what) => state.note_copy(what),
+        Intent::CopyExpired => state.copied = None,
         Intent::CopyJoinQr => {
             if let Some(s) = state.machine.session() {
                 fx.push(AppEffect::CopyJoinQr(strings::join_url(&s.id)));
