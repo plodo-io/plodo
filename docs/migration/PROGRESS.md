@@ -936,3 +936,12 @@ instead of the folder icon; a pinned window steps down while a dialog is open. N
 the owner to check). Windows and Linux keep Rune's dialogs with the new text. Verified: `cargo xtask ci`; a trial of the same
 script showed the icon. NOT verified: the dialogs from a real update in the built app, the layering over a pinned window, and
 Windows.
+
+## 2026-12-26: audience join screen (branch `join-redesign`)
+A join link joins by itself and shows one screen without the site menu; typing a code on the home page leads to the same reaction
+screen. A vote refused with 401/403 shows "session ended" (the audience has no stream, so this shows on the next tap); a vote 429
+is silent. Verified in Chromium against the local Worker: join, votes on the presenter stream, unknown code, ended after DELETE;
+connecting, join 429 and offline by request interception. NOT verified: a real phone, Safari, Firefox, a screen reader, the built
+site under its CSP headers.
+**Owner:** approve the new audience wording (proposed, not agreed); a server error on join shows the "check your internet
+connection" text; opening a join link now makes a Worker request on load (`ARCHITECTURE.md` says a page load costs none).

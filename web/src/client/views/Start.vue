@@ -1,13 +1,6 @@
 <template>
-  <!-- A direct link (/start/<code>, also the QR code) is for the audience: only the join card, with the code filled in. -->
-  <section v-if="id" id="join" class="session-page">
-    <div class="container">
-      <div class="join-panel glass">
-        <h1>Join the session</h1>
-        <SessionConnect :id="id" />
-      </div>
-    </div>
-  </section>
+  <!-- A direct link (/start/<code>, also the QR code) is for the audience: it joins by itself. -->
+  <JoinLink v-if="id" :id="id" />
 
   <div v-else>
     <section id="home" class="hero">
@@ -151,6 +144,7 @@
 
 <script setup lang="ts">
 import SessionConnect from "../components/SessionConnect.vue";
+import JoinLink from "../components/JoinLink.vue";
 import FeatureTile from "../components/FeatureTile.vue";
 import Faq from "../components/Faq.vue";
 import Emoji from "../components/Emoji.vue";
