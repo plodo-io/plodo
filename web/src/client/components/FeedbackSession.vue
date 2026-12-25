@@ -1,6 +1,6 @@
 <template>
   <template v-if="store.session != null">
-    <div class="vote-grid" :class="{ 'is-many': store.session.options.length > 4 }">
+    <div v-if="store.session.options.length > 0" class="vote-grid" :class="{ 'is-many': store.session.options.length > 4 }">
       <button
         v-for="(opt, i) in store.session.options"
         :key="opt"

@@ -1044,7 +1044,7 @@ video {
 .react .vote-button {
   height: auto;
   min-height: 0;
-  font-size: clamp(3rem, 11svh, 5rem);
+  font-size: clamp(2.6rem, 9svh, 5rem);
   overflow-wrap: anywhere;
   -webkit-user-select: none;
   user-select: none;
@@ -1157,15 +1157,19 @@ video {
   color: var(--ink-soft);
 }
 
+/* small phones: the tiles need the room more than the explanation does */
+@media (max-height: 700px) {
+  .react .lede {
+    display: none;
+  }
+}
+
 @media (max-height: 520px) {
   .join-top {
     padding-block: 0.4rem 0;
   }
   .react h1 {
     font-size: 1.4rem;
-  }
-  .react .lede {
-    display: none;
   }
   .react .vote-grid:not(.is-many) {
     grid-auto-flow: column;
