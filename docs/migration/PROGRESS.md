@@ -903,3 +903,10 @@ build, a local bundle holds both licence files, the Settings scene. NOT verified
 privacy policy (GitHub issues are public); a written assignment of the code from Lars Baunwall to thinkability ApS
 (the legal documents name the company); its CVR number, address and contact email for the terms and privacy pages. Consider serving the
 Quicksand font from the site itself instead of Google Fonts.
+
+## Dock icon and tray click (branch `dock-icon-and-tray-click`)
+Owner report: the window disappears under PowerPoint's presenter view. Owner chose a Dock icon (so it is in Cmd-Tab) while the
+window is open or a session runs, and a first tray click that brings a covered window forward instead of hiding it (macOS: hide
+only when the window has the keyboard; Windows and Linux unchanged). Verified on macOS: `cargo xtask ci`, and a bundle is
+`accessory` with the window hidden and `regular` with it open. NOT verified: the tray click itself, Cmd-Tab from a full-screen
+presenter view, and whether the overlay still draws over a full-screen slideshow while the app has a Dock icon.

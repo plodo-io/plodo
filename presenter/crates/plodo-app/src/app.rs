@@ -15,7 +15,7 @@ use rune::{
 use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 
 use crate::effects::dispatch;
-use crate::tray::{self, ToggleAction, ToggleInput, UpdateMenuState};
+use crate::tray::{self, Presence, ToggleAction, ToggleInput, UpdateMenuState};
 use crate::{log, scenes, view};
 
 /// Single-instance name and update application id.
@@ -171,8 +171,33 @@ fn is_tooling_invocation(args: &[String]) -> bool {
     args.iter().any(|a| FLAGS.contains(&a.as_str()))
 }
 
+/// Whether the main window has the keyboard.
+static FOCUSED: AtomicBool = AtomicBool::new(false);
+
+/// What decides the Dock icon.
+static PRESENCE: Mutex<Presence> = Mutex::new(Presence::new());
+
+/// macOS: applies a change of `PRESENCE`. Elsewhere Rune ignores it.
+fn update_dock_icon(change: impl FnOnce(&mut Presence) -> Option<bool>) {
+    let changed = change(&mut PRESENCE.lock().unwrap_or_else(|e| e.into_inner()));
+    if let (Some(visible), Some(app)) = (changed, APP.get()) {
+        app.set_dock_icon(visible);
+    }
+}
+
+/// The window is about to be opened or hidden.
+fn window_shown(shown: bool) {
+    update_dock_icon(|p| p.window(shown));
+}
+
+/// Called after every change of the model.
+pub(crate) fn session_running(running: bool) {
+    update_dock_icon(|p| p.session(running));
+}
+
 /// Close hides the window: with `keep_running` the app stays.
 fn on_close_request(_: &mut State, _: &mut Tx) -> CloseResponse {
+    window_shown(false);
     CloseResponse::Close
 }
 
@@ -180,6 +205,7 @@ fn on_close_request(_: &mut State, _: &mut Tx) -> CloseResponse {
 /// first process owns the single-instance name. An accessory app has no default: open here.
 fn on_reopen(_: &mut State, _has_visible_windows: bool, _: &mut Tx) -> bool {
     if let Some(app) = APP.get() {
+        window_shown(true);
         app.open();
     }
     true
@@ -203,7 +229,8 @@ pub fn build_app() -> App<State> {
     )
     .on_close_request(on_close_request)
     .on_quit(on_quit)
-    .on_reopen(on_reopen);
+    .on_reopen(on_reopen)
+    .on_window_focus(|e| FOCUSED.store(e.focused(), Ordering::Release));
     let app = log::configure(app);
     // macOS: no Dock icon; hidden title bar with the traffic lights inset, drawn by the view.
     // Windows and Linux keep the standard OS frame.
@@ -241,14 +268,20 @@ fn toggle_window(
     let input = ToggleInput {
         window_exists,
         visible: window_exists && app.is_visible(),
+        // On Windows and Linux a click on the tray takes the focus away first, so it says nothing there.
+        focused: !cfg!(target_os = "macos") || FOCUSED.load(Ordering::Acquire),
         tray_rect,
     };
     match tray::toggle(input) {
-        ToggleAction::Hide => app.hide(),
+        ToggleAction::Hide => {
+            window_shown(false);
+            app.hide();
+        }
         ToggleAction::Open { anchor } => {
             let handle = app.clone();
             // `displays()` answers on the UI thread only, so the placement is computed there.
             app.update(move |_, _| {
+                window_shown(true);
                 handle.set_position(origin_for(anchor));
                 match token {
                     Some(token) => handle.activate(token),
@@ -376,6 +409,7 @@ pub fn run() {
         on_ready_flag.store(true, Ordering::Release);
         // Development and screenshots: open the window at launch instead of waiting for a tray click.
         if let (Some(_), Some(app)) = (std::env::var_os("PLODO_SHOW_WINDOW"), APP.get()) {
+            window_shown(true);
             app.open();
         }
         let list = display_infos(&rune::displays());

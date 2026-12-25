@@ -136,6 +136,8 @@ pub struct ToggleInput {
     pub window_exists: bool,
     /// Whether the window is shown.
     pub visible: bool,
+    /// Whether the window has the keyboard, so the user is at it. A shown window can be covered by another app.
+    pub focused: bool,
     /// The tray icon's rectangle `[x, y, w, h]`, if the OS tells.
     pub tray_rect: Option<[i32; 4]>,
 }
@@ -143,7 +145,7 @@ pub struct ToggleInput {
 /// What a tray click does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToggleAction {
-    /// Hide the shown window.
+    /// Hide the window the user is at.
     Hide,
     /// Place the window next to `anchor` (the tray rectangle; `None`: centre of the work area) and
     /// show it. Also the answer before the window exists: the request waits for the window.
@@ -156,12 +158,48 @@ pub enum ToggleAction {
 /// The tray click decision. Total: every input has an answer, nothing can fail (B17).
 #[must_use]
 pub fn toggle(input: ToggleInput) -> ToggleAction {
-    if input.window_exists && input.visible {
+    if input.window_exists && input.visible && input.focused {
         ToggleAction::Hide
     } else {
         ToggleAction::Open {
             anchor: input.tray_rect,
         }
+    }
+}
+
+/// Whether the app has a Dock icon (and so a place in the app switcher): while its window is open or a session runs.
+/// The methods answer the new value when it changes.
+#[derive(Debug, Default)]
+pub struct Presence {
+    window: bool,
+    session: bool,
+}
+
+impl Presence {
+    /// Nothing open, no session.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            window: false,
+            session: false,
+        }
+    }
+
+    /// The window was opened or hidden.
+    pub fn window(&mut self, shown: bool) -> Option<bool> {
+        self.change(|p| p.window = shown)
+    }
+
+    /// A session exists, or no longer does.
+    pub fn session(&mut self, running: bool) -> Option<bool> {
+        self.change(|p| p.session = running)
+    }
+
+    fn change(&mut self, set: impl FnOnce(&mut Self)) -> Option<bool> {
+        let before = self.window || self.session;
+        set(self);
+        let after = self.window || self.session;
+        (before != after).then_some(after)
     }
 }
 
@@ -195,21 +233,43 @@ mod tests {
         let rect = Some([1700, 0, 24, 24]);
         for window_exists in [false, true] {
             for visible in [false, true] {
-                for tray_rect in [None, rect] {
-                    let got = toggle(ToggleInput {
-                        window_exists,
-                        visible,
-                        tray_rect,
-                    });
-                    let want = if window_exists && visible {
-                        ToggleAction::Hide
-                    } else {
-                        ToggleAction::Open { anchor: tray_rect }
-                    };
-                    assert_eq!(got, want, "{window_exists} {visible} {tray_rect:?}");
+                for focused in [false, true] {
+                    for tray_rect in [None, rect] {
+                        let got = toggle(ToggleInput {
+                            window_exists,
+                            visible,
+                            focused,
+                            tray_rect,
+                        });
+                        // Only a window the user is at is hidden: a covered one is brought forward.
+                        let want = if window_exists && visible && focused {
+                            ToggleAction::Hide
+                        } else {
+                            ToggleAction::Open { anchor: tray_rect }
+                        };
+                        assert_eq!(
+                            got, want,
+                            "{window_exists} {visible} {focused} {tray_rect:?}"
+                        );
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn dock_icon_shows_while_the_window_is_open_or_a_session_runs() {
+        let mut p = Presence::default();
+        assert_eq!(p.window(false), None, "starts without an icon");
+        assert_eq!(p.window(true), Some(true));
+        assert_eq!(p.session(true), None, "already shown");
+        assert_eq!(p.window(false), None, "the session keeps it");
+        assert_eq!(p.session(false), Some(false));
+        assert_eq!(
+            p.session(true),
+            Some(true),
+            "a restored session, window never opened"
+        );
     }
 
     #[test]
