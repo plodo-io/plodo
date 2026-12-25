@@ -179,6 +179,7 @@ mod tests {
         };
         let restored = Restored {
             celebrate: false,
+            pinned: false,
             layout: plodo_core::layout::Layout::default(),
             glow: false,
             display: None,

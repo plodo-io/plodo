@@ -167,12 +167,14 @@ pub fn toggle(input: ToggleInput) -> ToggleAction {
     }
 }
 
-/// Whether the app has a Dock icon (and so a place in the app switcher): while its window is open or a session runs.
+/// Whether the app has a Dock icon (and so a place in the app switcher): while its window is open or a session runs,
+/// but not while the open window is pinned on top: macOS would then keep it off other apps' full-screen Spaces.
 /// The methods answer the new value when it changes.
 #[derive(Debug, Default)]
 pub struct Presence {
     window: bool,
     session: bool,
+    pinned: bool,
 }
 
 impl Presence {
@@ -182,6 +184,7 @@ impl Presence {
         Self {
             window: false,
             session: false,
+            pinned: false,
         }
     }
 
@@ -195,10 +198,19 @@ impl Presence {
         self.change(|p| p.session = running)
     }
 
+    /// The window is to stay on top, or no longer.
+    pub fn pinned(&mut self, on: bool) -> Option<bool> {
+        self.change(|p| p.pinned = on)
+    }
+
+    fn icon(&self) -> bool {
+        (self.window || self.session) && !(self.window && self.pinned)
+    }
+
     fn change(&mut self, set: impl FnOnce(&mut Self)) -> Option<bool> {
-        let before = self.window || self.session;
+        let before = self.icon();
         set(self);
-        let after = self.window || self.session;
+        let after = self.icon();
         (before != after).then_some(after)
     }
 }
@@ -307,5 +319,21 @@ mod tests {
             // The version item is always there and never pickable.
             assert_eq!(items[2], action(ID_VERSION, "plodo v2.0.0", false));
         }
+    }
+
+    #[test]
+    fn no_dock_icon_while_a_pinned_window_is_open() {
+        // macOS keeps the windows of an app with a Dock icon off other apps' full-screen Spaces.
+        let mut p = Presence::default();
+        assert_eq!(p.window(true), Some(true));
+        assert_eq!(p.pinned(true), Some(false));
+        assert_eq!(p.session(true), None, "still pinned and open");
+        assert_eq!(
+            p.window(false),
+            Some(true),
+            "closed: the session brings the icon back"
+        );
+        assert_eq!(p.window(true), Some(false));
+        assert_eq!(p.pinned(false), Some(true));
     }
 }

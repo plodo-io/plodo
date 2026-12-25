@@ -92,6 +92,8 @@ pub struct State {
     pub histories: Vec<RateHistory>,
     /// Show the celebration.
     pub celebrate: bool,
+    /// Whether the main window stays on top of other windows.
+    pub pinned: bool,
     /// Where the reactions are shown on the screen.
     pub layout: Layout,
     /// The soft glow in the emoji's colour at the screen edge where a reaction enters.
@@ -124,6 +126,7 @@ impl State {
             machine: SessionMachine::new(),
             histories: Vec::new(),
             celebrate: false,
+            pinned: false,
             layout: Layout::default(),
             glow: false,
             overlay_status: OverlayStatus::Ok,
@@ -203,6 +206,8 @@ pub enum Intent {
     OpenJoinPage,
     /// The celebration switch.
     SetCelebrate(bool),
+    /// Keep the main window on top, or not.
+    SetPinned(bool),
     /// Choose where the reactions are shown.
     SetLayout(Layout),
     /// Switch the edge glow on or off (for every layout).
@@ -240,6 +245,8 @@ pub enum Intent {
 pub struct Restored {
     /// Saved celebration switch.
     pub celebrate: bool,
+    /// Saved "stay on top" switch.
+    pub pinned: bool,
     /// Saved layout of the reactions.
     pub layout: Layout,
     /// Saved edge glow switch.
@@ -294,7 +301,7 @@ pub enum AppEffect {
     CopyJoinQr(String),
     /// Open a URL in the browser.
     OpenUrl(String),
-    /// Save the preferences (celebrate, display, layout, glow).
+    /// Save the preferences (celebrate, pinned, display, layout, glow).
     SavePrefs,
     /// Save the session and token (the machine's Persist).
     SaveSession,
@@ -355,6 +362,10 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             } else if state.overlay_ok() {
                 fx.push(AppEffect::Overlay(OverlayCmd::Show));
             }
+            fx.push(AppEffect::SavePrefs);
+        }
+        Intent::SetPinned(on) => {
+            state.pinned = on;
             fx.push(AppEffect::SavePrefs);
         }
         Intent::SetLayout(layout) => {
@@ -503,6 +514,7 @@ fn reresolve(state: &mut State, fx: &mut Vec<AppEffect>) {
 
 fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
     state.celebrate = r.celebrate;
+    state.pinned = r.pinned;
     state.layout = r.layout;
     state.glow = r.glow;
     if (r.layout, r.glow) != (Layout::default(), false) {

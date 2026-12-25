@@ -913,3 +913,11 @@ click). NOT verified: a real tray click and Cmd-Tab over PowerPoint's presenter 
 accessory to regular at run time, and over PowerPoint in its own full-screen Space.
 Known limit: with the window closed during a session the Dock icon stays and clicking it opens the window, but Cmd-Tab only
 activates the app (no reopen is sent, and Rune has no app-activation hook that was found).
+
+"Stay on top" (same branch, owner request): a pin button at the right of the tab bar (my placement and my own thumbtack
+drawing; label "Stay on top"), saved in the preferences, macOS only. The window goes to level 26, just under the overlay (27),
+on every Space; set through `objc2-app-kit` (`plodo-app/src/pin.rs`) because Rune stops at the floating level. While the window
+is pinned and open the app has NO Dock icon: a probe showed macOS keeps the window off another app's full-screen Space
+otherwise. Verified on macOS with a temporary probe: level 26 under 27, visible over a full-screen test app, level 0 and Dock
+icon back when unpinned. NOT verified: a real click on the button in the app window, PowerPoint itself, several displays, and
+restoring the pin after a restart on the live app. Windows has no button: Rune exposes no way to pin the main window there.

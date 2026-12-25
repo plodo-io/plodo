@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use plodo_core::app::placement::{Os, window_origin};
 use plodo_core::app::{DisplayInfo, Intent, State};
@@ -182,6 +183,20 @@ fn update_dock_icon(change: impl FnOnce(&mut Presence) -> Option<bool>) {
     let changed = change(&mut PRESENCE.lock().unwrap_or_else(|e| e.into_inner()));
     if let (Some(visible), Some(app)) = (changed, APP.get()) {
         app.set_dock_icon(visible);
+        reapply_pin(app.clone());
+    }
+}
+
+/// How long macOS gets to finish switching the Dock icon before the window's settings are applied again.
+const POLICY_SETTLE: Duration = Duration::from_millis(300);
+
+/// A pinned window only joins other apps' full-screen Spaces when it is set up after the Dock icon is gone.
+fn reapply_pin(app: AppHandle<State>) {
+    if crate::pin::is_pinned() {
+        std::thread::spawn(move || {
+            std::thread::sleep(POLICY_SETTLE);
+            app.update(|_, _| crate::pin::refresh());
+        });
     }
 }
 
@@ -191,8 +206,11 @@ fn window_shown(shown: bool) {
 }
 
 /// Called after every change of the model.
-pub(crate) fn session_running(running: bool) {
-    update_dock_icon(|p| p.session(running));
+pub(crate) fn model_changed(s: &State) {
+    // First the switch, so that `reapply_pin` sees it.
+    crate::pin::set(s.pinned);
+    update_dock_icon(|p| p.session(s.session().is_some()));
+    update_dock_icon(|p| p.pinned(s.pinned));
 }
 
 /// Close hides the window: with `keep_running` the app stays.
@@ -230,7 +248,10 @@ pub fn build_app() -> App<State> {
     .on_close_request(on_close_request)
     .on_quit(on_quit)
     .on_reopen(on_reopen)
-    .on_window_focus(|e| FOCUSED.store(e.focused(), Ordering::Release));
+    .on_window_focus(|e| {
+        FOCUSED.store(e.focused(), Ordering::Release);
+        crate::pin::refresh();
+    });
     let app = log::configure(app);
     // macOS: starts without a Dock icon (`Presence` adds it); hidden title bar with the traffic lights inset, drawn by the view.
     // Windows and Linux keep the standard OS frame.
@@ -269,7 +290,10 @@ fn toggle_window(
         window_exists,
         visible: window_exists && app.is_visible(),
         // On Windows and Linux a click on the tray takes the focus away first, so it says nothing there.
-        focused: !cfg!(target_os = "macos") || FOCUSED.load(Ordering::Acquire),
+        // A pinned window cannot be covered, so a click on the tray hides it.
+        focused: !cfg!(target_os = "macos")
+            || FOCUSED.load(Ordering::Acquire)
+            || crate::pin::is_pinned(),
         tray_rect,
     };
     match tray::toggle(input) {

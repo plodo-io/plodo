@@ -244,6 +244,44 @@ pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
     (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
 }
 
+/// Label of the pin button.
+pub const STAY_ON_TOP: &str = "Stay on top";
+
+/// The "stay on top" toggle, at the right end of the tab bar: accent blue and filled when on.
+fn pin_button(on: bool, dispatch: Dispatch) -> El {
+    const SIZE: f32 = 26.0;
+    let colour = if on {
+        T.colors.primary.color()
+    } else {
+        T.colors.muted.color()
+    };
+    let mut b = el()
+        .key("pin")
+        .pin(
+            None,
+            Some(tabs::BAR_TOP + (tabs::BAR_HEIGHT - SIZE) / 2.0),
+            Some(8.0),
+            None,
+        )
+        .size(SIZE, SIZE)
+        .items_center()
+        .justify_center()
+        .radius(T.radius.pill)
+        .role("switch")
+        .label(STAY_ON_TOP)
+        .help(STAY_ON_TOP)
+        .checked(on)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
+        .on_press(go(dispatch, Intent::SetPinned(!on)))
+        .child(icon(Icons::Thumbtack, ICON_PX, colour));
+    if on {
+        b = b.fill(glass::ink((46, 49, 146, 34), (143, 169, 255, 60)));
+    }
+    b
+}
+
 /// The whole window: tab bar, notice line, the scrollable screen of `s.route`, footer.
 ///
 /// `dispatch` is called for every state change, inside a handler.
@@ -333,6 +371,12 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .raise()
         .child(footer("footer", logo(LOGO_PX), pill, reduced));
+    // macOS only for now: elsewhere the shell cannot pin the window.
+    let bar_top = if cfg!(target_os = "macos") {
+        bar_top.child(pin_button(s.pinned, dispatch))
+    } else {
+        bar_top
+    };
     let mut window = glass::window_surface(
         col().key("root").w_full().h_full(),
         T.colors.bg.color(),

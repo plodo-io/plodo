@@ -93,7 +93,7 @@ pub fn dispatch(s: &mut State, intent: Intent, tx: &mut Tx) {
     for effect in apply(s, intent) {
         carry_out(&effect, s, tx);
     }
-    crate::app::session_running(s.session().is_some());
+    crate::app::model_changed(s);
 }
 
 fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) {

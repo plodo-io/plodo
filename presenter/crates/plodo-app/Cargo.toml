@@ -28,6 +28,11 @@ tiny-skia = "0.12"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 # R5-2: SupervisorConfig::product and the installer dispatch exist only with `win-install`.
+# "Stay on top" sets the window level, which Rune cannot do above the floating one. Both crates are Rune's own.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSPanel", "NSResponder", "NSWindow"] }
+
 [target.'cfg(windows)'.dependencies]
 rune-update = { workspace = true, features = ["win-install"] }
 

@@ -23,7 +23,7 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `session`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -31,6 +31,8 @@ pub struct WindowPlacement {
 pub struct Prefs {
     /// Celebration on or off.
     pub celebrate: bool,
+    /// Whether the main window stays on top.
+    pub pinned: bool,
     /// The chosen display.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display: Option<DisplayKey>,
@@ -306,6 +308,7 @@ mod persist_tests {
     fn persist_keys_and_display_round_trip() {
         let prefs = Prefs {
             celebrate: true,
+            pinned: false,
             display: Some(DisplayKey {
                 name: "DP-1".into(),
                 position: (-1920, 0),
@@ -330,6 +333,7 @@ mod persist_tests {
                 "display",
                 "glow",
                 "layout",
+                "pinned",
                 "session",
                 "window"
             ]

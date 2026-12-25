@@ -152,6 +152,20 @@ fn tab_to(rt: &mut Runtime<State>, key: &str) {
     panic!("Tab never reached {key}; focus is on {:?}", focused(rt));
 }
 
+/// The button is macOS only: elsewhere the shell has no way to pin the window yet.
+#[test]
+fn stay_on_top_button_toggles_and_is_only_on_macos() {
+    let mut rt = runtime(State::new(), (382.0, 674.0));
+    if !cfg!(target_os = "macos") {
+        assert!(!has(&rt, "pin"));
+        return;
+    }
+    click(&mut rt, "pin");
+    assert!(rt.state.pinned);
+    click(&mut rt, "pin");
+    assert!(!rt.state.pinned);
+}
+
 #[test]
 fn poses_state_dependent_parts() {
     for size in SIZES {
