@@ -944,4 +944,4 @@ is silent. Verified in Chromium against the local Worker: join, votes on the pre
 connecting, join 429 and offline by request interception. NOT verified: a real phone, Safari, Firefox, a screen reader, the built
 site under its CSP headers.
 **Owner:** approve the new audience wording (proposed, not agreed); a server error on join shows the "check your internet
-connection" text; opening a join link now makes a Worker request on load (`ARCHITECTURE.md` says a page load costs none).
+connection" text; opening a join link now makes a Worker request on load (`ARCHITECTURE.md` updated to say so).
