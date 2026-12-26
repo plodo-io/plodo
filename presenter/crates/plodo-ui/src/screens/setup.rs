@@ -70,7 +70,7 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
                     .child(
                         text((n + 1).to_string())
                             .font(fonts::style(Role::Tag))
-                            .color(rune::Color::WHITE),
+                            .color(T.colors.surface.color()),
                     ),
             );
     }

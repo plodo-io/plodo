@@ -350,8 +350,12 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             }
         }
         Intent::PressSlot(slot) => {
-            if let Some(cell) = state.setup.slots.get_mut(slot) {
-                *cell = None; // pressing an empty slot changes nothing
+            // Pressing an empty slot changes nothing. The later picks move up, so the slots stay in pick order.
+            if let Some(rest) = state.setup.slots.get_mut(slot..)
+                && rest.first().is_some_and(Option::is_some)
+            {
+                rest[0] = None;
+                rest.rotate_left(1);
             }
         }
         Intent::ResetDraft => state.setup = SetupDraft::default(),

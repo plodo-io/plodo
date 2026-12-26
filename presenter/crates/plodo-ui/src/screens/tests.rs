@@ -270,6 +270,14 @@ fn a_reaction_is_picked_and_unpicked_in_place() {
     click(&mut rt, "setup-emoji2");
     assert_eq!(rt.state.setup.chosen_ids(), ids[1..]);
     assert_eq!(recorded().last(), Some(&Intent::PressSlot(0)));
+    // A later pick comes after the one that stayed.
+    click(&mut rt, "setup-emoji5");
+    let ids = vec![PALETTE[0].id.to_string(), PALETTE[5].id.to_string()];
+    assert_eq!(rt.state.setup.chosen_ids(), ids);
+    // Space toggles a tile too.
+    tab_to(&mut rt, "setup-emoji5");
+    press(&mut rt, Key::Text(" ".into()));
+    assert_eq!(rt.state.setup.chosen_ids(), ids[..1]);
 }
 
 #[test]
