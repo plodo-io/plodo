@@ -840,28 +840,7 @@ video {
   flex-wrap: wrap;
 }
 
-/* ---- the audience (session) page ------------------------------------------------------------------------------ */
-
-.session-page {
-  padding-top: clamp(6rem, 12vw, 8rem);
-  padding-bottom: 3rem;
-}
-
-.session-card {
-  width: min(100%, 30rem);
-  margin: 0 auto;
-  padding: clamp(1.25rem, 4vw, 2rem);
-  text-align: center;
-}
-
-.session-card h1 {
-  font-size: clamp(1.8rem, 6vw, 2.4rem);
-}
-
-.session-card .lede {
-  color: var(--ink-soft);
-  margin-bottom: 1.5rem;
-}
+/* ---- the vote buttons (the audience screen, and the small phones on the home page) ------------------------------ */
 
 .vote-grid {
   display: grid;
@@ -897,11 +876,8 @@ video {
   }
 }
 
-/* Short landscape phones: keep all three buttons and the footer on screen. */
+/* Short landscape phones: keep all three buttons on screen. */
 @media (max-height: 520px) {
-  .session-page {
-    padding-top: 5rem;
-  }
   .vote-button {
     height: 4rem;
     font-size: 2.2rem;
@@ -940,26 +916,309 @@ video {
   }
 }
 
-.session-foot {
-  margin-top: 1.75rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--hairline);
-  color: var(--ink-faint);
-  font-size: 0.95rem;
+/* ---- the audience: join link and reaction screen (no site menu) ------------------------------------------------ */
+
+/* index.html and App.vue both have #app; both must follow the phone's visible height here. */
+#app.is-focused,
+#app:has(> #app.is-focused) {
+  min-height: 100vh;
+  min-height: 100dvh;
 }
 
-.session-foot code {
-  padding: 0.15rem 0.55rem;
-  border-radius: 8px;
-  background: var(--field);
-  color: var(--ink);
+.is-focused > .main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.join-top {
+  display: flex;
+  justify-content: center;
+  padding: max(0.9rem, env(safe-area-inset-top)) 1rem 0.5rem;
+}
+
+.join-top img {
+  height: 26px;
+  width: auto;
+}
+
+.join-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: min(100% - 2rem, 30rem);
+  margin-inline: auto;
+  padding-block: 0.5rem;
+  text-align: center;
+}
+
+.join-stage h1 {
+  font-size: clamp(1.8rem, 8vw, 2.4rem);
+  margin-bottom: 0.25em;
+}
+
+/* focused by script when the screen changes, for screen readers; not something to show a ring around */
+.join-stage h1:focus {
+  outline: none;
+}
+
+.join-stage p {
+  color: var(--ink-soft);
+}
+
+.join-card {
+  padding: clamp(1.5rem, 6vw, 2.25rem);
+}
+
+.join-card .button {
+  width: 100%;
+}
+
+.join-card .code-input {
+  font-size: clamp(1.8rem, 9vw, 2.6rem);
+  letter-spacing: 0.12em;
+}
+
+.join-mark {
+  display: block;
+  font-size: 3.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.join-loader {
+  display: flex;
+  justify-content: center;
+  gap: 0.9rem;
+  font-size: 2.8rem;
+  margin-bottom: 1.5rem;
+}
+
+.join-loader .emoji {
+  animation: hop 900ms ease-in-out infinite;
+}
+
+.join-loader .emoji:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.join-loader .emoji:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes hop {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-0.9rem);
+  }
+}
+
+.join-code {
   font: 700 0.95rem var(--font-mono);
   letter-spacing: 0.08em;
+  color: var(--ink);
+  background: var(--field);
+  padding: 0.15rem 0.55rem;
+  border-radius: 8px;
+  white-space: nowrap;
 }
 
-.session-foot .button {
-  margin-top: 1rem;
-  width: 100%;
+/* one to three emoji (what the presenter app offers): big tiles that share the height of the phone */
+.react {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.react .vote-grid {
+  flex: 1;
+  grid-auto-rows: minmax(4.75rem, 1fr);
+  max-height: 34rem;
+  margin-block: auto;
+}
+
+.react .vote-button {
+  height: auto;
+  min-height: 0;
+  font-size: clamp(2.6rem, 9svh, 5rem);
+  overflow-wrap: anywhere;
+  -webkit-user-select: none;
+  user-select: none;
+  animation: arrive 420ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
+  animation-delay: calc(var(--i) * 70ms);
+}
+
+/* more than the app offers today (the API takes up to 64) */
+.react .vote-grid.is-many {
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  grid-auto-rows: 6rem;
+  max-height: none;
+}
+
+.react .vote-grid.is-many .vote-button {
+  font-size: 2.6rem;
+}
+
+.react .vote-button.is-pressed {
+  transform: scale(0.93);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+.react-sent {
+  min-height: 1.6em;
+  margin: 0.75rem 0 0;
+  font-weight: 600;
+}
+
+.react-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.quiet-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: 600 0.95rem var(--font-body);
+  cursor: pointer;
+}
+
+.quiet-button:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.burst {
+  position: absolute;
+  z-index: 1;
+  left: var(--from);
+  top: 30%;
+  font-size: var(--size);
+  pointer-events: none;
+  animation: burst 900ms cubic-bezier(0.22, 0.6, 0.3, 1) var(--delay) both;
+}
+
+@keyframes burst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.2);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -20px) scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--drift)), var(--lift)) scale(0.8) rotate(var(--tilt));
+  }
+}
+
+.join-foot {
+  padding: 0.25rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.join-foot a {
+  display: inline-block;
+  padding: 0.35rem 0.5rem;
+}
+
+.join-foot nav {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+
+.join-foot nav a {
+  color: var(--ink-soft);
+}
+
+/* small phones: the tiles need the room more than the explanation does */
+@media (max-height: 700px) {
+  .react .lede {
+    display: none;
+  }
+}
+
+@media (max-height: 520px) {
+  .join-top {
+    padding-block: 0.4rem 0;
+  }
+  .react h1 {
+    font-size: 1.4rem;
+  }
+  .react .vote-grid:not(.is-many) {
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    grid-template-columns: none;
+    grid-auto-rows: minmax(5rem, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .join-loader .emoji,
+  .react .vote-button {
+    animation: none;
+  }
+  .react .vote-button,
+  .react .vote-button.is-pressed,
+  .react .vote-button:hover {
+    transform: none;
+    transition: none;
+  }
+  /* no flying: the emoji shows in place and fades */
+  .burst {
+    top: 0.4rem;
+    animation: fade 900ms linear both;
+    transform: translateX(-50%);
+  }
+  .burst ~ .burst {
+    display: none;
+  }
+}
+
+@keyframes fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ---- privacy -------------------------------------------------------------------------------------------------- */

@@ -1,9 +1,30 @@
 //! "Stay on top": the main window above every other window, just below the celebration overlay. macOS only; Rune's own
 //! always-on-top stops at the floating level, which a slideshow can be above.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static PINNED: AtomicBool = AtomicBool::new(false);
+/// How many dialogs are open: a pinned window would hide them.
+static HELD: AtomicUsize = AtomicUsize::new(0);
+
+/// Takes a pinned window down while a dialog is open (`true`), and puts it back when the dialog closes.
+pub fn hold(open: bool) {
+    if open {
+        HELD.fetch_add(1, Ordering::AcqRel);
+    } else {
+        HELD.fetch_sub(1, Ordering::AcqRel);
+    }
+    refresh();
+}
+
+/// Whether the window is to be above the others now.
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only macOS raises it")
+)]
+fn raised() -> bool {
+    is_pinned() && HELD.load(Ordering::Acquire) == 0
+}
 
 /// Whether the window is to stay on top.
 #[must_use]
@@ -42,7 +63,7 @@ fn apply(anew: bool) {
     };
     // The overlay is at Rune's `AboveOverlays`, level 27.
     const PINNED_LEVEL: isize = 26;
-    let (level, behavior) = if is_pinned() {
+    let (level, behavior) = if raised() {
         (
             PINNED_LEVEL,
             // Every Space, full-screen ones included.
@@ -73,3 +94,24 @@ fn apply(anew: bool) {
 /// Elsewhere there is no button, so nothing to apply.
 #[cfg(not(target_os = "macos"))]
 fn apply(_anew: bool) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dialog_holds_a_pinned_window_down_until_the_last_one_closes() {
+        // No window exists off the main thread, so only the switch is seen here.
+        set(true);
+        assert!(raised());
+        hold(true);
+        hold(true);
+        hold(false);
+        assert!(!raised(), "one dialog is still open");
+        assert!(is_pinned(), "the user's switch is unchanged");
+        hold(false);
+        assert!(raised());
+        set(false);
+        assert!(!raised());
+    }
+}

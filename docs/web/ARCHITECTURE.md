@@ -48,8 +48,8 @@ Prices as on developers.cloudflare.com when this was written; the Workers Paid p
 | SQLite rows written / read | 50 M / 25 B a month | $1.00 / $0.001 per million |
 
 An open stream keeps its object active, so a presenter costs **450 GB-s per hour** (0.125 GB for 3,600 s): the included allowance is about
-888 presenter-hours a month. A page load costs no Worker request; create, join, vote and stream connect are one Worker request and one
-object request each; `/v1/app/latest` is one Worker request and no object request (edge cache).
+888 presenter-hours a month. A page load costs no Worker request, but opening a join link joins at once; create, join, vote and stream
+connect are one Worker request and one object request each; `/v1/app/latest` is one Worker request and no object request (edge cache).
 
 A 500-person talk of one hour with 2,000 votes: about 3,000 Worker requests, 2,500 object requests, 450 GB-s, a handful of row
 writes (the audience is not stored): inside the included allowances. Idle cost is zero: with no stream the object is evicted within

@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import Icon from "./Icon.vue";
 import { CODE_LENGTH, formatCode } from "../lib/code";
 import { useSessionStore } from "../stores/session";
@@ -35,6 +35,7 @@ const busy = ref(false);
 const ready = computed(() => code.value.length === CODE_LENGTH);
 const store = useSessionStore();
 const router = useRouter();
+const route = useRoute();
 
 watch(() => props.id, (id) => (code.value = formatCode(id ?? "")));
 
@@ -48,7 +49,11 @@ async function joinSession() {
   if (!ready.value || busy.value) return;
   busy.value = true;
   try {
-    if (await store.join(code.value)) await router.push({ name: "Session", params: { id: code.value } });
+    // On the screen of a join link the code replaces the link's, so Back does not return to the dead one.
+    const fromLink = route.name === "Start" && !!route.params.id;
+    if (await store.join(code.value, fromLink)) {
+      await router[fromLink ? "replace" : "push"]({ name: "Session", params: { id: code.value } });
+    }
   } finally {
     busy.value = false;
   }

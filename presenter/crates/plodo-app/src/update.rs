@@ -233,6 +233,11 @@ pub enum Action {
     },
 }
 
+/// The answer to a check that found nothing.
+fn up_to_date() -> String {
+    format!("You're up to date\n\nplodo {VERSION} is the newest version.")
+}
+
 fn info(text: impl Into<String>) -> Action {
     Action::Notice {
         error: false,
@@ -287,7 +292,7 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
                 acts.push(Action::AskInstall(version.clone()));
             } else if !silent {
                 acts.push(info(format!(
-                    "plodo v{version} is available. You can update after your session."
+                    "Update available\n\nplodo {version} is out. You can update after your session."
                 )));
             }
             next.state = UpdateState::Available(version);
@@ -295,26 +300,28 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
         (UpdateState::Checking, Event::NothingNew { silent }) => {
             next.state = UpdateState::UpToDate;
             if !silent {
-                acts.push(info("plodo is up to date."));
+                acts.push(info(up_to_date()));
             }
         }
         (UpdateState::Checking, Event::CheckFailed { reason, silent }) => {
             if !silent {
-                acts.push(error(format!("Could not check for updates: {reason}")));
+                acts.push(error(format!("Could not check for updates\n\nCheck your internet connection and try again. ({reason})")));
             }
             next.state = UpdateState::Failed(reason);
         }
         (UpdateState::Available(v), Event::CheckRequested { silent: false }) => {
             if session {
                 acts.push(info(format!(
-                    "plodo v{v} is available. You can update after your session."
+                    "Update available\n\nplodo {v} is out. You can update after your session."
                 )));
             } else {
                 acts.push(Action::AskInstall(v.clone()));
             }
         }
         (UpdateState::Available(_), Event::InstallAnswer { accept: true }) if session => {
-            acts.push(info("You can update after your session."));
+            acts.push(info(
+                "Not during a session\n\nYou can update after your session.",
+            ));
         }
         (UpdateState::Available(v), Event::InstallAnswer { accept: true }) => {
             if let Some(url) = model.fallback_url.clone() {
@@ -347,7 +354,7 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
         }
         (UpdateState::Downloading { .. }, Event::DownloadFailed(reason)) => {
             acts.push(error(format!(
-                "The update could not be downloaded: {reason}"
+                "The update did not download\n\nPlease try again. ({reason})"
             )));
             next.state = UpdateState::Failed(reason);
         }
@@ -355,7 +362,9 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
         | (UpdateState::ReadyToRestart(_), Event::RestartAnswer { accept: true })
             if session =>
         {
-            acts.push(info("plodo restarts to update after your session."));
+            acts.push(info(
+                "Not during a session\n\nplodo restarts to update after your session.",
+            ));
         }
         (UpdateState::ReadyToRestart(v), Event::CheckRequested { silent: false }) => {
             acts.push(Action::AskRestart(v.clone()));
@@ -365,7 +374,7 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
         }
         (UpdateState::ReadyToRestart(_), Event::RestartFailed(reason)) => {
             acts.push(error(format!(
-                "The update could not be installed: {reason}"
+                "The update did not install\n\nPlease try again, or download plodo from plodo.io. ({reason})"
             )));
             next.state = UpdateState::Failed(reason);
         }
@@ -651,6 +660,14 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Shows a dialog with a pinned window out of its way. Blocks until it is answered.
+fn over_the_window<T>(flow: &Flow, dialog: impl FnOnce() -> T) -> T {
+    flow.app.update(|_, _| crate::pin::hold(true));
+    let answer = dialog();
+    flow.app.update(|_, _| crate::pin::hold(false));
+    answer
+}
+
 fn kept_platform(flow: &Flow) -> Option<Arc<dyn Platform>> {
     flow.platform
         .lock()
@@ -693,12 +710,16 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             send(&flow, event);
         }),
         Action::AskInstall(version) => spawn("plodo-update-ask", move || {
-            let accept = rune_update::dialog::confirm(
-                "Found updates",
-                &format!("plodo v{version} is available. Update now?"),
-                "Sure",
-                "No",
-            );
+            let accept = over_the_window(&flow, || {
+                crate::dialog::confirm(
+                    "Update available",
+                    &format!(
+                        "plodo {version} is ready to download. You have {VERSION}. plodo asks again before it restarts."
+                    ),
+                    "Download",
+                    "Not now",
+                )
+            });
             send(&flow, Event::InstallAnswer { accept });
         }),
         Action::StartDownload => spawn("plodo-update-download", move || {
@@ -721,12 +742,14 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             send(&flow, event);
         }),
         Action::AskRestart(version) => spawn("plodo-update-ask", move || {
-            let accept = rune_update::dialog::confirm(
-                "Restart to update",
-                &format!("plodo v{version} is ready. Restart now to finish the update?"),
-                "Restart",
-                "Later",
-            );
+            let accept = over_the_window(&flow, || {
+                crate::dialog::confirm(
+                    "Ready to update",
+                    &format!("plodo {version} is downloaded. Restart plodo to start using it."),
+                    "Restart now",
+                    "Later",
+                )
+            });
             send(&flow, Event::RestartAnswer { accept });
         }),
         Action::Restart => spawn("plodo-update-install", move || {
@@ -758,12 +781,7 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             }
         }
         Action::Notice { error, text } => spawn("plodo-update-notice", move || {
-            let kind = if error {
-                rune_update::dialog::Kind::Error
-            } else {
-                rune_update::dialog::Kind::Info
-            };
-            rune_update::dialog::alert(kind, "plodo", &text);
+            over_the_window(&flow, || crate::dialog::alert(error, &text));
         }),
     }
 }
@@ -884,7 +902,7 @@ mod tests {
             false,
         );
         assert_eq!(m.state, UpdateState::UpToDate);
-        assert_eq!(a, [info("plodo is up to date.")]);
+        assert_eq!(a, [info(up_to_date())]);
         let (m, a) = step(
             &model(UpdateState::Checking),
             Event::NothingNew { silent: true },

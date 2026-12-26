@@ -929,3 +929,19 @@ the clipboard). All wording is mine, for the owner to check. Verified on macOS: 
 the pinned window opens a tooltip above it; a real click on the pin toggles the window level. NOT verified: a real click on the
 copy buttons in the running app, the slide and fade by eye, whether the tooltip of the disabled Start button shows, and Windows.
 The pin's tooltip is "Keep this window above other apps".
+
+## Updater dialogs (branch `update-dialog`, owner request)
+macOS: the alert is built in `plodo-app/src/dialog.rs` (JavaScript for Automation `NSAlert`) with the bundle's `plodo.icns`
+instead of the folder icon; a pinned window steps down while a dialog is open. New wording on every update dialog (mine, for
+the owner to check). Windows and Linux keep Rune's dialogs with the new text. Verified: `cargo xtask ci`; a trial of the same
+script showed the icon. NOT verified: the dialogs from a real update in the built app, the layering over a pinned window, and
+Windows.
+
+## 2026-12-26: audience join screen (branch `join-redesign`)
+A join link joins by itself and shows one screen without the site menu; typing a code on the home page leads to the same reaction
+screen. A vote refused with 401/403 shows "session ended" (the audience has no stream, so this shows on the next tap); a vote 429
+is silent. Verified in Chromium against the local Worker: join, votes on the presenter stream, unknown code, ended after DELETE;
+connecting, join 429 and offline by request interception. NOT verified: a real phone, Safari, Firefox, a screen reader, the built
+site under its CSP headers.
+**Owner:** approve the new audience wording (proposed, not agreed); a server error on join shows the "check your internet
+connection" text; opening a join link now makes a Worker request on load (`ARCHITECTURE.md` updated to say so).
