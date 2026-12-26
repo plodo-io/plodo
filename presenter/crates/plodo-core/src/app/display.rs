@@ -49,9 +49,8 @@ pub fn primary_index(displays: &[DisplayInfo]) -> Option<usize> {
         .or(if displays.is_empty() { None } else { Some(0) })
 }
 
-/// Dropdown entries, the primary first. A screen with a name is `Name (WxH)`, numbered when two entries would read the
-/// same; one without is `Primary (WxH)` or `External N: (WxH)`, N counting from 1 in list order
-/// (ScreenSelectionDropdown.vue).
+/// Dropdown entries, the primary first. A screen with a name is listed by it, numbered when two share it; one without
+/// is `Primary` or `External N`, N counting from 1 in list order. No sizes: they made the entries too long.
 pub fn labels(displays: &[DisplayInfo]) -> Vec<(DisplayKey, String)> {
     let Some(p) = primary_index(displays) else {
         return vec![];
@@ -60,20 +59,18 @@ pub fn labels(displays: &[DisplayInfo]) -> Vec<(DisplayKey, String)> {
     let ordered = std::iter::once(&displays[p]).chain(others.map(|(_, d)| d));
     let mut out: Vec<(DisplayKey, String)> = Vec::new();
     for (n, d) in ordered.enumerate() {
-        let (w, h) = d.size;
         let label = match &d.title {
             Some(title) => {
-                let plain = format!("{title} ({w}x{h})");
-                let mut label = plain.clone();
+                let mut label = title.clone();
                 let mut copy = 1;
                 while out.iter().any(|(_, l)| *l == label) {
                     copy += 1;
-                    label = format!("{plain} {copy}");
+                    label = format!("{title} {copy}");
                 }
                 label
             }
-            None if n == 0 => format!("Primary ({w}x{h})"),
-            None => format!("External {n}: ({w}x{h})"),
+            None if n == 0 => "Primary".to_string(),
+            None => format!("External {n}"),
         };
         out.push((d.key(), label));
     }
@@ -128,18 +125,11 @@ mod tests {
             d("C", 4480, 1280, 720, false),
         ];
         let l: Vec<String> = labels(&list).into_iter().map(|(_, s)| s).collect();
-        assert_eq!(
-            l,
-            [
-                "Primary (3840x2160)",
-                "External 1: (2560x1440)",
-                "External 2: (1280x720)"
-            ]
-        );
+        assert_eq!(l, ["Primary", "External 1", "External 2"]);
         assert!(labels(&[]).is_empty());
         // no flagged primary: the first is taken
         let l = labels(&[d("X", 0, 10, 20, false)]);
-        assert_eq!(l[0].1, "Primary (10x20)");
+        assert_eq!(l[0].1, "Primary");
     }
 
     #[test]
@@ -154,14 +144,7 @@ mod tests {
             named("Projector", 3840, false),
         ];
         let l: Vec<String> = labels(&list).into_iter().map(|(_, s)| s).collect();
-        assert_eq!(
-            l,
-            [
-                "Laptop (1920x1080)",
-                "Projector (1920x1080)",
-                "Projector (1920x1080) 2"
-            ]
-        );
+        assert_eq!(l, ["Laptop", "Projector", "Projector 2"]);
     }
 
     #[test]

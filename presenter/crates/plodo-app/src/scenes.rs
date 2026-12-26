@@ -205,7 +205,7 @@ mod tests {
         assert!(s.histories.iter().all(|h| h.sparkline().max > 0));
         assert!(s.celebrate);
         let labels = plodo_core::app::display::labels(s.displays());
-        assert_eq!(labels[0].1, "Primary (2560x1440)");
+        assert_eq!(labels[0].1, "Primary");
         assert_eq!(s.pill(), Pill::Connected);
     }
 
