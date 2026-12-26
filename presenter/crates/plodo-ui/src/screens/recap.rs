@@ -2,6 +2,7 @@
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, Recap, State};
+use plodo_core::format::format_count;
 use plodo_core::timeline::clock;
 use rune::{Cx, El, col, el, row, text};
 
@@ -27,19 +28,21 @@ fn words(t: impl Into<String>, role: Role, strong: bool) -> El {
 pub fn view(r: &Recap, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let total: u64 = r.options.iter().map(|(_, n)| n).sum();
     let minutes = r.timeline.elapsed.div_ceil(60).max(1);
-    let plural = |n: u64, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+    let plural =
+        |n: u64, one: &str| format!("{} {one}{}", format_count(n), if n == 1 { "" } else { "s" });
 
-    let mut share = row().w_full().justify_center().gap(rem(2.25)).py(rem(1.25));
+    let mut share = row().w_full().py(rem(1.25));
     for (i, (emoji, n)) in r.options.iter().enumerate() {
         let percent = (*n * 100 + total / 2).checked_div(total).unwrap_or(0);
         share = share.child(
             col()
                 .key(format!("recap-share{i}"))
+                .grow(1.0)
                 .items_center()
                 .role("group")
                 .label(format!("{}: {n}, {percent}%", name_of(emoji)))
                 .child(picture(emoji, 40.0))
-                .child(words(n.to_string(), Role::Title, true))
+                .child(words(format_count(*n), Role::Title, true))
                 .child(words(format!("{percent}%"), Role::Tag, false)),
         );
     }
@@ -64,7 +67,7 @@ pub fn view(r: &Recap, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                                 false,
                             )),
                     ),
-                words(m.count.to_string(), Role::Title5, true),
+                words(format_count(m.count.into()), Role::Title5, true),
             ))
         })
         .collect();

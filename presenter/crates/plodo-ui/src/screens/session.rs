@@ -4,6 +4,7 @@
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, OverlayStatus, State};
 use plodo_core::emoji;
+use plodo_core::format::format_count;
 use plodo_core::machine::Pill;
 use plodo_core::stats::RateHistory;
 use plodo_core::timeline::clock;
@@ -22,9 +23,9 @@ const ICON_PX: f32 = rem(1.0);
 /// The code to scan while waiting, and the small one once the room has joined.
 const QR_BIG: f32 = 170.0;
 const QR_SMALL: f32 = 44.0;
-/// A lane: its height, and the width its bars take.
+/// A lane: its height, and the width one character of its total takes. The bars get the rest of the row.
 const LANE_H: f32 = 40.0;
-const BARS_W: f32 = 222.0;
+const DIGIT_W: f32 = 12.0;
 const BAR_GAP: f32 = 2.0;
 
 /// Seconds since the Unix epoch, from the system clock (`Intent::EndSession` needs the time).
@@ -238,7 +239,7 @@ fn hero(s: &State) -> El {
                 .items_center()
                 .gap(rem(0.6))
                 .child(
-                    text(last.to_string())
+                    text(format_count(last))
                         .font(fonts::style(Role::Hero))
                         .color(T.colors.text_strong.color())
                         .nowrap(),
@@ -249,7 +250,7 @@ fn hero(s: &State) -> El {
         let up = last > before;
         let line = format!(
             "{} {} than the minute before",
-            last.abs_diff(before),
+            format_count(last.abs_diff(before)),
             if up { "more" } else { "fewer" }
         );
         c = c.child(
@@ -269,11 +270,9 @@ fn hero(s: &State) -> El {
 
 /// The bars of one lane, all lanes on one scale; the tallest of this lane stands out.
 fn bars(values: &[u32], max: u32) -> El {
-    let n = values.len().max(1) as f32;
-    let w = (BARS_W - BAR_GAP * (n - 1.0)) / n;
     let top = values.iter().copied().max().unwrap_or(0);
     let mut r = row()
-        .w(BARS_W)
+        .grow(1.0)
         .h(LANE_H)
         .items_end()
         .gap(BAR_GAP)
@@ -289,7 +288,7 @@ fn bars(values: &[u32], max: u32) -> El {
         } else {
             T.colors.secondary.color()
         };
-        let mut bar = el().size(w, h).radius(2.0).fill(colour);
+        let mut bar = el().grow(1.0).h(h).radius(2.0).fill(colour);
         if v != 0 && v != top {
             bar = bar.layer_opacity(0.55);
         }
@@ -381,6 +380,13 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         let all: Vec<Vec<u32>> = (0..session.options.len()).map(|i| t.bars(i)).collect();
         let max = all.iter().flatten().copied().max().unwrap_or(0);
         let mut lanes = card("session-cards");
+        // One column for the totals, as wide as the longest, so that the bars of all lanes line up.
+        let totals: Vec<String> = session
+            .options
+            .iter()
+            .map(|o| format_count(o.count))
+            .collect();
+        let total_w = totals.iter().map(String::len).max().unwrap_or(1) as f32 * DIGIT_W;
         for (i, (opt, values)) in session.options.iter().zip(&all).enumerate() {
             let rate = s.histories.get(i).unwrap_or(&empty).rate();
             lanes = lanes.child(
@@ -398,12 +404,14 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                     ))
                     .child(picture(&opt.emoji, 28.0))
                     .child(bars(values, max))
-                    .child(el().grow(1.0))
                     .child(
-                        text(opt.count.to_string())
-                            .font(fonts::style(Role::Title5))
-                            .color(T.colors.text_strong.color())
-                            .nowrap(),
+                        row().w(total_w).justify_end().child(
+                            text(format_count(opt.count))
+                                .key(format!("session-total{i}"))
+                                .font(fonts::style(Role::Title5))
+                                .color(T.colors.text_strong.color())
+                                .nowrap(),
+                        ),
                     ),
             );
         }
@@ -418,10 +426,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         }
         // "Now" sits under the end of the bars, not under the totals.
         lanes = lanes.child(
-            row().w_full().child(
-                axis.w(28.0 + rem(0.6) + BARS_W)
-                    .child(muted("Now", Role::Tag).a11y_hidden()),
-            ),
+            axis.child(muted("Now", Role::Tag).a11y_hidden())
+                .pr(total_w + rem(0.6)),
         );
         c = c
             .child(strip(s, &session.id, &url, dispatch))
@@ -452,7 +458,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                                 format!(
                                     "{} into the talk · {} reactions in 30 s",
                                     clock(m.at),
-                                    m.count
+                                    format_count(m.count.into())
                                 ),
                                 Role::Tag,
                             )),

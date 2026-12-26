@@ -519,3 +519,29 @@ fn the_screen_list_at_the_bottom_of_the_session_stays_in_the_window() {
         click(&mut rt, "session-select-trigger");
     }
 }
+
+#[test]
+fn large_totals_are_shortened_and_the_lanes_stay_in_the_window() {
+    let mut s = session_live();
+    let emoji = s.session().unwrap().options[0].emoji.clone();
+    for _ in 0..1_234_567 {
+        apply(
+            &mut s,
+            Intent::Session(Event::Vote {
+                emoji: emoji.clone(),
+            }),
+        );
+    }
+    for size in SIZES {
+        let rt = runtime(s.clone(), size);
+        assert!(shows(&rt, "1.23M"));
+        for key in ["session-card0", "session-total0", "session-pace"] {
+            let [x, _, w, _] = info(&rt, key).unwrap().rect;
+            assert!(x >= 0.0 && x + w <= size.0, "{key}: {x} + {w} in {size:?}");
+        }
+        // The total ends where the card's padding begins: the bars have taken the rest.
+        let [cx, _, cw, _] = info(&rt, "session-card0").unwrap().rect;
+        let [tx, _, tw, _] = info(&rt, "session-total0").unwrap().rect;
+        assert!(tx + tw <= cx + cw + 0.5);
+    }
+}
