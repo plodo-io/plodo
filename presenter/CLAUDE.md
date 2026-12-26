@@ -10,6 +10,10 @@ effort). UI framework **Rune** (pinned git rev in `presenter/Cargo.toml`, enforc
 (a Cloudflare Worker: API, event stream and the audience website). The previous Electron app, Vue client and .NET API are gone from
 the tree; they are in git history before the merge of PR #79 if anyone needs them.
 
+Two variants: the default one updates itself from GitHub; a **store build** (`--no-default-features`, feature `self-update` off)
+has no updater and does not link `rune-update`. Anything about updating, installing or downloading goes behind that feature.
+`cargo xtask ci` tests both. The Microsoft Store package is `packaging/msix/` plus `cargo xtask msix` (RELEASING.md).
+
 The colours and the look of the app follow the repository's visual identity: see the CVI section in `../CLAUDE.md`.
 
 ## Layout (`presenter/`)

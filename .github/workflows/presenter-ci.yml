@@ -3,7 +3,8 @@
 # Jobs:
 #   ubuntu         cargo xtask ci (fmt, clippy -D warnings, all tests including xtask's, Rune check, licences), the asset
 #                  check, then the scenes rendered to PNG (artifact `screens-ubuntu-24.04`).
-#   windows        The tests of the app crates (xtask's tests are about files in the repository, not about the OS, and run on Ubuntu only).
+#   windows        The tests of the app crates (xtask's tests are about files in the repository, not about the OS, and run on Ubuntu only),
+#                  then the app's tests as a store build (`--no-default-features`; the Ubuntu job does that too, in `xtask ci`).
 #   macos          The same, then the scenes rendered to PNG (artifact `screens-macos-latest`). Starts only after `ubuntu` has passed:
 #                  macOS runners are scarce, and a change that fails on Ubuntu should not take one.
 # Speed: debug info is off (it is most of the link time and cache size, and nothing in CI reads it), incremental builds are off (a CI
@@ -96,6 +97,8 @@ jobs:
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo test --workspace --exclude xtask
+      - name: The store build (no self-updater)
+        run: cargo test -p plodo-app --no-default-features
 
   macos:
     name: tests (macos-latest)

@@ -1,6 +1,7 @@
 # Releasing the presenter, and how the app updates itself
 
 The presenter updates itself from GitHub releases, and the website's download buttons read the same releases through the API.
+The [Microsoft Store version](#microsoft-store) does not update itself.
 
 ## What a release contains
 
@@ -70,6 +71,104 @@ anybody can sign an update.**
 Dry run: *Actions, presenter-release, Run workflow* with *Dry run* ticked (or a pull request that changes the workflow or its
 scripts) builds both
 platforms and uploads them as workflow artifacts; nothing is signed or published.
+
+## Microsoft Store
+
+The Store version is the same app built without the self-updater (`--no-default-features`): no update check, no tray item, no
+installer entry, and `rune-update` is not linked. The Store updates it and signs it, so it needs no certificate of ours. The same
+build is meant for the Mac App Store later.
+
+Job `msix` of `presenter-release` makes the package on every run, dry runs included: artifact `store-msix`, holding
+`plodo-<X.Y.Z>-x64.msix`. The version is the next release's (`X.Y.Z.0` in the package). It is not attached to the GitHub release,
+and a failure there does not hold the release back.
+
+The identity in `presenter/packaging/msix/AppxManifest.xml` is the listing's (Partner Center, the product, *Product management,
+Product identity*). These values are public, every installed package carries them, so they are committed rather than kept in
+repository variables:
+
+| Manifest | Value |
+| --- | --- |
+| `Identity/Name` | `thinkabilityApS.plodo` |
+| `Identity/Publisher` | `CN=5E388DCB-74D9-4FB1-AECC-D03E344D0121` |
+| `PublisherDisplayName` | `thinkability ApS` |
+| `Application/@Id` | `thinkabilityApS.plodo` (as in the old Electron package) |
+| Store ID (in the workflow) | `9NFRDGCV70TZ` |
+
+The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packaging/msix/make-assets.py`).
+
+### First: one submission by hand
+
+The listing is retired, and Partner Center's submission API can only update an app that has a completed submission with its age
+ratings. Do the first one in the browser. The order matters:
+
+1. Get the package: open the latest successful run of *presenter-release* (a dry run will do) and download `store-msix`.
+   `gh run download <run id> --repo plodo-io/plodo -n store-msix`
+2. Partner Center, *Apps and games*, plodo, start a new submission. Do **not** make the product available yet: that would offer the
+   old Electron app to new people.
+3. *Packages*: upload the `.msix` and remove every old package.
+4. *Properties*: the privacy policy is `https://www.plodo.io/#/privacy`. *Age ratings*: answer the questionnaire.
+   *Store listings*: the text is in [`STORE-LISTING.md`](STORE-LISTING.md); take new screenshots.
+5. *Submission options*: explain `runFullTrust` and how to test (also in `STORE-LISTING.md`). Submit for certification.
+6. When it has passed, try it (below).
+7. *App overview*, *Store presence*, **Make product available**. Microsoft documents this for a product that was made unavailable:
+   identity, name and listing stay with the product
+   ([removing an app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/remove-an-app-and-add-on)). If Partner Center
+   shows no such button, or a new name reservation is needed, stop: a new identity would not upgrade existing installs, and the
+   manifest would have to change.
+
+### Trying it on a Windows PC before others can get it
+
+Best, because the Store signs the package and Smart App Control accepts it:
+
+- **After certification, while the product is still unavailable**: generate a promotional code (Partner Center, *Engage,
+  Promotional codes*) and redeem it. Microsoft states that a code still gets an unavailable app.
+- **A package flight** (*App overview, Package flights*): the packages go only to the Microsoft accounts in your flight group.
+  Flights need an app that has a published submission, and they go through certification too. Whether a flight reaches a person
+  who does not have the app while the product is unavailable is not documented.
+
+Without the Store, do not count on it: the package is unsigned. Developer Mode lets you register an unpacked package
+(`makeappx unpack /p plodo-….msix /d plodo`, then `Add-AppxPackage -Register plodo\AppxManifest.xml`), but `plodo.exe` is still
+unsigned code, and Smart App Control blocks unsigned code that Microsoft does not know, Developer Mode or not. A self-signed
+certificate does not help with that either: Smart App Control wants a certificate from a trusted authority. It works on a PC
+where Smart App Control is off.
+
+### Then: publishing from CI
+
+Off until `MS_STORE_PUBLISH` is `true`. Then, after the GitHub release is published, job `Microsoft Store` waits for your
+approval and submits the same version with the `msstore` CLI, replacing the packages in the submission.
+
+1. Partner Center, *Account settings*: associate your Microsoft Entra tenant, then *User management*, add a Microsoft Entra
+   application with the role **Manager**. Note its tenant ID and client ID and make a client secret (it expires; put the date in
+   your calendar). The Seller ID is under *Account settings, Identifiers*.
+2. Create the environment **before** anything else, or GitHub creates it on the first run without a reviewer:
+
+   ```sh
+   repo=plodo-io/plodo
+   gh api -X PUT "repos/$repo/environments/microsoft-store" --input - <<JSON
+   {"reviewers":[{"type":"User","id":$(gh api user --jq .id)}],
+    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+   JSON
+   gh api -X POST "repos/$repo/environments/microsoft-store/deployment-branch-policies" -f name=master
+   ```
+
+3. The four secrets (each command asks for the value):
+
+   ```sh
+   gh secret set AZURE_AD_TENANT_ID --repo plodo-io/plodo --env microsoft-store
+   gh secret set AZURE_AD_APPLICATION_CLIENT_ID --repo plodo-io/plodo --env microsoft-store
+   gh secret set AZURE_AD_APPLICATION_SECRET --repo plodo-io/plodo --env microsoft-store
+   gh secret set SELLER_ID --repo plodo-io/plodo --env microsoft-store
+   ```
+
+4. After the manual submission is certified and published:
+
+   ```sh
+   gh variable set MS_STORE_PUBLISH --repo plodo-io/plodo --body true
+   ```
+
+A version can be submitted once. If the package you uploaded by hand was `2.0.N`, set the variable after release `2.0.N` is out,
+so that the first CI submission is a later one. Submitting from CI deletes a draft submission that is open in Partner Center.
+With the variable set and a secret missing, the job says so and submits nothing.
 
 ## Try an update on one machine
 

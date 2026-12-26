@@ -642,7 +642,7 @@ fn apply(flow: &Arc<Flow>, event: Event, s: &State, tx: &mut Tx) {
         model.clone_from(&next);
         (next, actions)
     };
-    set_tray_menu(&tray::menu_items(&menu_state(&next.state), VERSION));
+    set_tray_menu(&tray::menu_items(Some(&menu_state(&next.state)), VERSION));
     for action in actions {
         run_action(flow, action, tx);
     }
