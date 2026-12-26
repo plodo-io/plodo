@@ -17,7 +17,7 @@ export function createAppRouter(history: RouterHistory = createWebHashHistory())
       { path: "/session/:id?", name: "Session", component: Session, props: true },
       { path: "/privacy", name: "Privacy", component: Privacy },
       { path: "/terms", name: "Terms", component: Terms },
-      { path: "/:pathMatch(.*)*", redirect: { name: "Start" } },
+      { path: "/:pathMatch(.*)*", redirect: { name: "Start", params: {} } },
     ],
   });
 

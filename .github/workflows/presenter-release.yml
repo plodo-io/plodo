@@ -1,8 +1,15 @@
 # presenter-release.yml: builds, signs and publishes a presenter release (the app people install and that updates itself).
-# Nobody tags anything: when `presenter-ci` has passed on master and the app changed since the last release, this workflow picks the next
-# version by itself (presenter/ci/next-version.sh: the major.minor line of presenter/Cargo.toml, plus the next patch number),
-# builds macOS (Apple silicon) and Windows, and the `publish` job, which waits for a reviewer's approval (GitHub environment
-# `presenter-release`), signs the update manifest and creates the GitHub release `v<version>`, which creates the tag at the tested commit.
+#
+# TO RELEASE: Actions, presenter-release, "Run workflow" on master. It ships everything merged since the last release.
+#   1. `plan` checks that presenter-ci passed on this code, picks the version (presenter/ci/next-version.sh: the major.minor line of
+#      presenter/Cargo.toml plus the next patch number) and writes the version and the pull requests to the run's summary page.
+#      With nothing new in the app it stops there.
+#   2. macOS (Apple silicon) and Windows are built.
+#   3. `publish v<version>` waits for a reviewer's approval (GitHub environment `presenter-release`): "Review deployments" on the run
+#      page. Approved, it signs the update manifest and creates the GitHub release `v<version>`, which creates the tag.
+# Running it again while a release waits for approval cancels the older run: only the newest can be approved.
+# Nobody tags anything. Nothing is released by merging.
+#
 # The release is the repository's "latest" one and has:
 #   latest.json     the signed update manifest. The app reads it from `releases/latest/download/latest.json` (its own updater,
 #                   rune-update: Ed25519 signatures, sequence numbers that never go back) and installs the payload zips below.
@@ -10,8 +17,8 @@
 #                   app's fallback (it opens the download page).
 #   *.zip           the update payloads, *.dmg and *-setup.exe the installers.
 # While PUBLIC_KEY_HEX in update.rs is empty the builds still run (a broken release shows up early) but nothing is published.
-# A pull request that changes this workflow or its scripts, and `workflow_dispatch`, run the builds as a dry run and upload them as
-# workflow artifacts; nothing is signed or published.
+# Dry run (builds uploaded as workflow artifacts, nothing signed or published): tick "Dry run" when running it, or open a pull
+# request that changes this workflow or its scripts.
 #
 # Icons: packaging/plodo.icns and plodo.ico are made from the square logo (artwork/icon/square.png, `packaging/make-icons.py`). The app
 # bundle, the volume of the dmg (`ci/make-dmg.sh`) and plodo.exe (`crates/plodo-app/windows/plodo.rc`) carry it. The Windows setup's own
@@ -26,47 +33,47 @@
 # confirmed by hand (the dmg has a note that says how; docs/presenter/RELEASING.md). Windows builds are not signed (no certificate yet):
 # SmartScreen warns on the setup. Updates are fetched by the app itself and show neither.
 name: presenter-release
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('Dry run: PR #{0} {1}', github.event.number, github.event.pull_request.title)
+  || inputs.dry_run && format('Dry run: {0}', github.ref_name) || 'Release the app' }}
 
 on:
-  workflow_run:
-    workflows: [presenter-ci]
-    types: [completed]
-    branches: [master]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run: build only, publish nothing'
+        type: boolean
+        default: false
   # A change to this workflow or its scripts runs the builds as a dry run, so a broken release is found before it matters.
   pull_request:
     branches: [master]
     paths:
       - '.github/workflows/presenter-release.yml'
+      - 'presenter/ci/check-ci-passed.sh'
       - 'presenter/ci/make-release-files.sh'
       - 'presenter/ci/make-dmg.sh'
       - 'presenter/ci/next-version.sh'
+      - 'presenter/ci/release-summary.sh'
       - 'presenter/packaging/**'
-  workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to build (a dry run, nothing is published)'
-        default: '0.0.0-test'
-        required: true
 
 permissions:
   contents: read
 
-# One release at a time: the version is the highest tag plus one, so two runs must not pick it together. Dry runs have their own group.
+# One release at a time, and the newest wins: a second "Run workflow" replaces one that still waits for approval. Dry runs have
+# their own group per branch.
 concurrency:
-  group: presenter-release-${{ github.event_name == 'workflow_run' && 'master' || github.ref }}
-  cancel-in-progress: false
+  group: presenter-release-${{ (github.event_name == 'pull_request' || inputs.dry_run) && github.ref || 'publish' }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   plan:
-    # On master only after presenter-ci has passed on a push to this repository. `branches: [master]` above matches the branch name of
-    # whatever triggered presenter-ci, a fork's `master` included, so the event and the repository are checked here.
-    if: >-
-      ${{ github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository) }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read # to read the results of presenter-ci
     outputs:
       run: ${{ steps.v.outputs.run }}
       version: ${{ steps.v.outputs.version }}
@@ -76,30 +83,41 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The commit that passed the tests, not the tip of master by now.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - id: v
+        env:
+          DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(git rev-parse HEAD)"
-          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
-            presenter/ci/next-version.sh "$sha" | tee "$RUNNER_TEMP/plan.txt"
-            cat "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
-            version="$(sed -n 's/^version=//p' "$RUNNER_TEMP/plan.txt")"
-          else
-            version="${{ inputs.version || '0.0.0-test' }}"
-            printf 'run=true\npublish=false\nversion=%s\n' "$version" | tee -a "$GITHUB_OUTPUT"
+          if [[ "$DRY_RUN" != true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/master ]] || { echo "Releases are made from master (dry runs from any branch)."; exit 1; }
+            presenter/ci/check-ci-passed.sh "$sha"
           fi
+          presenter/ci/next-version.sh "$sha" > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt"
+          value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/plan.txt"; }
+          version="$(value version)"; run="$(value run)"; publish="$(value publish)"
+          # A dry run always builds and never publishes.
+          if [[ "$DRY_RUN" == true ]]; then run=true; publish=false; fi
           # semver: 2.0.0, 2.1.0-beta.1
           grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$version" || { echo "not a version: $version"; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+          {
+            echo "run=$run"; echo "publish=$publish"; echo "version=$version"; echo "sha=$sha"
+            echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)"
+          } >> "$GITHUB_OUTPUT"
+          if [[ "$run" != true ]]; then
+            echo "## Nothing to release"$'\n\n'"$(value reason)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            presenter/ci/release-summary.sh "$version" "$sha" >> "$GITHUB_STEP_SUMMARY"
+            [[ "$publish" == true ]] || echo $'\n**Dry run or no signing key: nothing will be published.**' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   build:
     needs: plan
     if: ${{ needs.plan.outputs.run == 'true' }}
-    name: build (${{ matrix.name }})
+    name: build v${{ needs.plan.outputs.version }} (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # What is built here is signed and shipped, or signs it: nothing comes from the Actions cache, which other runs can write.
@@ -120,9 +138,14 @@ jobs:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
+        run: rustup toolchain install
       - name: Install rune
-        run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-cli --locked
+        # --quiet and --cap-lints: the warnings of building somebody else's tool are not ours to fix. Errors still show.
+        env:
+          RUSTFLAGS: --cap-lints=allow
+        run: |
+          toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+          cargo "+$toolchain" install --quiet --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-cli --locked
       - name: Set the version
         # The binary reports the version it was built with, and the updater compares it with the manifest: it must be the tag's.
         run: |
@@ -202,7 +225,9 @@ jobs:
     cache-mode: none
     steps:
       - name: Build rune-update-sign
-        run: cargo install --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
+        env:
+          RUSTFLAGS: --cap-lints=allow
+        run: cargo install --quiet --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rune-update-sign
@@ -210,6 +235,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    name: publish v${{ needs.plan.outputs.version }}
     needs: [plan, build, signer]
     if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
@@ -217,11 +243,9 @@ jobs:
     # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
     environment:
       name: presenter-release
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.plan.outputs.version }}
     permissions:
       contents: write
-    concurrency:
-      group: presenter-release
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,7 +1,8 @@
 # web-deploy.yml: deploys web/ to Cloudflare (docs/web/ARCHITECTURE.md). Nothing is tagged by hand.
 # Every push to master that touches web/ runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
-# once approved it deploys the same commit that QA just passed. A web deploy is NOT a GitHub release and creates no tag: the releases of
+# once approved it deploys the same commit that QA just passed. The run's summary page says which commit and pull request that is, and
+# a newer run cancels an older one that still waits for approval. A web deploy is NOT a GitHub release and creates no tag: the releases of
 # this repository are the presenter app only (the Worker serves its downloads from the latest one, `/v1/app/latest`, which both smoke
 # tests check). The version a build reports is the commit it was built from.
 # Needs, in each of the environments `qa` and `production`, the secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit on the account,
@@ -173,6 +174,11 @@ jobs:
           if grep -rq 'plodo-web-staging\|www-qa\|api-qa' dist/client dist/plodo_web; then echo 'the production build mentions a QA host'; exit 1; fi
         env:
           VITE_APP_VERSION: ${{ github.sha }}
+      - name: Say what is waiting for approval
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: printf '## Waiting for production approval\n\n[Commit %s](%s), passed on https://www-qa.plodo.io\n\n```\n%s\n```\n' "${GITHUB_SHA:0:7}" "$COMMIT_URL" "$MESSAGE" >> "$GITHUB_STEP_SUMMARY"
       - name: Hand the build on
         # .dev.vars is written by the Vite plugin from the env files; it is not needed to deploy and must not be published.
         run: find dist -name .dev.vars -delete
@@ -194,7 +200,8 @@ jobs:
       url: https://www.plodo.io
     concurrency:
       group: web-deploy-production
-      cancel-in-progress: false
+      # The newest commit is the one to ship: it replaces an older one that still waits for approval.
+      cancel-in-progress: true
     defaults:
       run:
         working-directory: web

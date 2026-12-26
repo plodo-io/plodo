@@ -42,17 +42,23 @@ appearance the same drawing with its two blues lifted (`plodo-logo-dark.svg`), b
 
 ## Shipping a release
 
-Nothing is tagged by hand. When `presenter-ci` has passed on `master` and something of the app changed since the last release (not
-only `*.md` files), the `presenter-release` workflow picks the version, builds, and waits for approval. `presenter/ci/next-version.sh`
-decides: the line is the major.minor of `version` in `presenter/Cargo.toml` (`2.0.0-dev.0` is the line 2.0), and the release is the next
-patch number after the highest tag `v2.0.*` (the first one is `v2.0.0`). To start a new line (2.1, 3.0) change that `version`.
+**Merging releases nothing.** When you want to ship, open *Actions, presenter-release*, press *Run workflow* on `master`, and approve.
 
-1. Merge to `master`. `presenter-ci` runs.
-2. `presenter-release` builds macOS (Apple silicon only; there is no Intel build any more) and Windows. The binary reports the version it was built with: the
-   workflow writes it into `Cargo.toml` first, so the app and the manifest agree.
-3. The `publish` job waits for your approval (reject it to skip the release). Approved, it signs `latest.json`, writes `downloads.json`
-   and creates the release `v<version>` as *latest*; that creates the tag at the tested commit.
+1. `plan` refuses code that `presenter-ci` has not passed on `master` (`ci/check-ci-passed.sh`), picks the version and writes it to
+   the run's summary page with the pull requests since the last release (`ci/release-summary.sh`). When nothing of the app has changed
+   (only `*.md` files, or other folders) it stops there.
+2. macOS (Apple silicon only; there is no Intel build any more) and Windows are built. The binary reports the version it was built
+   with: the workflow writes it into `Cargo.toml` first, so the app and the manifest agree.
+3. `publish v<version>` waits for your approval: *Review deployments* on the run page. Approved, it signs `latest.json`, writes
+   `downloads.json` and creates the release `v<version>` as *latest*; that creates the tag at the tested commit. To skip a release,
+   reject it. Running the workflow again cancels a run that still waits.
 4. The Worker's `/v1/app/latest` shows it within a minute (60 s cache), and the next check of an installed app finds it.
+
+Nothing is tagged by hand. `presenter/ci/next-version.sh` decides the version: the line is the major.minor of `version` in
+`presenter/Cargo.toml` (`2.0.0-dev.0` is the line 2.0), and the release is the next patch number after the highest tag `v2.0.*`.
+To start a new line (2.1, 3.0) change that `version`.
+
+**Which release has which pull request:** the release notes list them, and so does the summary page of the run that built it.
 
 One-time setup (the owner, once): `presenter/ci/setup-update-key.sh`. It makes the key pair, stores the private half as the secret
 `UPDATE_SIGNING_KEY` of the GitHub environment `presenter-release` (you are its required reviewer, and only master may use it) and
@@ -60,7 +66,8 @@ prints the public half, which goes into `PUBLIC_KEY_HEX` (done). **With `PUBLIC_
 Back the key file up and delete it from the disk. **If the private key is lost, no installed app can be updated again; if it leaks,
 anybody can sign an update.**
 
-Dry run: *Actions, presenter-release, Run workflow* (or a pull request that changes the workflow or its scripts) builds both
+Dry run: *Actions, presenter-release, Run workflow* with *Dry run* ticked (or a pull request that changes the workflow or its
+scripts) builds both
 platforms and uploads them as workflow artifacts; nothing is signed or published.
 
 ## Try an update on one machine
