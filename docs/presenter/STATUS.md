@@ -26,7 +26,9 @@ With the app:
 - **Windows on a real machine**: overlay, tray, clipboard (QR), screen names, dialogs, scaling at 125 % and 150 %. CI builds and
   tests it only. A machine without a GPU has not been tried.
 - **External display or projector**: overlay placement, the screen list, unplugging mid-talk (unit tests only).
-- PowerPoint in its own full-screen Space; PowerPoint's presenter view with a real tray click and Cmd-Tab; Teams and Zoom sharing.
+- PowerPoint in its own full-screen Space; PowerPoint's presenter view with a real tray click and Cmd-Tab; Teams and Zoom sharing
+  (M-18, M-19 are not recorded as run. The owner states that the overlay is visible to remote viewers when the entire screen is
+  shared, 2026-12-26; the website says so, and says that sharing a single window leaves the reactions out).
 - With the app: the tray menu items (Toggle, Update, Quit), second launch, Keynote and PowerPoint, and the overlay after the
   app switches from accessory to regular at run time (the Dock icon appearing).
 - A real talk in the running app, scanning the QR code with a phone, pasting the QR code into Keynote or PowerPoint.

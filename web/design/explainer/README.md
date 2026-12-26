@@ -2,7 +2,7 @@
 
 The video in the "How it works" section of the website (`src/client/components/ExplainerVideo.vue`). It is 62.4 seconds (a title card of one bar, 2.4 s, then the film's minute), 1920 x 1080,
 30 frames a second, H.264 with AAC sound: a narrator over quiet music. It also works without sound: short captions are part of
-the picture, and the narrator's words are a captions track (`public/media/explainer.en.vtt`) and are written out under the video.
+the picture, and the narrator's words are a captions track (`public/media/explainer.en.vtt`). The site has no text around the player.
 
 It is one continuous film, not a row of scenes: one "world" (the Mac's screen, the app's window under its menu bar icon, a phone
 beside it) and a camera that travels through it. Things that matter are carried from one moment to the next: the code flies from
@@ -58,8 +58,7 @@ It prints each line's length and phonemes. Keep a line shorter than the gap to t
 picture (`T`, `CAMERA` and the captions' `data-in` in `explainer.html`; those are on the film's own clock, which starts `LEAD` = 2.4 s
 after the video does, while `at` counts from the video's start). The voice is `af_heart` at speed 1. It says "plodo" as
 PLOH-doh (`plˈoʊdoʊ`): that pronunciation is an assumption, nobody has confirmed it. Nothing is sent to a service: the voice runs
-on your machine. The text under the video on the site repeats the lines; a test (`test/client/explainer-video.test.ts`) fails if
-they differ.
+on your machine.
 
 ## Licences of what the sound is made with
 
@@ -114,8 +113,7 @@ they differ.
 The captions in the picture use the website's own sentences where there is one (`src/client/views/Start.vue`). These were written
 for the film: "Explained in one minute" (the title card, which is also the poster), "You're giving a talk.", "But what does the room think?", "No app. No account.", "Then they tap an emoji",
 "The app counts the reactions as you go", "And afterwards, a recap of your talk" and "For macOS and Windows." The narration
-(`narration.json`) was written for the film as a whole. The text under the video on the site (`ExplainerVideo.vue`) says the same
-in prose and repeats the narration: change them together.
+(`narration.json`) was written for the film as a whole.
 
 ## How the site serves it
 

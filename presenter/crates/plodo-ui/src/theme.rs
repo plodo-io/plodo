@@ -89,12 +89,12 @@ impl Rgba {
             0x86868B => 0x98989D, // footnote
             0xDBDBDB => 0x48484A, // border
             0xB5B5B5 => 0x636366, // switch off, hover border
-            0x1B1464 => 0x7D92FF, // primary
-            0x2E3192 => 0x8FA9FF, // secondary
+            0x0E2466 => 0x6F9CFF, // primary
+            0x1D4AB8 => 0x8AB0FF, // secondary
             0x0C8A50 => 0x35D98A, // good words
             0xD12A52 => 0xFF6B8B, // ending words
-            0xE8EEFF => 0x262D5A, // lightblue
-            0xD2DCFB => 0x3A4486, // lightblue_darker
+            0xE8EEFF => 0x1F2F5C, // lightblue
+            0xD2DCFB => 0x2F4686, // lightblue_darker
             _ => {
                 let (r, g, b) = (i32::from(self.r), i32::from(self.g), i32::from(self.b));
                 let neutral = (r - g).abs() < 12 && (g - b).abs() < 12;
@@ -281,8 +281,8 @@ pub struct Theme {
     pub window: WindowSizes,
 }
 
-const PRIMARY: Rgba = Rgba::rgb(0x1B1464);
-const SECONDARY: Rgba = Rgba::rgb(0x2E3192);
+const PRIMARY: Rgba = Rgba::rgb(0x0E2466);
+const SECONDARY: Rgba = Rgba::rgb(0x1D4AB8);
 const BORDER: Rgba = Rgba::rgb(0xDBDBDB);
 const GREY_LIGHT: Rgba = Rgba::rgb(0xB5B5B5);
 /// Footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
@@ -310,8 +310,8 @@ pub const T: Theme = Theme {
         border: BORDER,
         muted: Rgba::rgb(0x7A7A7A),
         footnote: FOOTNOTE,
-        focus_ring: Rgba::with_alpha(46, 49, 146, 0.25),
-        switch_glow: Rgba::with_alpha(27, 20, 100, 0.8),
+        focus_ring: Rgba::with_alpha(29, 74, 184, 0.25),
+        switch_glow: Rgba::with_alpha(14, 36, 102, 0.8),
     },
     space: Space {
         section: rem(1.0),
@@ -369,14 +369,14 @@ pub const T: Theme = Theme {
                 dy: rem(0.5),
                 blur: rem(1.0),
                 spread: -rem(0.125),
-                color: Rgba::with_alpha(27, 20, 100, 0.10),
+                color: Rgba::with_alpha(14, 36, 102, 0.10),
             },
             Shadow {
                 dx: 0.0,
                 dy: 0.0,
                 blur: 0.0,
                 spread: 1.0,
-                color: Rgba::with_alpha(27, 20, 100, 0.06),
+                color: Rgba::with_alpha(14, 36, 102, 0.06),
             },
         ],
     },

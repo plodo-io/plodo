@@ -13,10 +13,10 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 
   /* brand */
-  --ink: #1b1464;
-  --ink-soft: #46508a;
-  --ink-faint: #7580ab;
-  --accent: #2e3192;
+  --ink: #0e2466;
+  --ink-soft: #40537f;
+  --ink-faint: #566690;
+  --accent: #1d4ab8;
   --accent-2: #3f6fe0;
   --accent-3: #1fb4e6;
   --good: #14b86b;
@@ -32,8 +32,8 @@
   --glass-strong: rgba(255, 255, 255, 0.78);
   --glass-border: rgba(255, 255, 255, 0.75);
   --glass-edge: rgba(255, 255, 255, 0.9);
-  --glass-shadow: 0 10px 40px -12px rgba(30, 40, 140, 0.24), 0 2px 6px rgba(30, 40, 140, 0.06);
-  --hairline: rgba(30, 40, 120, 0.1);
+  --glass-shadow: 0 10px 40px -12px rgba(20, 50, 140, 0.24), 0 2px 6px rgba(20, 50, 140, 0.06);
+  --hairline: rgba(20, 50, 120, 0.1);
   --field: rgba(255, 255, 255, 0.7);
 
   --radius-lg: 28px;
@@ -47,21 +47,21 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --ink: #f2f5ff;
-    --ink-soft: #bcc6ee;
-    --ink-faint: #8b97c8;
-    --accent: #7d92ff;
+    --ink-soft: #bac8ea;
+    --ink-faint: #8a9bc6;
+    --accent: #6f9cff;
     --accent-2: #5aa0ff;
     --accent-3: #4fd8f5;
     --good: #35d98a;
     --bad: #ff6b8b;
 
-    --page: #0a0d2a;
-    --aurora-1: #1d2470;
+    --page: #07122e;
+    --aurora-1: #16307a;
     --aurora-2: #0e4f78;
-    --aurora-3: #161c5c;
-    --aurora-4: #1a2266;
-    --glass: rgba(30, 27, 72, 0.5);
-    --glass-strong: rgba(36, 32, 86, 0.78);
+    --aurora-3: #12265e;
+    --aurora-4: #152b68;
+    --glass: rgba(20, 32, 74, 0.5);
+    --glass-strong: rgba(24, 40, 90, 0.78);
     --glass-border: rgba(255, 255, 255, 0.14);
     --glass-edge: rgba(255, 255, 255, 0.22);
     --glass-shadow: 0 12px 44px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
@@ -369,6 +369,7 @@ video {
   display: flex;
   align-items: center;
   gap: 0.25rem;
+  margin-left: auto;
 }
 
 .nav-link {
@@ -425,7 +426,14 @@ video {
   .nav-burger {
     display: block;
   }
+  .nav-join {
+    margin-left: auto;
+    min-height: 2.75rem;
+    padding: 0.5rem 1.1rem;
+    font-size: 0.95rem;
+  }
   .nav-links {
+    order: 3;
     display: none;
     flex-direction: column;
     align-items: stretch;
@@ -437,9 +445,6 @@ video {
   }
   .nav-link {
     padding: 0.8rem 1rem;
-  }
-  .nav-links .button {
-    margin-top: 0.4rem;
   }
 }
 
@@ -562,7 +567,7 @@ video {
   font-size: calc(2rem * var(--s));
   opacity: 0;
   animation: rise var(--dur) cubic-bezier(0.22, 0.6, 0.3, 1) var(--delay) infinite;
-  filter: drop-shadow(0 6px 10px rgba(40, 30, 120, 0.25));
+  filter: drop-shadow(0 6px 10px rgba(20, 50, 120, 0.25));
 }
 
 @keyframes rise {
@@ -748,7 +753,7 @@ video {
   text-transform: uppercase;
   font: 700 clamp(2rem, 8vw, 2.8rem) / 1.1 var(--font-mono);
   letter-spacing: 0.18em;
-  box-shadow: inset 0 2px 6px rgba(40, 30, 120, 0.1);
+  box-shadow: inset 0 2px 6px rgba(20, 50, 120, 0.1);
 }
 
 .code-input::placeholder {
@@ -760,7 +765,7 @@ video {
 .code-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: inset 0 2px 6px rgba(40, 30, 120, 0.1), 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: inset 0 2px 6px rgba(20, 50, 120, 0.1), 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 /* ---- faq ------------------------------------------------------------------------------------------------------ */
@@ -831,6 +836,19 @@ video {
   width: auto;
   margin: 0 auto 1rem;
   opacity: 0.55;
+}
+
+.site-footer .colophon {
+  margin: 1rem 0 0;
+}
+
+.site-footer .flag {
+  display: inline-block;
+  width: 1.3em;
+  height: auto;
+  margin: 0 0.1em;
+  vertical-align: -0.12em;
+  border-radius: 2px;
 }
 
 .site-footer nav {

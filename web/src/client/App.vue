@@ -23,7 +23,14 @@
           <a href="https://github.com/plodo-io/plodo">Source on GitHub</a>
           <a href="https://github.com/plodo-io/plodo/issues">Send feedback</a>
         </nav>
-        <p style="margin-top: 1rem">Made in Denmark. Free and open source.</p>
+        <p class="colophon">
+          Built in
+          <svg class="flag" viewBox="0 0 37 28" role="img" aria-label="Denmark">
+            <rect width="37" height="28" fill="#c8102e" />
+            <path d="M12 0h4v12h21v4H16v12h-4V16H0v-4h12z" fill="#fff" />
+          </svg>
+          by Lars Baunwall · © 2019–2026 thinkability ApS
+        </p>
       </div>
     </footer>
     <Toast />

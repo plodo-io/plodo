@@ -93,7 +93,7 @@ pub fn dropdown<S: 'static>(
             .radius(T.radius.tile - 2.0)
             .items_center()
             .justify_center()
-            .hover(glass::ink((46, 49, 146, 26), (255, 255, 255, 24)))
+            .hover(glass::ink((29, 74, 184, 26), (255, 255, 255, 24)))
             .on_press(move |s: &mut S, tx: &mut Tx| choose(s, tx, i))
             .child(r.icon.a11y_hidden());
         if i == 0 {

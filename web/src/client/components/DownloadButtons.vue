@@ -20,7 +20,7 @@
       <strong><a href="https://github.com/plodo-io/plodo/releases">releases page on GitHub</a></strong>.
     </div>
     <div v-else class="download-status glass">
-      Fetching the latest downloads from <strong><a href="https://github.com/plodo-io/plodo/releases">GitHub</a></strong>...
+      Finding the latest version on <strong><a href="https://github.com/plodo-io/plodo/releases">GitHub</a></strong>…
     </div>
   </div>
 </template>

@@ -6,15 +6,16 @@
     <section id="home" class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <span class="eyebrow">Live audience feedback for talks</span>
-          <h1>Your audience reacts <span class="gradient-text">right on your slides</span></h1>
+          <span class="eyebrow">For talks in the room and online</span>
+          <h1>Audience reactions, <span class="gradient-text">right on your slides</span></h1>
           <p class="hero-lede">
-            People tap an emoji on their phones. It floats across your presentation while you are still talking, and the whole room sees it.
+            The emoji reactions you know from Teams and Zoom, for any talk. Your audience taps on their phones and the emoji float over
+            your presentation: on the big screen in the room, and on the call when you share your entire screen.
           </p>
           <div class="hero-actions">
             <download-buttons />
           </div>
-          <p class="fine-print">Free and <a href="https://github.com/plodo-io/plodo">open source</a>. Your audience joins in the browser, without an app or an account.</p>
+          <p class="fine-print">Free and <a href="https://github.com/plodo-io/plodo">open source</a>, for macOS and Windows. Your audience only needs a browser.</p>
         </div>
         <div class="stage">
           <div class="screen glass">
@@ -22,7 +23,7 @@
           </div>
           <div class="device glass is-phone" aria-hidden="true">
             <div class="phone-mock">
-              <p class="phone-title gradient-text">Send a reaction</p>
+              <p class="phone-title gradient-text">Tap to react</p>
               <div class="vote-grid mini">
                 <span class="vote-button"><Emoji emoji="👍" size="1em" /></span>
                 <span class="vote-button"><Emoji emoji="❤️" size="1em" /></span>
@@ -30,6 +31,29 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="where" class="section">
+      <div class="container">
+        <h2 class="section-title">In the room, on a call, or both</h2>
+        <div class="grid is-3">
+          <feature-tile
+            title="In the room"
+            bodyText="The emoji float over your slides on the projector or the big screen, so everyone sees the room react, not only you."
+            icon="🎤"
+          />
+          <feature-tile
+            title="On a call"
+            bodyText="Presenting in Teams, Zoom or another meeting app? Share your entire screen and the emoji go out with your slides. If you share only a window, they are left out."
+            icon="💻"
+          />
+          <feature-tile
+            title="Both at once"
+            bodyText="People in the seats and people on the call join with the same code, and their reactions land on the same slides."
+            icon="🤝"
+          />
         </div>
       </div>
     </section>
@@ -42,30 +66,18 @@
           <div class="card glass">
             <span class="step-number">1</span>
             <h3>Start a session</h3>
-            <p>Open the presenter app, choose up to three emoji and press start. It gives you a short code.</p>
+            <p>Choose up to three emoji in the presenter app and press start. You get a short code and a QR code.</p>
           </div>
           <div class="card glass">
             <span class="step-number">2</span>
             <h3>Share the code</h3>
-            <p>Show it on a slide. People open plodo.io on their phones and type it in.</p>
+            <p>Put it on a slide. People scan it, or type it in at plodo.io. There is nothing to install and no account.</p>
           </div>
           <div class="card glass">
             <span class="step-number">3</span>
             <h3>Keep talking</h3>
-            <p>Each tap floats across your screen as an emoji, and the counts update as you go.</p>
+            <p>Each tap floats over your slides as an emoji. The app keeps count, and afterwards it shows you a recap.</p>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="features" class="section">
-      <div class="container">
-        <h2 class="section-title">What it does</h2>
-        <div class="grid is-4">
-          <feature-tile title="Immediate" bodyText="Taps appear on your screen almost at once, so a reaction lands while the moment is still happening." icon="⚡" />
-          <feature-tile title="Over your slides" bodyText="The emoji float above Keynote or PowerPoint. Your slides keep the focus and the clicks." icon="✨" />
-          <feature-tile title="Light on your computer" bodyText="It does nothing while idle. When many taps arrive at once it shows fewer emoji instead of slowing your slideshow." icon="🍃" />
-          <feature-tile title="Free and open source" bodyText="There are no accounts and no tracking. The code is on GitHub." icon="❤️" />
         </div>
       </div>
     </section>
@@ -76,49 +88,21 @@
           <div class="app-pair">
             <div class="appwin">
               <div class="appbar"><i></i><i></i><i></i><span>plodo</span></div>
-              <img src="../assets/app-setup.png" alt="The plodo presenter app: choose up to three emoji and start a session" width="382" height="540" />
+              <img src="../assets/app-session.png" alt="The plodo presenter app during a talk: a count and a timeline for each reaction" width="382" height="620" />
             </div>
             <div class="appwin">
               <div class="appbar"><i></i><i></i><i></i><span>plodo</span></div>
-              <img src="../assets/app-session.png" alt="The plodo presenter app during a session, with each reaction over the whole talk" width="382" height="620" />
+              <img src="../assets/app-recap.png" alt="The plodo presenter app after a talk: the totals and the biggest bursts" width="382" height="620" />
             </div>
           </div>
           <div>
-            <span class="eyebrow">For the presenter</span>
-            <h3>A small app that stays out of the way</h3>
-            <p>Pick up to three emoji, press start, and put the code on a slide. The app sits in your menu bar or tray, counts the reactions, and draws them over Keynote or PowerPoint without taking focus or clicks.</p>
-            <ul class="checks">
-              <li>macOS and Windows</li>
-              <li>Updates itself</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="container">
-        <div class="showcase">
-          <div>
-            <span class="eyebrow">For your audience</span>
-            <h3>Everyone joins from their phone</h3>
-            <p>People type your code on plodo.io and get big emoji buttons. A tap goes straight to the presenter's screen, and the audience sees it there too.</p>
-            <ul class="checks">
-              <li>Works in any modern browser</li>
-              <li>No account or sign-up</li>
-            </ul>
-          </div>
-          <div class="audience-demo">
-            <div class="device glass">
-              <div class="phone-mock" aria-hidden="true">
-                <p class="phone-title gradient-text">Send a reaction</p>
-                <div class="vote-grid mini">
-                  <span class="vote-button"><Emoji emoji="👍" size="1em" /></span>
-                  <span class="vote-button"><Emoji emoji="❤️" size="1em" /></span>
-                  <span class="vote-button"><Emoji emoji="🎉" size="1em" /></span>
-                </div>
-              </div>
-            </div>
+            <span class="eyebrow">The presenter app</span>
+            <h3>It leaves your slideshow alone</h3>
+            <p>
+              plodo sits in the macOS menu bar or the Windows system tray. The emoji float above Keynote or PowerPoint, and every click and
+              key press still goes to your slides.
+            </p>
+            <p>While you talk, the app counts the reactions. Afterwards it shows the totals and the moments that drew the most.</p>
           </div>
         </div>
       </div>
@@ -128,7 +112,6 @@
       <div class="container">
         <div class="join-panel glass">
           <h2>Have a code?</h2>
-          <p>Type it to join the session.</p>
           <SessionConnect />
         </div>
       </div>
@@ -136,8 +119,19 @@
 
     <section id="faq" class="section">
       <div class="container">
-        <h2 class="section-title">Frequently asked questions</h2>
+        <h2 class="section-title">Questions</h2>
         <faq />
+      </div>
+    </section>
+
+    <section id="background" class="section">
+      <div class="container background">
+        <h2 class="section-title">Where plodo comes from</h2>
+        <p>
+          Lars Baunwall started plodo in 2019 and wrote the first version by hand (pre-AI!). Through the COVID-19 years, when talks moved
+          online, it was a new way for a speaker and an audience to connect, before Teams, Zoom and the others all had reactions. The app
+          you download today is a rewrite, this time with AI help.
+        </p>
       </div>
     </section>
   </div>
@@ -164,6 +158,12 @@ defineProps<{ id?: string }>();
 .phone-mock {
   padding: 0.5rem 0.5rem 1rem;
 }
+.background p {
+  max-width: 40rem;
+  margin: 1rem auto 0;
+  text-align: center;
+  color: var(--ink-soft);
+}
 .app-pair {
   display: flex;
   gap: 1.25rem;
@@ -175,7 +175,7 @@ defineProps<{ id?: string }>();
   border-radius: 12px;
   overflow: hidden;
   background: #fafafa;
-  box-shadow: 0 18px 50px -14px rgba(20, 20, 90, 0.4), 0 0 0 1px rgba(20, 20, 90, 0.14);
+  box-shadow: 0 18px 50px -14px rgba(14, 36, 102, 0.4), 0 0 0 1px rgba(14, 36, 102, 0.14);
 }
 .appwin:last-child {
   margin-top: 2.5rem;

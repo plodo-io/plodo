@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
-import narration from "../../design/explainer/narration.json";
 import ExplainerVideo from "../../src/client/components/ExplainerVideo.vue";
 
 describe("ExplainerVideo", () => {
@@ -15,12 +14,12 @@ describe("ExplainerVideo", () => {
     expect(video.get("source").attributes("src")).toBe("/media/explainer.mp4"); // where the Worker serves byte ranges
   });
 
-  it("says in text what the video shows and what the narrator says", () => {
+  it("has a name for screen readers and no text around the player", () => {
     const w = mount(ExplainerVideo);
-    expect(w.get("video").attributes("aria-label")).toContain("narrator");
-    const text = w.get("details").text().replace(/\s+/g, " ");
-    for (const step of ["Start a session", "Share the code", "Keep talking"]) expect(text).toContain(step);
-    for (const line of narration.lines) expect(text).toContain(line.text); // the words of the film's script, all of them
+    expect(w.get("video").attributes("aria-label")).toMatch(/^How plodo works/);
+    expect(w.find("figcaption").exists()).toBe(false);
+    expect(w.find("details").exists()).toBe(false);
+    expect(w.get("figure").text()).toBe("Download the video (MP4)"); // only the fallback link of a browser without video
   });
 
   it("offers the narration as captions, which nobody has to download", () => {

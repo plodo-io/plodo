@@ -34,9 +34,9 @@ import { CODE_LENGTH, formatCode } from "../lib/code";
 import { useSessionStore } from "../stores/session";
 
 const SCREENS = {
-  code: { mark: "🔢", title: "Enter the session code", text: "The link has no complete code. Type the one your presenter shows." },
+  code: { mark: "🔢", title: "Enter the session code", text: "This link's code is incomplete. Type the one your presenter shows." },
   notFound: { mark: "🔍", title: "We can't find that session", text: "Check the code with your presenter. The session may also have ended." },
-  busy: { mark: "⏳", title: "Hang on a moment", text: "Too many requests right now. Wait a minute, then try again." },
+  busy: { mark: "⏳", title: "Hang on a moment", text: "It's busy right now. Wait a minute, then try again." },
   offline: { mark: "📡", title: "We couldn't connect", text: "Check your internet connection and try again." },
   ended: { mark: "👏", title: "This session has ended", text: "Thanks for joining in." },
   left: { mark: "👋", title: "You've left the session", text: "You can jump back in whenever you like." },
