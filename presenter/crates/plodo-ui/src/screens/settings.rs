@@ -1,12 +1,10 @@
-//! Settings screen: celebration display, support, about, get involved and the attributions
-//! (`SettingsScreen.vue`).
+//! Settings screen: the celebration, and a short list of links about plodo.
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, State};
-use rune::{Cx, El, Tx, col};
+use rune::{Cx, El, Tx, col, text};
 
-use super::{Dispatch, Seg, body, display_select, flow, level_label};
-use crate::components::button::outlined_button;
+use super::{Dispatch, body, display_select};
 use crate::components::icon::{Icons, icon};
 use crate::components::layout_picker::layout_picker;
 use crate::components::list::{grouped, list_block, list_row, section_header};
@@ -17,30 +15,33 @@ use crate::theme::{T, rem};
 /// Glyph of the "Open issue" button: the button's own font size (a Font Awesome glyph is as big as the text around it).
 const ICON_PX: f32 = rem(1.0);
 
-/// Heading of the attributions.
-pub const CREDITS_TITLE: &str = "Credits";
-/// The one row under it: the attributions and licence texts of everything the app contains are in the linked file
+/// The row about licences: the attributions and licence texts of everything the app contains are in the linked file
 /// (`cargo xtask notices`; also printed by `plodo --licenses`).
 pub const CREDITS_LICENSES: &str = "Credits and open-source licences";
 /// Target of [`CREDITS_LICENSES`].
 pub const CREDITS_LICENSES_URL: &str =
     "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
 
-/// A paragraph of the settings text, inside a grouped section.
-fn para_plain(key: &str, segs: &[Seg]) -> El {
-    flow(
-        key,
-        segs,
-        fonts::style(Role::Body),
-        T.colors.text.color(),
-        T.colors.primary.color(),
-        false,
+/// A row that opens `url` in the browser.
+fn link_row(key: &str, label: &str, url: &'static str) -> El {
+    list_row(
+        body(label),
+        icon(Icons::ExternalLinkAlt, ICON_PX, T.colors.muted.color()),
     )
+    .key(key.to_string())
+    .role("link")
+    .label(label)
+    .help(url)
+    .focusable(true)
+    .press_on_return()
+    .focus_ring(2.0, -2.0, T.colors.focus_ring.color())
+    .on_press(move |_: &mut State, tx: &mut Tx| {
+        tx.open_url(url).ok();
+    })
 }
 
-/// The settings screen: sections of grouped rows, as the system's own settings are laid out.
+/// The settings screen: grouped rows, as the system's own settings are laid out.
 pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
-    let text_colour = T.colors.text.color();
     let pick = move |state: &mut State, tx: &mut Tx, layout| {
         dispatch(state, Intent::SetLayout(layout), tx);
     };
@@ -59,12 +60,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         "settings-celebration",
         vec![
             list_row(
-                level_label(
-                    icon(Icons::Tv, ICON_PX, text_colour),
-                    st::SETTINGS_SCREEN_LABEL,
-                    text_colour,
-                    false,
-                ),
+                body(st::SESSION_SCREEN_LABEL),
                 display_select(s, "settings-select", st::SETTINGS_SCREEN_LABEL, dispatch),
             ),
             list_block(
@@ -74,39 +70,34 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                     .child(body(st::SETTINGS_LAYOUT_LABEL))
                     .child(layout_picker("settings-layout", s.layout, pick)),
             ),
-            list_row(
-                level_label(
-                    icon(Icons::Heart, ICON_PX, text_colour),
-                    st::SETTINGS_GLOW_LABEL,
-                    text_colour,
-                    false,
-                ),
-                glow,
+            list_row(body(st::SETTINGS_GLOW_LABEL), glow),
+        ],
+    );
+    let about = grouped(
+        "settings-about-group",
+        vec![
+            link_row(
+                "settings-issue",
+                st::SETTINGS_ISSUE_BUTTON,
+                st::SETTINGS_ISSUE_URL,
+            ),
+            link_row(
+                "settings-link-github",
+                st::SETTINGS_INVOLVED_LINK,
+                st::SETTINGS_INVOLVED_URL,
+            ),
+            link_row(
+                "settings-link-support",
+                st::SETUP_FOOTER_SUPPORT_LINK,
+                st::SETUP_FOOTER_SUPPORT_URL,
+            ),
+            link_row(
+                "settings-link-licenses",
+                CREDITS_LICENSES,
+                CREDITS_LICENSES_URL,
             ),
         ],
     );
-
-    let issue = list_row(
-        body(st::SETTINGS_ISSUE_LABEL),
-        outlined_button(
-            "settings-issue",
-            st::SETTINGS_ISSUE_BUTTON,
-            Some(icon(
-                Icons::ExternalLinkAlt,
-                ICON_PX,
-                T.colors.secondary.color(),
-            )),
-            true,
-            |_: &mut State, tx: &mut Tx| {
-                tx.open_url(st::SETTINGS_ISSUE_URL).ok();
-            },
-        )
-        .help(st::ISSUE_TOOLTIP)
-        .role("link"),
-    );
-
-    let para_in = |key: &str, segs: &[Seg]| list_block(para_plain(key, segs));
-
     col()
         .key("settings")
         .w_full()
@@ -115,64 +106,16 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             st::SETTINGS_CELEBRATION_TITLE,
         ))
         .child(celebration)
-        .child(section_header(
-            "settings-h-support",
-            st::SETTINGS_SUPPORT_TITLE,
-        ))
-        .child(grouped(
-            "settings-support-group",
-            vec![
-                para_in(
-                    "settings-support",
-                    &[
-                        Seg::Words(st::SETTINGS_SUPPORT_BEFORE),
-                        Seg::Emoji(st::SETTINGS_SUPPORT_EMOJI),
-                        Seg::Words(st::SETTINGS_SUPPORT_AFTER),
-                    ],
-                ),
-                issue,
-            ],
-        ))
         .child(section_header("settings-h-about", st::SETTINGS_ABOUT_TITLE))
-        .child(grouped(
-            "settings-about-group",
-            vec![
-                para_in("settings-about1", &[Seg::Words(st::SETTINGS_ABOUT_P1)]),
-                para_in("settings-about2", &[Seg::Words(st::SETTINGS_ABOUT_P2)]),
-            ],
-        ))
-        .child(section_header(
-            "settings-h-involved",
-            st::SETTINGS_INVOLVED_TITLE,
-        ))
-        .child(grouped(
-            "settings-involved-group",
-            vec![para_in(
-                "settings-involved",
-                &[
-                    Seg::Words(st::SETTINGS_INVOLVED_BEFORE),
-                    Seg::Link(
-                        "settings-link-github",
-                        st::SETTINGS_INVOLVED_LINK,
-                        st::SETTINGS_INVOLVED_URL,
-                    ),
-                    Seg::Words(st::SETTINGS_INVOLVED_MIDDLE),
-                    Seg::Emoji(st::SETTINGS_INVOLVED_EMOJI_1),
-                    Seg::Words(st::SETTINGS_INVOLVED_MIDDLE_2),
-                    Seg::Emoji(st::SETTINGS_INVOLVED_EMOJI_2),
-                ],
-            )],
-        ))
-        .child(section_header("settings-h-credits", CREDITS_TITLE))
-        .child(grouped(
-            "settings-credits-group",
-            vec![para_in(
-                "settings-licenses",
-                &[Seg::Link(
-                    "settings-link-licenses",
-                    CREDITS_LICENSES,
-                    CREDITS_LICENSES_URL,
-                )],
-            )],
-        ))
+        .child(about)
+        .child(
+            text(st::SETTINGS_ABOUT_P1)
+                .key("settings-about1")
+                .font(fonts::style(Role::Tag))
+                .color(T.colors.muted.color())
+                .wrap()
+                .w_full()
+                .px(rem(1.0))
+                .pt(rem(0.6)),
+        )
 }

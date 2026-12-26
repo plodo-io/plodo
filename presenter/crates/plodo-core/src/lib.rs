@@ -14,3 +14,4 @@ pub mod persist;
 pub mod session;
 pub mod stats;
 pub mod throttle;
+pub mod timeline;

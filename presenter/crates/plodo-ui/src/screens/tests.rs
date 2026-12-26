@@ -192,12 +192,20 @@ fn poses_state_dependent_parts() {
 
         let rt = runtime(session_live(), size);
         assert!(shows(&rt, "Connected"));
+        assert!(shows(&rt, st::SESSION_WAITING));
         assert!(!shows(&rt, st::VOTES_MAY_BE_MISSING));
+        assert!(!has(&rt, "session-card0"), "no lanes before a reaction");
+
+        let mut voted = session_live();
+        let emoji = voted.session().unwrap().options[0].emoji.clone();
+        apply(&mut voted, Intent::Session(Event::Vote { emoji }));
+        let rt = runtime(voted, size);
+        assert!(!shows(&rt, st::SESSION_WAITING));
         let card = info(&rt, "session-card0").unwrap();
         assert_eq!(card.role, "group");
         assert_eq!(
             card.accessible_name.as_deref(),
-            Some("Smile: rate 0 per minute, total 0")
+            Some("Smile: rate 1 per minute, total 1")
         );
 
         let rt = runtime(session_reconnecting(), size);
@@ -351,8 +359,8 @@ fn keyboard_reaches_every_control_of_the_session_in_visual_order() {
         "session-group-copy",
         "session-group-qr",
         "session-group-open",
-        "session-select-trigger",
         "session-switch",
+        "session-select-trigger",
         "session-end",
     ];
     let mut last = None;

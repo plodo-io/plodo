@@ -20,8 +20,8 @@ use plodo_core::app::display::DisplayKey;
 use plodo_core::app::{AppEffect, Intent, Restored, State};
 use plodo_core::layout::Layout;
 use plodo_core::persist::{
-    CredentialStore, MemoryStore, Prefs, StoreError, clear_session, parse_prefs, restore_session,
-    save_session, write_prefs,
+    CredentialStore, MemoryStore, Prefs, SavedTalk, StoreError, clear_session, parse_prefs,
+    restore_session, save_session, write_prefs,
 };
 use plodo_core::session::Session;
 use rune::credentials::{CredentialError, Credentials};
@@ -36,23 +36,25 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 8] = [
     "celebrate",
     "display",
     "glow",
     "layout",
     "pinned",
     "session",
+    "talk",
     "window",
 ];
 /// The members this module writes. `window` belongs to a later task and is left alone.
-const OWNED: [&str; 6] = [
+const OWNED: [&str; 7] = [
     "celebrate",
     "display",
     "glow",
     "layout",
     "pinned",
     "session",
+    "talk",
 ];
 /// At most one write of a session per this long.
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
@@ -260,12 +262,18 @@ struct PrefsJob {
 /// A session with its token, or none.
 type SessionWithToken = Option<(Session, String)>;
 
+/// What `SaveSession` saves: the session with its token, and its talk.
+struct SessionJob {
+    session: SessionWithToken,
+    talk: Option<SavedTalk>,
+}
+
 #[derive(Default)]
 struct Pending {
     /// Set by `SavePrefs`: the celebrate switch, the display choice, the layout and the glow.
     prefs: Option<PrefsJob>,
     /// Set by `SaveSession`: `Some(None)` clears the saved session.
-    session: Option<SessionWithToken>,
+    session: Option<SessionJob>,
 }
 
 impl Pending {
@@ -334,7 +342,12 @@ impl Saver {
             AppEffect::SaveSession => {
                 let m = &state.machine;
                 let with_token = m.session().cloned().zip(m.token().map(str::to_owned));
-                self.submit_session(with_token);
+                let talk = with_token.as_ref().map(|(s, _)| SavedTalk {
+                    session_id: s.id.clone(),
+                    saved_at: unix_now(),
+                    timeline: state.timeline.clone(),
+                });
+                self.submit_talk(with_token, talk);
             }
             _ => {}
         }
@@ -364,8 +377,12 @@ impl Saver {
 
     /// Queues the session and its token, or the clearing of both.
     pub fn submit_session(&self, session: SessionWithToken) {
+        self.submit_talk(session, None);
+    }
+
+    fn submit_talk(&self, session: SessionWithToken, talk: Option<SavedTalk>) {
         let (m, cv) = &*self.shared;
-        lock(m).pending.session = Some(session);
+        lock(m).pending.session = Some(SessionJob { session, talk });
         cv.notify_all();
     }
 
@@ -461,7 +478,10 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
         new.layout = p.layout;
         new.glow = p.glow;
     }
-    match job.session {
+    if let Some(j) = &job.session {
+        new.talk = j.talk.clone();
+    }
+    match job.session.map(|j| j.session) {
         Some(Some((session, token))) => {
             if let Err(e) = save_session(&mut new, store, &session, &token) {
                 log::warn(&format!("session not saved: {e}"));
@@ -512,6 +532,7 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Option
         glow: prefs.glow,
         display: prefs.display,
         session,
+        talk: prefs.talk,
         now,
         // Not a finite number: the clock of the app model is left as it is.
         t: f64::NAN,

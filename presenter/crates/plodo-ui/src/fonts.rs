@@ -55,34 +55,58 @@ pub enum Role {
     ButtonLarge,
     /// Session id in the button group: Courier Prime Bold, body size.
     MonoId,
+    /// Body text that stands out.
+    Strong,
+    /// The session code while the room joins, and after.
+    Code,
+    CodeSmall,
+    /// The number of the last minute.
+    Hero,
 }
+
+/// The system's own font, for body text (the visual identity keeps Quicksand for headings).
+const UI: Family = Family::Named(
+    "system-ui, -apple-system, .AppleSystemUIFont, Helvetica Neue, Segoe UI, Cantarell",
+);
 
 /// The text style for `role`. Colour is not part of a style; read it from `theme::T`.
 pub const fn style(role: Role) -> TextStyle {
     let quick = Family::Named(QUICKSAND);
     match role {
-        Role::Body => TextStyle::new(rem(1.0), 400.0)
-            .family(quick)
-            .lh(rem(1.0) * theme::LINE_HEIGHT_BODY),
+        Role::Body => TextStyle::new(rem(0.95), 400.0)
+            .family(UI)
+            .lh(rem(0.95) * theme::LINE_HEIGHT_BODY),
+        Role::Strong => TextStyle::new(rem(0.95), 600.0)
+            .family(UI)
+            .lh(rem(0.95) * theme::LINE_HEIGHT_BODY),
         Role::Title => TextStyle::new(rem(2.0), 700.0)
             .family(quick)
             .lh(rem(2.0) * theme::LINE_HEIGHT_TITLE),
-        Role::Subtitle => TextStyle::new(rem(1.25), 400.0)
-            .family(quick)
-            .lh(rem(1.25) * theme::LINE_HEIGHT_SUBTITLE),
+        Role::Subtitle => TextStyle::new(rem(1.1), 400.0)
+            .family(UI)
+            .lh(rem(1.1) * theme::LINE_HEIGHT_SUBTITLE),
         Role::Title5 => TextStyle::new(rem(1.25), 700.0)
             .family(quick)
             .lh(rem(1.25) * theme::LINE_HEIGHT_TITLE),
-        Role::Heading => TextStyle::new(theme::HEADING_PX, 400.0)
+        Role::Hero => TextStyle::new(rem(3.5), 700.0)
             .family(quick)
+            .lh(rem(3.5) * 1.1),
+        Role::Code => TextStyle::new(rem(3.0), 700.0)
+            .family(Family::SystemMono)
+            .lh(rem(3.0) * 1.2),
+        Role::CodeSmall => TextStyle::new(rem(1.6), 700.0)
+            .family(Family::SystemMono)
+            .lh(rem(1.6) * 1.2),
+        Role::Heading => TextStyle::new(theme::HEADING_PX, 400.0)
+            .family(UI)
             .tracking(1.0)
             .lh(theme::HEADING_PX * theme::LINE_HEIGHT_BODY),
         // Bulma 0.7.5 generic.sass: `body { line-height: 1.5 }`, which every text without its own line height inherits.
-        Role::Tag => TextStyle::new(rem(0.75), 400.0)
-            .family(quick)
-            .lh(rem(0.75) * theme::LINE_HEIGHT_BODY),
+        Role::Tag => TextStyle::new(rem(0.78), 400.0)
+            .family(UI)
+            .lh(rem(0.78) * theme::LINE_HEIGHT_BODY),
         Role::SessionTag => TextStyle::new(rem(0.7), 400.0).family(Family::Named(COURIER_PRIME)),
-        Role::ButtonLarge => TextStyle::new(rem(1.5), 400.0).family(quick),
+        Role::ButtonLarge => TextStyle::new(rem(1.25), 600.0).family(UI),
         Role::MonoId => TextStyle::new(rem(1.0), 700.0).family(Family::Named(COURIER_PRIME)),
     }
 }

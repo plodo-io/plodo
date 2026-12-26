@@ -966,4 +966,22 @@ A reaction's glow is a band with a lit rim and a soft bloom where its emoji come
 previous one (the owner asked for it local: no sliding, no frame round the screen). Generated bitmaps (`overlay/glow.rs`), no
 shader. Coffee, poo and eagle now glow warm orange, coral and sky blue instead of browns. Verified: `cargo xtask ci`; headless
 renders on white. NOT verified: on a real slide (dark ones too), the motion by eye, frame cost on a large screen, Windows.
-After the owner's review every part of the glow is at 70 % of its first strength.
+After the owner's review the glow is at 70 % of its first strength, fades further into the screen, and its outermost
+rim is at half of that again.
+
+## 2026-12-26: session screen, recap and shared style (branch `screen-names`, owner approved the mockup)
+The session screen is an invitation (code, QR) until the first reaction, then the pace of the last minute, a lane per
+reaction over the whole talk and the biggest 30 seconds. Ending a talk with reactions shows a recap with "Copy summary".
+The talk's timing (10 s buckets, `plodo-core/src/timeline.rs`) is saved with the session, so a restart keeps it. Body
+text is now the system font; the start button is blue; the status is a dot and words; Settings is a few rows. The recap
+is free (no premium gating yet). No server change.
+
+New wording and numbers, all proposals for the owner to change: the strings at the end of `app/strings.rs`; "Copy code",
+"Copy QR", "Open page", "Start", "Now"; "Report a bug or idea", "Source code on GitHub", "Celebration"; a moment needs 3
+reactions in 30 s; lanes have 14 to 28 bars. The mockup's "toughest minute" and "ended on a high" were left out: they do
+not fit every reaction, so the recap shows each reaction's biggest burst instead. The Settings texts about support and
+getting involved were cut to links.
+
+Verified: `cargo xtask ci`; headless renders of every window scene, light and dark; the rendered QR codes decode to the
+join link. NOT verified: a real talk in the running app by eye, scanning with a phone, the open screen list at its new
+lower place, the system font on Windows and Linux.

@@ -8,10 +8,23 @@
 use crate::app::display::DisplayKey;
 use crate::layout::Layout;
 use crate::session::Session;
+use crate::timeline::Timeline;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+/// The talk of the running session.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedTalk {
+    /// The session it belongs to.
+    pub session_id: String,
+    /// Unix seconds at which it was saved.
+    pub saved_at: i64,
+    /// The reactions.
+    pub timeline: Timeline,
+}
 
 /// Window placement.
 // OPEN: the plan gives no fields for `window: placement`; position and size are the minimum.
@@ -23,7 +36,7 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `talk`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -43,6 +56,9 @@ pub struct Prefs {
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
+    /// When the reactions of that session came.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub talk: Option<SavedTalk>,
     /// Window placement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowPlacement>,
@@ -317,6 +333,7 @@ mod persist_tests {
             layout: Layout::AllSides,
             glow: true,
             session: Some(session()),
+            talk: None,
             window: Some(WindowPlacement {
                 position: (10, 20),
                 size: (300, 200),

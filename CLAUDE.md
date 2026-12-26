@@ -21,7 +21,7 @@ page and navy dark page.
 | Page / window | `#f5f7ff` (site), `#fafafa` (app) | `#0a0d2a` (site), `#1c1c1e` (app) |
 | Panels | white glass (site), white (app) | `rgba(30,27,72,.5)` glass (site), `#2c2c2e` (app) |
 | Hairlines | `#d6dcf0` (site), `#dbdbdb` (app) | `#2c3578` (site), `#48484a` (app) |
-| Good / bad | `#14b86b` / `#e5365f` (the app's green start button `#22d56d`) | `#35d98a` / `#ff6b8b` |
+| Good / bad | `#14b86b` / `#e5365f` (app: status dot `#22d56d`, words `#0c8a50` / `#d12a52`) | `#35d98a` / `#ff6b8b` |
 
 Rules:
 - No purple, violet or pink in the chrome (backgrounds, buttons, borders, shadows, the screenshots' wallpapers). In the app, surfaces, text, borders and bars are neutral greys; blue is only the accent. Colour variety comes from the emoji.
@@ -29,7 +29,8 @@ Rules:
 - Gradients run navy to blue to cyan (`#1b1464` / `#2e3192`, `#3f6fe0`, `#1fb4e6`) and are for the headline accent and the primary button only.
 - Logos come from `artwork/` (the web copies are `web/src/client/assets/logo*.svg`, the app's `presenter/assets/brand/`). Use the dark
   variant on dark backgrounds; the square logo for icons, the dmg, the installer and the QR badge.
-- Fonts: Quicksand for headings, the system UI font for body text, mono for session codes.
+- Fonts: Quicksand for headings and big numbers, the system UI font for body text, mono for session codes. The app's primary
+  button is the accent blue.
 - Marketing screenshots show a real macOS (or Windows) desktop with PowerPoint or Keynote and the audience's emoji floating over it;
   the app shots are rendered from the real app (`ci/render-scenes.sh`, `--snap`), never mocked up by hand. The scene source is
   `web/design/presentation.html`.

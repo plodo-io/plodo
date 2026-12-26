@@ -91,6 +91,8 @@ impl Rgba {
             0xB5B5B5 => 0x636366, // switch off, hover border
             0x1B1464 => 0x7D92FF, // primary
             0x2E3192 => 0x8FA9FF, // secondary
+            0x0C8A50 => 0x35D98A, // good words
+            0xD12A52 => 0xFF6B8B, // ending words
             0xE8EEFF => 0x262D5A, // lightblue
             0xD2DCFB => 0x3A4486, // lightblue_darker
             _ => {
@@ -150,7 +152,11 @@ pub struct Colors {
     pub text: Rgba,
     /// Strong text and titles.
     pub text_strong: Rgba,
-    /// Border; also the reconnect tag background.
+    /// Words for "more than before".
+    pub good_text: Rgba,
+    /// Words that end something.
+    pub danger_text: Rgba,
+    /// Border.
     pub border: Rgba,
     /// Footnote links, open-in-browser icon.
     pub muted: Rgba,
@@ -299,6 +305,8 @@ pub const T: Theme = Theme {
         switch_off: GREY_LIGHT,
         text: TEXT,
         text_strong: Rgba::rgb(0x363636),
+        good_text: Rgba::rgb(0x0C8A50),
+        danger_text: Rgba::rgb(0xD12A52),
         border: BORDER,
         muted: Rgba::rgb(0x7A7A7A),
         footnote: FOOTNOTE,

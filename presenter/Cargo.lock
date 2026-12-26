@@ -1559,6 +1559,7 @@ name = "plodo-ui"
 version = "2.0.0-dev.0"
 dependencies = [
  "plodo-core",
+ "qrcode",
  "rune",
 ]
 

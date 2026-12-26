@@ -451,6 +451,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            talk: None,
             pinned: false,
             celebrate: true,
             layout: Layout::default(),
@@ -484,6 +485,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            talk: None,
             pinned: false,
             celebrate: false,
             layout: Layout::default(),
@@ -504,6 +506,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            talk: None,
             pinned: false,
             celebrate: false,
             layout: Layout::default(),
@@ -573,6 +576,7 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            talk: None,
             pinned: false,
             celebrate: false,
             layout: Layout::BottomLeft,
@@ -629,6 +633,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::NAN },
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
+            talk: None,
             pinned: false,
             celebrate: true,
             layout: Layout::default(),
@@ -645,6 +650,7 @@ fn all_intents() -> Vec<Intent> {
             t: f64::NAN,
         }),
         Intent::Restore(Restored {
+            talk: None,
             pinned: false,
             celebrate: false,
             layout: Layout::default(),
@@ -765,6 +771,7 @@ fn stay_on_top_is_saved_and_restored() {
     apply(
         &mut restored,
         Intent::Restore(Restored {
+            talk: None,
             celebrate: false,
             pinned: true,
             layout: Layout::default(),
@@ -794,4 +801,90 @@ fn copying_the_code_says_so_until_it_expires() {
     let mut idle = State::new();
     apply(&mut idle, Intent::CopySessionId);
     assert_eq!(idle.copied(), None);
+}
+
+fn vote(s: &mut State, i: usize) {
+    let emoji = s.session().expect("a session").options[i].emoji.clone();
+    apply(s, Intent::Session(Event::Vote { emoji }));
+}
+
+#[test]
+fn an_ended_talk_leaves_a_recap_until_it_is_dismissed() {
+    let mut s = running();
+    apply(&mut s, Intent::Sample { t: 100.0 });
+    apply(&mut s, Intent::Sample { t: 175.0 });
+    for _ in 0..3 {
+        vote(&mut s, 0);
+    }
+    assert_eq!(s.timeline.elapsed, 75);
+    assert!(s.recap.is_none());
+    apply(&mut s, Intent::EndSession { now: NOW });
+    apply(&mut s, Intent::Session(Event::EndOk));
+    let recap = s.recap.clone().expect("a recap");
+    assert_eq!(recap.options[0].1, 3);
+    assert_eq!(
+        recap.timeline.moment(Some(0)).map(|m| (m.at, m.count)),
+        Some((50, 3))
+    );
+    let fx = apply(&mut s, Intent::CopyRecap);
+    let [AppEffect::CopyText(text)] = &fx[..] else {
+        panic!("{fx:?}")
+    };
+    assert!(text.starts_with("plodo: 3 reactions in 1:15\n"), "{text}");
+    assert!(text.contains("biggest burst 3 at 0:50"), "{text}");
+    apply(&mut s, Intent::CloseRecap);
+    assert!(s.recap.is_none());
+}
+
+#[test]
+fn a_talk_without_reactions_leaves_no_recap() {
+    let mut s = running();
+    apply(&mut s, Intent::EndSession { now: NOW });
+    apply(&mut s, Intent::Session(Event::EndOk));
+    assert!(s.recap.is_none());
+}
+
+#[test]
+fn a_restart_keeps_the_talk_and_counts_the_time_away() {
+    let mut before = running();
+    apply(&mut before, Intent::Sample { t: 0.0 });
+    apply(&mut before, Intent::Sample { t: 30.0 });
+    vote(&mut before, 0);
+    let session = before.session().expect("a session").clone();
+    let talk = crate::persist::SavedTalk {
+        session_id: session.id.clone(),
+        saved_at: NOW - 60,
+        timeline: before.timeline.clone(),
+    };
+    let restored = |talk| {
+        let mut s = State::new();
+        apply(
+            &mut s,
+            Intent::Restore(Restored {
+                celebrate: false,
+                pinned: false,
+                layout: Layout::default(),
+                glow: false,
+                display: None,
+                session: Some((session.clone(), live_token())),
+                talk: Some(talk),
+                now: NOW,
+                t: 5.0,
+            }),
+        );
+        s
+    };
+    let mut s = restored(talk.clone());
+    assert_eq!(s.timeline.elapsed, 90);
+    apply(&mut s, Intent::Sample { t: 15.0 });
+    assert_eq!(s.timeline.elapsed, 100);
+    assert_eq!(s.timeline.bars(0)[3], 1);
+    let other = restored(crate::persist::SavedTalk {
+        session_id: "ANOTHER".into(),
+        ..talk
+    });
+    assert_eq!(
+        other.timeline.elapsed, 0,
+        "another session's talk is not taken"
+    );
 }

@@ -267,22 +267,17 @@ fn flow_session_with_fake_net() {
     );
     assert_eq!(rt.state.route, Route::Session);
     assert!(has(&rt, "session"));
-    assert!(has(&rt, "tabs-id"));
     assert!(
         shows(&rt, "ZIT-JH7"),
-        "the id is in the tab: {:?}",
+        "the id is on the screen: {:?}",
         texts(&rt)
     );
     assert!(net_cmds(&fakes).contains(&NetCmd::Connect));
     assert!(fakes.saving.borrow().contains(&AppEffect::SaveSession));
     answer(&mut rt, Event::StreamOpened);
     assert!(shows(&rt, "Connected"));
-    // Votes raise the counters.
-    assert!(
-        count_label(&rt, 0).ends_with("total 0"),
-        "{}",
-        count_label(&rt, 0)
-    );
+    // Votes raise the counters; before the first one there are none to show.
+    assert!(!has(&rt, "session-card0"));
     vote(&mut rt, 0);
     vote(&mut rt, 0);
     vote(&mut rt, 1);
@@ -356,6 +351,9 @@ fn flow_session_with_fake_net() {
     assert_eq!(rt.state.machine.phase(), Phase::Ending);
     answer(&mut rt, Event::EndOk);
     assert_eq!(rt.state.route, Route::Setup);
+    // The talk had reactions: its recap comes first.
+    assert!(has(&rt, "recap"));
+    click(&mut rt, "recap-new");
     assert!(has(&rt, "setup"));
     assert_eq!(chosen(&rt), 0);
     assert!(has(&rt, "setup-grid"));
@@ -648,8 +646,13 @@ fn flow_against_the_stub() {
     pump(&mut rt, "back on Setup", &|rt| {
         rt.state.route == Route::Setup && rt.state.machine.phase() == Phase::NoSession
     });
-    assert!(has(&rt, "setup"));
+    assert!(has(&rt, "recap"), "the talk had reactions");
     assert_eq!(rt.state.pill(), Pill::Ready);
+    click(&mut rt, "recap-copy");
+    let summary = rt.take_copy_request().expect("the summary as text");
+    assert!(summary.starts_with("plodo: 3 reactions"), "{}", &*summary);
+    click(&mut rt, "recap-new");
+    assert!(has(&rt, "setup"));
     handle.shutdown();
     tokio_rt.block_on(mock.shutdown());
 }

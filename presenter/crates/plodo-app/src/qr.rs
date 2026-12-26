@@ -307,6 +307,31 @@ mod tests {
     }
 
     #[test]
+    fn the_code_on_screen_reads_back_as_the_join_link() {
+        let url = "https://www.plodo.io/#/start/ZIT-JH7";
+        let (side, rgba) = plodo_ui::components::qr::bitmap(url).unwrap();
+        let p = Picture {
+            width: side,
+            height: side,
+            rgba,
+        };
+        assert_eq!(read_back(&p), [url]);
+    }
+
+    /// `SHOT=/path.png cargo test -p plodo-app --lib screenshot_code -- --ignored --nocapture`
+    #[test]
+    #[ignore = "reads the code in a rendered screen"]
+    fn screenshot_code() {
+        let pm = Pixmap::load_png(std::env::var("SHOT").unwrap()).unwrap();
+        let p = Picture {
+            width: pm.width(),
+            height: pm.height(),
+            rgba: demultiply(pm.data()),
+        };
+        println!("decoded: {:?}", read_back(&p));
+    }
+
+    #[test]
     fn the_picture_is_a_big_square_card_with_rounded_transparent_corners() {
         let p = render("https://www.plodo.io/#/start/ZIT-JH7").unwrap();
         assert_eq!(p.width, p.height);

@@ -16,10 +16,12 @@ use rune::rune_json::{self, Value};
 use rune::{Env, Runtime};
 
 const SIZE: (f32, f32) = (382.0, 674.0);
-const WINDOW_SCENES: [&str; 5] = [
+const WINDOW_SCENES: [&str; 7] = [
     "setup-empty",
     "setup-3",
+    "session-waiting",
     "session-live",
+    "recap",
     "session-reconnecting",
     "settings",
 ];
