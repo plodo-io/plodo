@@ -962,8 +962,8 @@ unchanged. Verified: `cargo xtask ci` on macOS; the matching on the built-in scr
 an external screen or projector on a real machine (unit test only), Windows beyond CI's build and tests, very long names in the dropdown.
 
 ## 2026-12-26: edge glow after Siri (branch `screen-names`, owner request)
-A reaction's glow is a band with a lit rim and a soft bloom that slides along its edge, its colour running in from the
-previous one; a fainter frame goes round the whole screen while there are glows. Generated bitmaps (`overlay/glow.rs`), no
+A reaction's glow is a band with a lit rim and a soft bloom where its emoji comes in, its colour running in from the
+previous one (the owner asked for it local: no sliding, no frame round the screen). Generated bitmaps (`overlay/glow.rs`), no
 shader. Coffee, poo and eagle now glow warm orange, coral and sky blue instead of browns. Verified: `cargo xtask ci`; headless
 renders on white. NOT verified: on a real slide (dark ones too), the motion by eye, frame cost on a large screen, Windows.
-After the owner's review every part of the glow is at 70 % of its first strength. **Owner:** the frame also shows for the corner layouts; say if it should not.
+After the owner's review every part of the glow is at 70 % of its first strength.

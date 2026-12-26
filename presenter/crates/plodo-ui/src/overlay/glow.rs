@@ -1,6 +1,5 @@
 //! The edge glow, after the Siri glow on Apple's systems: a bright thin rim on the screen edge with a soft bloom inwards,
-//! its colour flowing along the edge, and a fainter frame round the whole screen while reactions arrive. The colours are
-//! the reactions' own.
+//! only where a reaction comes in, in the reaction's own colour.
 
 use rune::Pixels;
 
@@ -11,10 +10,6 @@ const DEPTH: usize = 48;
 /// Peak opacity of the rim and of the bloom, for one reaction's glow. The slide comes first.
 pub const RIM: f32 = 0.66;
 pub const BLOOM: f32 = 0.29;
-/// The same for the frame round the screen.
-pub const FRAME_RIM: f32 = 0.56;
-pub const FRAME_BLOOM: f32 = 0.17;
-
 /// The side of the screen a band lies on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -54,9 +49,8 @@ fn mix(colours: &[(u8, u8, u8)], u: f32) -> [f32; 3] {
     std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
 }
 
-/// A band on `side` running through `colours`, `rim` and `bloom` opaque at most. With `fade_ends` it dies away towards
-/// both ends (one reaction); without, it keeps its strength (the frame).
-pub fn band(colours: &[(u8, u8, u8)], side: Side, rim: f32, bloom: f32, fade_ends: bool) -> Pixels {
+/// A band on `side` running through `colours`, `rim` and `bloom` opaque at most. It dies away towards both ends.
+pub fn band(colours: &[(u8, u8, u8)], side: Side, rim: f32, bloom: f32) -> Pixels {
     let (width, height) = if side.horizontal() {
         (ALONG, DEPTH)
     } else {
@@ -73,11 +67,7 @@ pub fn band(colours: &[(u8, u8, u8)], side: Side, rim: f32, bloom: f32, fade_end
             };
             let u = i as f32 / (ALONG - 1) as f32;
             let v = j as f32 / (DEPTH - 1) as f32;
-            let ends = if fade_ends {
-                (std::f32::consts::PI * u).sin().max(0.0).powf(1.6)
-            } else {
-                1.0
-            };
+            let ends = (std::f32::consts::PI * u).sin().max(0.0).powf(1.6);
             // The rim is a few points deep; the bloom reaches the whole band and ends at nothing.
             let core = (-(v / 0.09).powi(2)).exp();
             let soft = (1.0 - v).powi(3);
