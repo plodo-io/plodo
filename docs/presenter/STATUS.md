@@ -63,13 +63,15 @@ Setup and the order of steps: `RELEASING.md`. Unverified:
   under the Store's file redirection, the logos on the Start menu and taskbar.
 - Partner Center has not seen it: the identity, the reserved name `plodo`, certification, `runFullTrust`, and whether the retired
   product can be made available again.
-- The upgrade from the old Electron package. Identity Name and Publisher are what make it an upgrade; the old repository config
-  signed with the company's own certificate as Publisher and set no identity name, so it is not what the Store listing had. Look
-  at the old submission in Partner Center: its package's identity, architectures and version (ours must be higher; the old
-  repository ended at 1.x). The old package also registered the `plodo://` scheme, which this app does not handle.
+- The upgrade from the old Electron package. History has the appx settings that match the listing (commit `0baf5a2`, branch
+  `cookie-consent`, version 1.0.1: identity name `thinkabilityApS.plodo`, the same Publisher; with no `applicationId`,
+  electron-builder 22 uses the identity name, so the Application Id was `thinkabilityApS.plodo` too). The config on `master`
+  before the rewrite signed with the company's certificate instead. Not determined: which build the listing actually has, its
+  version (ours must be higher) and architectures: look at the old submission in Partner Center. The old package also
+  registered the `plodo://` scheme, which this app does not handle.
 - The CI submission (`msstore`) has never run: no credentials.
 
-Chosen without the owner: Windows 10 1809 as the lowest version, x64 only, language `en-us`, the tile description, the logos'
+Chosen without the owner: Windows 10 2004 (build 19041, as Rune's own MSIX template) as the lowest version, x64 only, language `en-us`, the tile description, the logos'
 margins, the listing text in `STORE-LISTING.md`. The Store version keeps the "Support plodo" link to GitHub Sponsors; whether
 certification accepts it is not known (and Apple's rules are stricter, so look again for the Mac App Store).
 

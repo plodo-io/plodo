@@ -102,7 +102,9 @@ The listing is retired, and Partner Center's submission API can only update an a
 ratings. Do the first one in the browser. The order matters:
 
 1. Get the package: open the latest successful run of *presenter-release* (a dry run will do) and download `store-msix`.
-   `gh run download <run id> --repo plodo-io/plodo -n store-msix`
+   `gh run download <run id> --repo plodo-io/plodo -n store-msix` gives you the `.msix`; the browser gives a zip, so unpack it
+   first. Dry runs keep the number of the next release until that release is made. If Partner Center refuses a rebuilt package
+   with a number it has already had, make a GitHub release to move the number on.
 2. Partner Center, *Apps and games*, plodo, start a new submission. Do **not** make the product available yet: that would offer the
    old Electron app to new people.
 3. *Packages*: upload the `.msix` and remove every old package.
@@ -110,18 +112,20 @@ ratings. Do the first one in the browser. The order matters:
    *Store listings*: the text is in [`STORE-LISTING.md`](STORE-LISTING.md); take new screenshots.
 5. *Submission options*: explain `runFullTrust` and how to test (also in `STORE-LISTING.md`). Submit for certification.
 6. When it has passed, try it (below).
-7. *App overview*, *Store presence*, **Make product available**. Microsoft documents this for a product that was made unavailable:
-   identity, name and listing stay with the product
-   ([removing an app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/remove-an-app-and-add-on)). If Partner Center
-   shows no such button, or a new name reservation is needed, stop: a new identity would not upgrade existing installs, and the
-   manifest would have to change.
+7. *App overview*, *Store presence*, **Make product available**. Microsoft documents that a product made unavailable can be
+   offered again this way ([removing an app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/remove-an-app-and-add-on)).
+   It does not say what happens to a name or identity over a long retirement. That you can still see *Product identity* suggests
+   both are kept; before you start, check that `plodo` is listed under *Manage app name reservations*. If there is no such button
+   or the name is gone, stop: a new identity would not upgrade existing installs, and the manifest would have to change.
 
 ### Trying it on a Windows PC before others can get it
 
 Best, because the Store signs the package and Smart App Control accepts it:
 
-- **After certification, while the product is still unavailable**: generate a promotional code (Partner Center, *Engage,
-  Promotional codes*) and redeem it. Microsoft states that a code still gets an unavailable app.
+- **After certification, while the product is still unavailable**: order a promotional code (Partner Center, *Attract, Promo
+  codes*) and redeem it on the PC. Microsoft documents that a code works for an app set to *Stop acquisition* once the
+  submission has been published ([promotional codes](https://learn.microsoft.com/windows/apps/publish/generate-promotional-codes)),
+  and that *Make product unavailable* has the same effect as that setting. Redeeming one for this product has not been tried.
 - **A package flight** (*App overview, Package flights*): the packages go only to the Microsoft accounts in your flight group.
   Flights need an app that has a published submission, and they go through certification too. Whether a flight reaches a person
   who does not have the app while the product is unavailable is not documented.
