@@ -52,7 +52,8 @@ are no nightly runs. macOS runners are scarce: add no macOS job that runs more o
 ## Traps
 - `.cargo/config.toml` only defines the `xtask` alias.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
-- The release workflow signs macOS builds ad hoc and does not sign Windows builds (no certificates yet).
+- The release workflow signs macOS builds ad hoc. Windows builds are signed only once the Azure Artifact Signing variables are set
+  (`docs/presenter/RELEASING.md`); the two signing jobs must never run cargo, npm or rune code.
 
 ## Licensing (owner decision, 2026-12-23)
 Code is AGPL-3.0-or-later (a major, well-known licence, on purpose), with contributions under `../CLA.md` so it can be dual
@@ -68,5 +69,5 @@ thinkability ApS. `../docs/legal/` holds drafts that are not in effect; the term
 - The repository `plodo-io/plodo` was archived and unarchived by the owner on 2026-12-20; ask before changing that.
 
 ## Open owner decisions (do not decide for them)
-Apple Developer ID and Windows code-signing certificates (the app is unsigned or ad hoc signed today), a beta channel
+Apple Developer ID (macOS is ad hoc signed; Windows signing waits for its Azure setup), a beta channel
 (`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The full list is in `docs/presenter/STATUS.md`.

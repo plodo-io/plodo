@@ -57,6 +57,10 @@ With the app:
 
 ## Microsoft Store (built 2026-12-27, nothing submitted)
 
+**Parked (2026-12-27, owner):** the company's Microsoft partner profile is waiting for compliance verification. When it is
+approved: the manual first submission with the CI-built package, try it, make the product available, then the Entra app, the
+environment `microsoft-store` and `MS_STORE_PUBLISH`, and after that the website's download links. The Mac App Store comes after.
+
 Setup and the order of steps: `RELEASING.md`. Unverified:
 
 - The package has not been installed on any Windows machine: start, tray, overlay, clipboard, the saved session and settings
@@ -75,9 +79,17 @@ Chosen without the owner: Windows 10 2004 (build 19041, as Rune's own MSIX templ
 margins, the listing text in `STORE-LISTING.md`. The Store version keeps the "Support plodo" link to GitHub Sponsors; whether
 certification accepts it is not known (and Apple's rules are stricter, so look again for the Mac App Store).
 
+## Windows signing (built 2026-12-27, no Azure account yet)
+
+Setup: `RELEASING.md`, "Signing the Windows downloads". A dry run rehearses the order of the steps with a self-signed
+certificate. Cannot be verified before the Azure account, identity validation and variables exist: the federated login (its
+subject in particular), the role, Microsoft's plug-in signing with `signtool`, the timestamp, the certificate's publisher name,
+and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed
+version to a signed one (the updater's publisher check is off by default, so it should pass).
+
 ## Open owner decisions (do not decide for them)
 
-- Apple Developer ID and Windows code-signing certificates. Today macOS is ad hoc signed and Windows unsigned.
+- Apple Developer ID. Today macOS is ad hoc signed. Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
 - Store listings. Microsoft Store: see below. Mac App Store: not built. `../legal/EULA.md` is a draft for them.
 - Twemoji and Font Awesome attribution sentences differ from the upstream LICENSE files: keep ours or take theirs.

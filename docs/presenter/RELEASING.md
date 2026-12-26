@@ -206,13 +206,104 @@ exported with its private key as .p12, base64), `APPLE_CERT_PASSWORD`, `APPLE_SI
 `Developer ID Application: Name (TEAMID)`), and for notarization an App Store Connect API key: `APPLE_NOTARY_KEY_P8_BASE64`,
 `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`. `presenter-release` then imports the certificate into a temporary keychain, signs the app
 with it (rune bundle), and `ci/make-dmg.sh` signs, notarizes and staples the dmg. Without the secrets nothing changes (ad hoc signature, note
-in the dmg). **This path has not been run**: it needs the credentials, which this repository does not have. Windows is the same story with a
-code-signing certificate (`WINDOWS_SIGN_*` variables of `rune bundle`): SmartScreen warns on the setup until then.
+in the dmg). **This path has not been run**: it needs the credentials, which this repository does not have. Windows is the next section.
+
+## Signing the Windows downloads
+
+With [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) (formerly Trusted Signing),
+`presenter-release` signs `plodo.exe` before it goes into the zip and the setup, then signs the setup. The uninstaller is the
+installed `plodo.exe`, so it is signed too, and the update manifest's hashes are taken from the signed files. The Store package
+needs none of this.
+
+**What it buys, and what it does not.** Smart App Control lets code signed with a certificate from a trusted authority run, which
+is what blocks the setup today. SmartScreen is separate: a new publisher's download may still show *Windows protected your PC*,
+with the publisher's name and *Run anyway*, until enough people have installed it, often several weeks
+([SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)). No certificate
+removes that on day one; only the Store does.
+
+No secret is stored: Azure trusts GitHub's token for the environment `windows-signing` of this repository. The jobs holding that
+right run the repository's `ci/sign-windows.ps1`, `signtool` and Microsoft's plug-in (pinned by checksum), and no cargo, npm or
+rune code.
+
+### One-time setup (the owner)
+
+You need an Azure subscription of thinkability ApS (the service is billed monthly, see
+[pricing](https://azure.microsoft.com/pricing/details/artifact-signing/); the Basic tier is enough) and the Azure CLI.
+
+1. The provider, a resource group and the account, in an EU region. The account name is global, 3 to 24 letters and digits.
+
+   ```sh
+   az login
+   az account set --subscription <subscription id>
+   az extension add --name artifact-signing
+   az provider register --namespace Microsoft.CodeSigning --wait
+   az group create --name plodo-signing --location westeurope
+   az artifact-signing create --name <account> --resource-group plodo-signing --location westeurope --sku Basic
+   ```
+
+2. **In the Azure portal** (the CLI cannot do this): on the account, *Access control (IAM)*, give yourself **Artifact Signing
+   Identity Verifier** (you also need *Reader* on the subscription). Then *Identity validations*, *Organization*, *New identity*,
+   *Public*: the legal name, website, a personal e-mail address on the company's domain, business identifier and address, and the
+   person who proves their identity with an ID document. Microsoft says 1 to 30 business days, longer if it asks for documents,
+   which must be less than 12 months old. The name entered here is what Windows shows as the publisher.
+3. When the validation is *Completed*, copy its id and make a certificate profile (`PublicTrust`, not the test type):
+
+   ```sh
+   az artifact-signing certificate-profile create --resource-group plodo-signing --account-name <account> \
+     --name plodo-public --profile-type PublicTrust --identity-validation-id <id>
+   ```
+
+4. The identity CI signs with: an app registration without a secret, which only this repository's environment may use, and which
+   may only sign with this profile. The subject carries the numeric ids that this repository's GitHub tokens have; if the login
+   fails with a subject mismatch, copy the subject from the error.
+
+   ```sh
+   app=$(az ad app create --display-name plodo-windows-signing --query appId --output tsv)
+   az ad sp create --id "$app"
+   az ad app federated-credential create --id "$app" --parameters '{
+     "name": "github-windows-signing",
+     "issuer": "https://token.actions.githubusercontent.com",
+     "subject": "repo:plodo-io@64782282/plodo@214432833:environment:windows-signing",
+     "audiences": ["api://AzureADTokenExchange"]
+   }'
+   subscription=$(az account show --query id --output tsv)
+   az role assignment create --assignee-object-id "$(az ad sp show --id "$app" --query id --output tsv)" \
+     --assignee-principal-type ServicePrincipal --role "Artifact Signing Certificate Profile Signer" \
+     --scope "/subscriptions/$subscription/resourceGroups/plodo-signing/providers/Microsoft.CodeSigning/codeSigningAccounts/<account>/certificateProfiles/plodo-public"
+   ```
+
+5. The environment, limited to `master`, without a reviewer (the release has its own approval). Make it before the variables:
+
+   ```sh
+   gh api -X PUT repos/plodo-io/plodo/environments/windows-signing --input - <<JSON
+   {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+   JSON
+   gh api -X POST repos/plodo-io/plodo/environments/windows-signing/deployment-branch-policies -f name=master
+   ```
+
+6. Five repository variables (none is secret). All five or none: a release stops if only some are set. The endpoint is the
+   account's region (`weu` West Europe, `neu` North Europe).
+
+   ```sh
+   gh variable set AZURE_SIGNING_TENANT_ID --repo plodo-io/plodo --body "$(az account show --query tenantId --output tsv)"
+   gh variable set AZURE_SIGNING_CLIENT_ID --repo plodo-io/plodo --body "$app"
+   gh variable set AZURE_SIGNING_ENDPOINT --repo plodo-io/plodo --body https://weu.codesigning.azure.net
+   gh variable set AZURE_SIGNING_ACCOUNT --repo plodo-io/plodo --body <account>
+   gh variable set AZURE_SIGNING_PROFILE --repo plodo-io/plodo --body plodo-public
+   ```
+
+7. Try it without releasing: *presenter-release*, *Run workflow* on `master` with *Dry run*. Download `bundle-windows-x64` and
+   look at *Properties, Digital Signatures* of the setup, then run it on a PC with Smart App Control on. After that, release as
+   usual.
+
+Until the variables are set, releases are unsigned as before, and the run's summary says so. A dry run then rehearses the same
+steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
+receipt, and that the signed setup installs a signed `plodo.exe`. It says nothing about Azure.
 
 ## Not done
 
-- **Signing certificates.** macOS builds are signed ad hoc (no Developer ID, no notarization) and Windows builds are unsigned: see the
-  section above. Updates fetched by the app itself show neither warning.
+- **Signing certificates.** macOS builds are signed ad hoc (no Developer ID, no notarization). Windows builds are unsigned until
+  the Azure setup above is done. Updates fetched by the app itself show neither warning.
 - **Linux** has no installer and no self-update.
 - **The app's side of an update has been tried on one Mac only**, against a local server (the check, the signature and the sequence record).
   The workflow publishes releases, but the download, the install and the restart on macOS and Windows are not recorded as seen working.
