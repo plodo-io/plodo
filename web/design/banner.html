@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>plodo: the picture a shared link shows (public/banner.png)</title>
+<!--
+  The link preview (og:image). Open at 1200 x 630 and screenshot at device scale 1; web/public/banner.png was made so.
+  The picture on the right is the marketing screenshot (presentation.html, as src/client/assets/presentation.jpg).
+-->
+<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;700&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body { position: relative; font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif; color: #06064f;
+         background: #fbfcff; }
+  .copy { position: absolute; left: 64px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; }
+  .copy img { height: 54px; width: auto; align-self: flex-start; margin-bottom: 44px; }
+  h1 { margin: 0 0 22px; font: 700 62px/1.08 "Quicksand", ui-rounded, system-ui, sans-serif; letter-spacing: -.01em; }
+  h1 span { color: #0000cd; }
+  p { margin: 0; font-size: 27px; line-height: 1.4; color: #3d4663; }
+  .shot { position: absolute; left: 580px; top: 96px; width: 700px; padding: 8px; border-radius: 22px; background: rgba(255,255,255,.7);
+          box-shadow: 0 24px 60px -18px rgba(0,0,120,.3), 0 0 0 1px rgba(255,255,255,.9); }
+  .shot img { display: block; width: 100%; border-radius: 15px; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <img src="../src/client/assets/logo.svg" alt="plodo" />
+    <h1>Feel the room react, <span>right on your slides</span></h1>
+    <p>In the room and on the call.</p>
+  </div>
+  <div class="shot"><img src="../src/client/assets/presentation.jpg" alt="" /></div>
+</body>
+</html>

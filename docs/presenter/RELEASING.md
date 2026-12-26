@@ -22,7 +22,8 @@ The app, the dmg and the Windows executable carry the square plodo logo (`artwor
 dmg is built by `ci/make-dmg.sh` so that its mounted volume has the logo as its icon and a link to Applications; `plodo.exe` has the
 `.ico` as a Windows resource (`crates/plodo-app/windows/plodo.rc`). The self-extracting Windows setup has the icon of Rune's launcher,
 which cannot be changed from here. In the app, the footer logo is `artwork/logo/SVG/plodo-logo.svg` (a copy in `assets/brand`), and in dark
-appearance the same drawing with its two blues lifted (`plodo-logo-dark.svg`), because the dark navy stems vanish on a dark footer.
+appearance the same drawing with the word in white and the ".io" in white at 60 % opacity (`plodo-logo-dark.svg`; the website's
+`logo-dark.svg` is the same file), because the dark navy stems vanish on a dark footer.
 
 ## How the app updates
 

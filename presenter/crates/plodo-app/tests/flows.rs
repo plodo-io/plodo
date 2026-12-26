@@ -665,14 +665,21 @@ fn flow_settings_layout_and_glow_reach_the_overlay_and_are_saved() {
     for i in 0..4 {
         assert!(has(&rt, &format!("settings-layout-{i}")), "tile {i}");
     }
-    assert_eq!(rt.state.layout, Layout::BottomRight);
+    assert_eq!(
+        (rt.state.layout, rt.state.glow),
+        (Layout::BottomRight, true),
+        "the glow is on from the start"
+    );
     click(&mut rt, "settings-layout-3");
     assert_eq!(rt.state.layout, Layout::AllSides);
     click(&mut rt, "settings-glow");
-    assert!(rt.state.glow);
+    assert!(!rt.state.glow);
     // The glow is a switch of its own: choosing another layout keeps it.
     click(&mut rt, "settings-layout-1");
-    assert_eq!((rt.state.layout, rt.state.glow), (Layout::BottomLeft, true));
+    assert_eq!(
+        (rt.state.layout, rt.state.glow),
+        (Layout::BottomLeft, false)
+    );
     let looks: Vec<_> = overlay_cmds(&fakes)
         .into_iter()
         .filter_map(|c| match c {
@@ -683,9 +690,9 @@ fn flow_settings_layout_and_glow_reach_the_overlay_and_are_saved() {
     assert_eq!(
         looks,
         [
-            (Layout::AllSides, false),
             (Layout::AllSides, true),
-            (Layout::BottomLeft, true)
+            (Layout::AllSides, false),
+            (Layout::BottomLeft, false)
         ]
     );
     let saves = fakes

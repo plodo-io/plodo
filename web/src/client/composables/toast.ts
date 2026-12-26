@@ -1,7 +1,7 @@
 import { reactive } from "vue";
 import { ApiError } from "../api/client";
 
-export const DEFAULT_ERROR = "An error occurred processing your request. Please try again.";
+export const DEFAULT_ERROR = "Something went wrong. Please try again.";
 const HIDE_AFTER_MS = 4000;
 
 const state = reactive({ message: "", visible: false });

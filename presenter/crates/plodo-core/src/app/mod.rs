@@ -167,7 +167,7 @@ impl State {
             celebrate: false,
             pinned: false,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             overlay_status: OverlayStatus::Ok,
             copied: None,
             copies: 0,
@@ -672,7 +672,8 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
     state.pinned = r.pinned;
     state.layout = r.layout;
     state.glow = r.glow;
-    if (r.layout, r.glow) != (Layout::default(), false) {
+    // The overlay starts with the default look (bottom right, glowing): it is told only of another one.
+    if (r.layout, r.glow) != (Layout::default(), true) {
         fx.push(AppEffect::Overlay(OverlayCmd::Look {
             layout: r.layout,
             glow: r.glow,

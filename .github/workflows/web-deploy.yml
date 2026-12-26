@@ -135,6 +135,21 @@ jobs:
           curl -sf -m 10 -XPOST https://api-qa.plodo.io/v1/sessions -H 'content-type: application/json' \
             -d '{"votingOptions":["👍","❤️","🎉"]}' | grep -q '"sessionId"' || { echo "create session failed"; exit 1; }
           curl -sf -m 10 https://www-qa.plodo.io/ | grep -q '<title>' || { echo "www-qa did not serve the page"; exit 1; }
+          # QA stays out of search engines: the pages, the static files and the API. GET, not HEAD (/health takes GET only), and
+          # retried: the old version answers the health check above until the new one has arrived.
+          hidden_from_robots() {
+            local url
+            for url in "$1/" "$1/banner.png" "$2/health"; do
+              curl -s -m 10 -o /dev/null -D - "$url" | grep -i '^x-robots-tag: noindex' >/dev/null || return 1
+            done
+            curl -sf -m 10 "$1/robots.txt" | grep -x 'Disallow: /' >/dev/null
+          }
+          hidden=0
+          for i in $(seq 1 12); do
+            if hidden_from_robots https://www-qa.plodo.io https://api-qa.plodo.io; then hidden=1; break; fi
+            sleep 5
+          done
+          [ "$hidden" = 1 ] || { echo "QA can be indexed"; exit 1; }
           # The download links come from the repo's latest release: it must still be a presenter release.
           app_latest_ok() {
             # 200 with the download links, or 404 "No presenter release was found." before the first presenter release exists

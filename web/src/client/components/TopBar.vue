@@ -4,6 +4,18 @@
       <a class="nav-brand" href="#/start" @click.prevent="scrollTo('home')">
         <Logo />
       </a>
+      <div id="plodo-menu" class="nav-links" :class="{ 'is-active': menuOpen }">
+        <a href="#/start" class="nav-link" @click.prevent="scrollTo('reactions')">The reactions</a>
+        <a href="#/start" class="nav-link" @click.prevent="scrollTo('where')">Live and remote</a>
+        <a href="#/start" class="nav-link" @click.prevent="scrollTo('how')">How it works</a>
+        <a href="#/start" class="nav-link" @click.prevent="scrollTo('faq')">FAQ</a>
+        <a href="https://github.com/plodo-io/plodo" class="nav-link">GitHub</a>
+      </div>
+      <!-- Outside the menu: someone in an audience who typed plodo.io on a phone must find this at once. -->
+      <a href="#/start" class="button is-success nav-join" @click.prevent="scrollTo('join')">
+        <span class="icon"><Icon name="play" /></span>
+        <span>Join a session</span>
+      </a>
       <button
         type="button"
         class="nav-burger"
@@ -17,16 +29,6 @@
         <span aria-hidden="true"></span>
         <span aria-hidden="true"></span>
       </button>
-      <div id="plodo-menu" class="nav-links" :class="{ 'is-active': menuOpen }">
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('how')">How it works</a>
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('features')">Features</a>
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('faq')">FAQ</a>
-        <a href="https://github.com/plodo-io/plodo" class="nav-link">GitHub</a>
-        <a href="#/start" class="button is-success" @click.prevent="scrollTo('join')">
-          <span class="icon"><Icon name="play" /></span>
-          <span>Join a session</span>
-        </a>
-      </div>
     </nav>
   </div>
 </template>

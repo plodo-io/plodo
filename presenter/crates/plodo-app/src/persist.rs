@@ -678,7 +678,7 @@ mod tests {
         };
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, false, Some(display()), Layout::default(), false);
+            s.submit_prefs(true, false, Some(display()), Layout::default(), true);
             s.submit_talk(Some((session(1), jwt(4_102_444_800))), Some(talk.clone()));
             s.flush();
         }
@@ -694,7 +694,7 @@ mod tests {
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, false, Some(display()), Layout::default(), false);
+            s.submit_prefs(true, false, Some(display()), Layout::default(), true);
             s.flush();
         }
         let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
@@ -703,7 +703,7 @@ mod tests {
         assert!(got.session.is_none());
         // and back to off, display forgotten
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), false);
+        s.submit_prefs(false, false, None, Layout::default(), true);
         s.flush();
         assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
     }
@@ -714,7 +714,8 @@ mod tests {
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(false, false, None, Layout::FullWidth, true);
+            // The glow switched off: it is on by default, so this is the choice that has to be kept.
+            s.submit_prefs(false, false, None, Layout::FullWidth, false);
             s.flush();
         }
         assert!(
@@ -723,10 +724,10 @@ mod tests {
             file_text(&dir)
         );
         let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
-        assert_eq!((got.layout, got.glow), (Layout::FullWidth, true));
+        assert_eq!((got.layout, got.glow), (Layout::FullWidth, false));
         // Back to the defaults: nothing is left in the file.
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), false);
+        s.submit_prefs(false, false, None, Layout::default(), true);
         s.flush();
         assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
     }

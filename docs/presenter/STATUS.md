@@ -26,7 +26,9 @@ With the app:
 - **Windows on a real machine**: overlay, tray, clipboard (QR), screen names, dialogs, scaling at 125 % and 150 %. CI builds and
   tests it only. A machine without a GPU has not been tried.
 - **External display or projector**: overlay placement, the screen list, unplugging mid-talk (unit tests only).
-- PowerPoint in its own full-screen Space; PowerPoint's presenter view with a real tray click and Cmd-Tab; Teams and Zoom sharing.
+- PowerPoint in its own full-screen Space; PowerPoint's presenter view with a real tray click and Cmd-Tab; Teams and Zoom sharing
+  (M-18, M-19 are not recorded as run. The owner states that the overlay is visible to remote viewers when the entire screen is
+  shared, 2026-12-26; the website says so, and says that sharing a single window leaves the reactions out).
 - With the app: the tray menu items (Toggle, Update, Quit), second launch, Keynote and PowerPoint, and the overlay after the
   app switches from accessory to regular at run time (the Dock icon appearing).
 - A real talk in the running app, scanning the QR code with a phone, pasting the QR code into Keynote or PowerPoint.
@@ -44,6 +46,14 @@ With the app:
   the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
 - macOS signing with a Developer ID and notarization (no credentials).
+- The Medium Blue palette, the deep navy dark appearance, the white dark-appearance logo and the footer without a fill or
+  hairline (2026-12-26) were looked at in headless renders on macOS only (light and dark). Windows and Linux: look at the
+  `screens-<os>` artifacts of `presenter-ci`. Not seen at all: the real window on macOS in dark, where the system's popover
+  material lies under a navy veil (`components/glass.rs`); it may come out greyer than the renders.
+  The owner set the base, Medium Blue `#0000cd`, and approved the darker navy from renders (2026-12-26); the other values in the
+  table in `../../CLAUDE.md` were chosen without the owner.
+- The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
+  always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
 
 ## Open owner decisions (do not decide for them)
 

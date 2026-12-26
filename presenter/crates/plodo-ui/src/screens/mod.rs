@@ -290,7 +290,7 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
         .on_press(go(dispatch, Intent::SetPinned(!on)))
         .child(icon(Icons::Thumbtack, ICON_PX, colour));
     if on {
-        b = b.fill(glass::ink((46, 49, 146, 34), (143, 169, 255, 60)));
+        b = b.fill(glass::ink((0, 0, 205, 34), (195, 211, 255, 60)));
     }
     b
 }

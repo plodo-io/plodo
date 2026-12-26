@@ -294,6 +294,16 @@ fn glows_are_few_short_and_gone_without_a_trace() {
 }
 
 #[test]
+fn the_glow_is_on_from_the_start() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        assert!(c.glow());
+        c.spawn(PALETTE[0].id, tx);
+        assert_eq!(c.glow_count(), 1);
+    });
+}
+
+#[test]
 fn turning_the_glow_off_clears_the_glows_and_reduced_motion_has_none() {
     let mut rt = runtime();
     rt.update(|c, tx| {

@@ -18,6 +18,8 @@ export interface Env {
   SESSION_TTL_DAYS?: string;
   /** A session whose presenter has not opened the stream within this many minutes is deleted (default 15). */
   UNACTIVATED_MINUTES?: string;
+  /** Set in QA only: every response says not to index it, and robots.txt disallows everything. */
+  NOINDEX?: string;
   JWT_SECRET: string;
   JWT_SECRET_PREVIOUS?: string;
 }

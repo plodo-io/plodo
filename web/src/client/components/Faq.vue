@@ -18,36 +18,32 @@ import FaqItem from "./FaqItem.vue";
 const openIndex = ref(0);
 const items = [
   {
-    title: "How do I start?",
-    text: "Download the <a href='https://github.com/plodo-io/plodo/releases/latest'>presenter app</a> for macOS or Windows and start a session. It shows a short code to put on your slide.",
+    title: "Does it work in Teams, Zoom and other online meetings?",
+    text: "Yes, if you share your entire screen. The emoji are drawn on your screen on top of the slides, so they are part of what you share. If you share a single window, people on the call won't see them. plodo doesn't plug into the meeting app. It runs on your computer, and your audience uses a browser.",
   },
   {
-    title: "How does my audience join?",
-    text: "They open this page on a phone, tablet or laptop and type the code into the <a href='#/start' data-scroll='join'>join box</a>. They do not need an account or an app.",
+    title: "What does my audience need?",
+    text: "A phone, tablet or laptop with a browser. They scan the QR code, or open plodo.io and type the code into the <a href='#/start' data-scroll='join'>join box</a>.",
+  },
+  {
+    title: "Does it work with Keynote and PowerPoint?",
+    text: "Yes. We have tested it with Keynote and PowerPoint on macOS.",
+  },
+  {
+    title: "Will it slow down my slideshow?",
+    text: "It does nothing while idle. When many taps arrive at once it shows fewer emoji instead of slowing your slides.",
   },
   {
     title: "macOS will not open the app. What do I do?",
     text: "plodo is not signed with an Apple Developer ID yet, so macOS asks you to confirm the first start. Drag plodo to Applications and open it; when macOS says it cannot verify it, click Done. Then open System Settings, Privacy &amp; Security, scroll down to &ldquo;plodo was blocked&rdquo; and click Open Anyway. You do this once: later updates are fetched by the app itself. On Windows, SmartScreen may show &ldquo;Windows protected your PC&rdquo;: click More info, then Run anyway.",
   },
   {
-    title: "Does it work with Keynote and PowerPoint?",
-    text: "The emoji float above your slideshow and leave focus and clicks alone. We have tested it with Keynote and PowerPoint on macOS.",
-  },
-  {
-    title: "Is it free?",
-    text: "Yes. plodo is <a href='https://github.com/plodo-io/plodo'>open source</a>, and contributions are welcome.",
-  },
-  {
     title: "What happens to the data?",
-    text: "This site has no accounts and no tracking. Reactions are not stored: they are passed to the presenter's screen and then gone. The <a href='#/privacy'>privacy policy</a> has the details.",
+    text: "There are no accounts and no tracking. The service passes each reaction on to the presenter's app and does not store it, or who is in the audience. The <a href='#/privacy'>privacy policy</a> has the details.",
   },
   {
-    title: "How do I ask for a feature?",
-    text: "Open an issue on <a href='https://github.com/plodo-io/plodo/issues'>GitHub</a> or send a pull request.",
-  },
-  {
-    title: "Who makes plodo?",
-    text: "<a href='https://github.com/larsbaunwall'>Lars Baunwall</a>, in Denmark.",
+    title: "What does it cost?",
+    text: "Nothing. plodo is <a href='https://github.com/plodo-io/plodo'>open source</a>, and you can report bugs or ask for features on <a href='https://github.com/plodo-io/plodo/issues'>GitHub</a>.",
   },
 ];
 </script>

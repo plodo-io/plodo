@@ -177,7 +177,8 @@ pub fn select_arrow(colour: Color) -> El {
 }
 
 const LOGO_SVG: &str = include_str!("../../../../assets/brand/plodo-logo.svg");
-/// The same logo with its two blues lifted, for dark surfaces: the dark navy of the stems is invisible on a dark footer.
+/// The same logo for dark surfaces, the word in white and the ".io" in white at 60 %: the dark navy of the stems is
+/// invisible on a dark window.
 const LOGO_DARK_SVG: &str = include_str!("../../../../assets/brand/plodo-logo-dark.svg");
 
 /// Rune decides that an SVG "has its own colours" by looking for `fill="#` (also `stroke="#`) in the text. The logo
