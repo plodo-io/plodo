@@ -46,6 +46,9 @@ With the app:
   the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
 - macOS signing with a Developer ID and notarization (no credentials).
+- The royal-blue palette, the white dark-appearance logo and the footer without a fill or hairline (2026-12-26) were looked at
+  in headless renders on macOS only (light and dark). Windows and Linux: look at the `screens-<os>` artifacts of `presenter-ci`.
+  The exact colour values were chosen without the owner (the table in `../../CLAUDE.md`); the owner asked for "royal blue".
 
 ## Open owner decisions (do not decide for them)
 

@@ -13,21 +13,21 @@
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 
   /* brand */
-  --ink: #0e2466;
+  --ink: #0f2a6e;
   --ink-soft: #40537f;
   --ink-faint: #566690;
-  --accent: #1d4ab8;
-  --accent-2: #3f6fe0;
+  --accent: #1d4ed8;
+  --accent-2: #4169e1;
   --accent-3: #1fb4e6;
   --good: #14b86b;
   --bad: #e5365f;
 
   /* surfaces */
-  --page: #f5f7ff;
-  --aurora-1: #dbe4ff;
+  --page: #f4f8ff;
+  --aurora-1: #d9e6ff;
   --aurora-2: #d2f1fb;
-  --aurora-3: #e4ecff;
-  --aurora-4: #e8eeff;
+  --aurora-3: #e3edff;
+  --aurora-4: #e6efff;
   --glass: rgba(255, 255, 255, 0.56);
   --glass-strong: rgba(255, 255, 255, 0.78);
   --glass-border: rgba(255, 255, 255, 0.75);
@@ -49,17 +49,17 @@
     --ink: #f2f5ff;
     --ink-soft: #bac8ea;
     --ink-faint: #8a9bc6;
-    --accent: #6f9cff;
+    --accent: #6b9dff;
     --accent-2: #5aa0ff;
     --accent-3: #4fd8f5;
     --good: #35d98a;
     --bad: #ff6b8b;
 
     --page: #07122e;
-    --aurora-1: #16307a;
+    --aurora-1: #10357f;
     --aurora-2: #0e4f78;
-    --aurora-3: #12265e;
-    --aurora-4: #152b68;
+    --aurora-3: #0e2a62;
+    --aurora-4: #112f6c;
     --glass: rgba(20, 32, 74, 0.5);
     --glass-strong: rgba(24, 40, 90, 0.78);
     --glass-border: rgba(255, 255, 255, 0.14);
@@ -301,6 +301,14 @@ video {
   color: #fff;
   background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
   box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* In dark the accent is a light blue: white text on it fails AA (2.6 to 1), the page's navy passes (6.9 to 1). */
+@media (prefers-color-scheme: dark) {
+  .button.is-primary,
+  span.step-number {
+    color: var(--page);
+  }
 }
 
 .button.is-success {

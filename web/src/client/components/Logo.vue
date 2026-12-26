@@ -1,6 +1,6 @@
 <template>
   <picture>
-    <!-- On a dark page the navy wordmark is lifted to light tones; the drawing is the same. -->
+    <!-- On a dark page the word is white and the ".io" white at 60 %; the drawing is the same. -->
     <source srcset="../assets/logo-dark.svg" media="(prefers-color-scheme: dark)" />
     <img src="../assets/logo.svg" alt="plodo" :height="height" />
   </picture>

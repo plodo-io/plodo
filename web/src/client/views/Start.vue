@@ -7,7 +7,7 @@
       <div class="container hero-grid">
         <div class="hero-copy">
           <span class="eyebrow">For talks in the room and online</span>
-          <h1>Audience reactions, <span class="gradient-text">right on your slides</span></h1>
+          <h1>Feel the room react, <span class="gradient-text">right on your slides</span></h1>
           <p class="hero-lede">
             The emoji reactions you know from Teams and Zoom, for any talk. Your audience taps on their phones and the emoji float over
             your presentation: on the big screen in the room, and on the call when you share your entire screen.
@@ -35,9 +35,20 @@
       </div>
     </section>
 
+    <section id="reactions" class="section">
+      <div class="container">
+        <h2 class="section-title">A heart from the third row</h2>
+        <p class="section-lede">
+          Someone taps a heart. It pops up at the edge of your slide, sways upward like a bubble and fades, and the edge glows in its
+          colour. A good line sends up a swarm. They stay at the edge, clear of your content. Go on, send one.
+        </p>
+        <ReactionDemo />
+      </div>
+    </section>
+
     <section id="where" class="section">
       <div class="container">
-        <h2 class="section-title">In the room, on a call, or both</h2>
+        <h2 class="section-title">Made for the call. Now for the room, too.</h2>
         <div class="grid is-3">
           <feature-tile
             title="In the room"
@@ -60,7 +71,7 @@
 
     <section id="how" class="section">
       <div class="container">
-        <h2 class="section-title">How it works</h2>
+        <h2 class="section-title">A code on a slide is all it takes</h2>
         <ExplainerVideo />
         <div class="grid is-3">
           <div class="card glass">
@@ -119,14 +130,14 @@
 
     <section id="faq" class="section">
       <div class="container">
-        <h2 class="section-title">Questions</h2>
+        <h2 class="section-title">Before you try it on a real audience</h2>
         <faq />
       </div>
     </section>
 
     <section id="background" class="section">
       <div class="container background">
-        <h2 class="section-title">Where plodo comes from</h2>
+        <h2 class="section-title">First written by hand, in 2019</h2>
         <p>
           Lars Baunwall started plodo in 2019 and wrote the first version by hand (pre-AI!). Through the COVID-19 years, when talks moved
           online, it was a new way for a speaker and an audience to connect, before Teams, Zoom and the others all had reactions. The app
@@ -145,6 +156,7 @@ import Faq from "../components/Faq.vue";
 import Emoji from "../components/Emoji.vue";
 import DownloadButtons from "../components/DownloadButtons.vue";
 import ExplainerVideo from "../components/ExplainerVideo.vue";
+import ReactionDemo from "../components/ReactionDemo.vue";
 
 defineProps<{ id?: string }>();
 </script>
@@ -175,7 +187,7 @@ defineProps<{ id?: string }>();
   border-radius: 12px;
   overflow: hidden;
   background: #fafafa;
-  box-shadow: 0 18px 50px -14px rgba(14, 36, 102, 0.4), 0 0 0 1px rgba(14, 36, 102, 0.14);
+  box-shadow: 0 18px 50px -14px rgba(15, 42, 110, 0.4), 0 0 0 1px rgba(15, 42, 110, 0.14);
 }
 .appwin:last-child {
   margin-top: 2.5rem;

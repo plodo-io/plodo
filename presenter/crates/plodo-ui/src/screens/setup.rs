@@ -56,7 +56,7 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
         );
     if let Some(n) = picked {
         t = t
-            .fill(glass::ink((29, 74, 184, 30), (138, 176, 255, 52)))
+            .fill(glass::ink((29, 78, 216, 30), (138, 176, 255, 52)))
             .border(2.0, T.colors.primary.color())
             .child(
                 el().key(format!("setup-order{i}"))

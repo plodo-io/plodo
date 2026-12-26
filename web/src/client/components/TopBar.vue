@@ -5,6 +5,7 @@
         <Logo />
       </a>
       <div id="plodo-menu" class="nav-links" :class="{ 'is-active': menuOpen }">
+        <a href="#/start" class="nav-link" @click.prevent="scrollTo('reactions')">The reactions</a>
         <a href="#/start" class="nav-link" @click.prevent="scrollTo('where')">Live and remote</a>
         <a href="#/start" class="nav-link" @click.prevent="scrollTo('how')">How it works</a>
         <a href="#/start" class="nav-link" @click.prevent="scrollTo('faq')">FAQ</a>

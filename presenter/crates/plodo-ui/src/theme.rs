@@ -89,12 +89,12 @@ impl Rgba {
             0x86868B => 0x98989D, // footnote
             0xDBDBDB => 0x48484A, // border
             0xB5B5B5 => 0x636366, // switch off, hover border
-            0x0E2466 => 0x6F9CFF, // primary
-            0x1D4AB8 => 0x8AB0FF, // secondary
+            0x0F2A6E => 0x6B9DFF, // primary
+            0x1D4ED8 => 0x8AB0FF, // secondary
             0x0C8A50 => 0x35D98A, // good words
             0xD12A52 => 0xFF6B8B, // ending words
-            0xE8EEFF => 0x1F2F5C, // lightblue
-            0xD2DCFB => 0x2F4686, // lightblue_darker
+            0xE6EFFF => 0x1C305E, // lightblue
+            0xD0DEFB => 0x2B4788, // lightblue_darker
             _ => {
                 let (r, g, b) = (i32::from(self.r), i32::from(self.g), i32::from(self.b));
                 let neutral = (r - g).abs() < 12 && (g - b).abs() < 12;
@@ -281,8 +281,8 @@ pub struct Theme {
     pub window: WindowSizes,
 }
 
-const PRIMARY: Rgba = Rgba::rgb(0x0E2466);
-const SECONDARY: Rgba = Rgba::rgb(0x1D4AB8);
+const PRIMARY: Rgba = Rgba::rgb(0x0F2A6E);
+const SECONDARY: Rgba = Rgba::rgb(0x1D4ED8);
 const BORDER: Rgba = Rgba::rgb(0xDBDBDB);
 const GREY_LIGHT: Rgba = Rgba::rgb(0xB5B5B5);
 /// Footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
@@ -297,8 +297,8 @@ pub const T: Theme = Theme {
         success: Rgba::rgb(0x22D56D),
         danger: Rgba::rgb(0xF02B5C),
         highlight: Rgba::rgb(0x97F2F1),
-        lightblue: Rgba::rgb(0xE8EEFF),
-        lightblue_darker: Rgba::rgb(0xD2DCFB),
+        lightblue: Rgba::rgb(0xE6EFFF),
+        lightblue_darker: Rgba::rgb(0xD0DEFB),
         bg: Rgba::rgb(0xFAFAFA),
         surface: Rgba::rgb(0xFFFFFF),
         footer: Rgba::rgb(0xF5F5F5),
@@ -310,8 +310,8 @@ pub const T: Theme = Theme {
         border: BORDER,
         muted: Rgba::rgb(0x7A7A7A),
         footnote: FOOTNOTE,
-        focus_ring: Rgba::with_alpha(29, 74, 184, 0.25),
-        switch_glow: Rgba::with_alpha(14, 36, 102, 0.8),
+        focus_ring: Rgba::with_alpha(29, 78, 216, 0.25),
+        switch_glow: Rgba::with_alpha(15, 42, 110, 0.8),
     },
     space: Space {
         section: rem(1.0),
@@ -369,14 +369,14 @@ pub const T: Theme = Theme {
                 dy: rem(0.5),
                 blur: rem(1.0),
                 spread: -rem(0.125),
-                color: Rgba::with_alpha(14, 36, 102, 0.10),
+                color: Rgba::with_alpha(15, 42, 110, 0.10),
             },
             Shadow {
                 dx: 0.0,
                 dy: 0.0,
                 blur: 0.0,
                 spread: 1.0,
-                color: Rgba::with_alpha(14, 36, 102, 0.06),
+                color: Rgba::with_alpha(15, 42, 110, 0.06),
             },
         ],
     },

@@ -46,6 +46,6 @@ import poster from "../assets/explainer-poster.jpg";
   aspect-ratio: 16 / 9;
   border-radius: calc(var(--radius-md) - 0.4rem);
   /* the page colour of the film, so that nothing flashes before the poster is there */
-  background: #f5f7ff;
+  background: #f4f8ff;
 }
 </style>

@@ -13,9 +13,9 @@
     },
     {
       "path": "brand/plodo-logo-dark.svg",
-      "sha256": "6f8ac456e59cd90ccdaadfc85d578e00324cb0abd1f63ae55e759ce9d806ea16",
-      "bytes": 1459,
-      "source": "plodo repository: artwork/logo/SVG/plodo-logo.svg with its two blues lifted (#1b1464 to #e4e5ff, #2e3192 to #b4b7ff) for dark surfaces",
+      "sha256": "bb89518aee25bbc0daaae8ceb73f2b732906b48fa28eaf19685ef45cfe1a5af9",
+      "bytes": 1507,
+      "source": "plodo repository: artwork/logo/SVG/plodo-logo.svg for dark surfaces: the word in white (#1b1464 and #2e3192 to #ffffff), the .io in white at 60 % opacity",
       "tag": "none (project file)",
       "commit": "691163d895eb05a633a4b2247c4328e8c5e0be48",
       "license": "LicenseRef-plodo-brand",
