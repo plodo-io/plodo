@@ -191,6 +191,29 @@ mod tests {
     }
 
     #[test]
+    fn the_command_needs_all_three_arguments_and_an_app() {
+        let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(run(&args(&["--version", "2.0.0", "--app", "x"])), 2);
+        assert_eq!(run(&args(&["--out"])), 2);
+        let tmp = std::env::temp_dir().join(format!("plodo-msix-run-{}", std::process::id()));
+        let (app, out) = (tmp.join("app"), tmp.join("out"));
+        fs::create_dir_all(&app).unwrap();
+        let line = args(&[
+            "--version",
+            "2.0.0",
+            "--app",
+            app.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ]);
+        assert_eq!(run(&line), 1, "no plodo.exe");
+        fs::write(app.join("plodo.exe"), b"exe").unwrap();
+        assert_eq!(run(&line), 0);
+        assert!(out.join("AppxManifest.xml").is_file());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
     fn the_folder_to_pack_has_the_app_the_logos_and_the_manifest() {
         let tmp = std::env::temp_dir().join(format!("plodo-msix-{}", std::process::id()));
         let (app, out) = (tmp.join("app"), tmp.join("out"));
