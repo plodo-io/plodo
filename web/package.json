@@ -35,15 +35,17 @@
     "vite": "^7.0.0",
     "vitest": "^5.0.0",
     "vue-tsc": "^3.0.0",
-    "wrangler": "^4.175.0"
+    "wrangler": "^4.177.0"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,
+    "workerd@1.20261217.1": true,
     "workerd@1.20261216.1": true,
     "workerd@1.20261210.1": true
   },
   "overrides": {
     "minimatch": "^11.0.21",
-    "glob": "^14.0.0"
+    "glob": "^14.0.0",
+    "wrangler": "$wrangler"
   }
 }

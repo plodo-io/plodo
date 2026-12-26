@@ -502,6 +502,9 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
 
 static SAVER: OnceLock<Saver> = OnceLock::new();
 
+/// Where `install` reads from, for `restore`: the same files and the same credential store as the saving.
+static SOURCE: OnceLock<(Files, Arc<dyn CredentialStore + Send + Sync>)> = OnceLock::new();
+
 /// Writes what is pending, for the app to call at quit. Does nothing before `install` or in a
 /// headless run.
 pub fn flush() {
@@ -539,7 +542,7 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Option
     })
 }
 
-/// Starts saving and restoring. A headless tooling run reads and writes nothing.
+/// Starts saving. A headless tooling run reads and writes nothing.
 pub fn install(ctx: &Install) {
     if ctx.headless {
         return;
@@ -548,8 +551,8 @@ pub fn install(ctx: &Install) {
         Arc::new(FallbackStore::new(Box::new(RuneStore::system())));
     let files = Files::default();
     SAVER.get_or_init(|| Saver::new(files.clone(), store.clone(), MIN_INTERVAL));
-    // The handler is registered on the UI thread (the registry is thread-local): `update` runs
-    // there, in call order, so it is in place before the restore below lands.
+    SOURCE.get_or_init(|| (files, store));
+    // The handler is registered on the UI thread (the registry is thread-local).
     ctx.app.update(|_, _| {
         register(
             Group::Saving,
@@ -560,6 +563,15 @@ pub fn install(ctx: &Install) {
             }),
         );
     });
+}
+
+/// Reads what was saved and brings it to the app model. It runs after every installer that registers a handler: `update` runs
+/// on the UI thread in call order, so those handlers are in place when the effects of the restore arrive.
+pub fn restore(ctx: &Install) {
+    let Some((files, store)) = SOURCE.get() else {
+        return;
+    };
+    let (files, store) = (files.clone(), Arc::clone(store));
     let app = ctx.app.clone();
     let started = rune::task::spawn("plodo-restore", move || {
         // Reading blocks (file, credential store): not on the UI thread.

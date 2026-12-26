@@ -1,13 +1,14 @@
 # presenter-ci.yml: checks for the Rust presenter.
 #
 # Jobs:
-#   ubuntu         REQUIRED. cargo xtask ci (fmt, clippy -D warnings, all tests including xtask's, Rune check, licences), the asset
+#   ubuntu         cargo xtask ci (fmt, clippy -D warnings, all tests including xtask's, Rune check, licences), the asset
 #                  check, then the scenes rendered to PNG (artifact `screens-ubuntu-24.04`).
-#   desktop-tests  REQUIRED. The tests of the app crates on windows-latest and macos-latest (xtask's tests are about files in the repository,
-#                  not about the OS, and run on Ubuntu only), then, on macOS, the scenes rendered to PNG (artifact `screens-macos-latest`).
+#   windows        The tests of the app crates (xtask's tests are about files in the repository, not about the OS, and run on Ubuntu only).
+#   macos          The same, then the scenes rendered to PNG (artifact `screens-macos-latest`). Starts only after `ubuntu` has passed:
+#                  macOS runners are scarce, and a change that fails on Ubuntu should not take one.
 # Speed: debug info is off (it is most of the link time and cache size, and nothing in CI reads it), incremental builds are off (a CI
 # build starts from the cache and incremental data only makes the cache bigger), and only master saves the cache.
-# `presenter-release` starts after this workflow has passed on master.
+# `presenter-release` (run by hand) refuses code this workflow has not passed on master.
 
 name: presenter-ci
 
@@ -49,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain || rustup toolchain install
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: presenter
@@ -76,14 +77,10 @@ jobs:
           path: ${{ runner.temp }}/screens/
           if-no-files-found: warn
 
-  desktop-tests:
-    name: tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: tests (windows-latest)
+    runs-on: windows-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
     defaults:
       run:
         working-directory: presenter
@@ -92,7 +89,32 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
-        run: rustup show active-toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: presenter
+          key: rune-${{ hashFiles('presenter/Cargo.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - run: cargo test --workspace --exclude xtask
+
+  macos:
+    name: tests (macos-latest)
+    needs: ubuntu
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      # Debug builds of the app exceed ld's compact unwind table (__eh_frame over 16 MB): a note about unwinding speed, only in
+      # debug builds, that nothing here can act on.
+      RUSTFLAGS: -A linker-messages
+    defaults:
+      run:
+        working-directory: presenter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: presenter
@@ -100,17 +122,16 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo test --workspace --exclude xtask
       - name: Render the scenes to PNG (for review)
-        # Not a test: the pictures are uploaded below so that a person can look at them. macOS and Linux only: on Windows the
-        # pictures take minutes on the CPU painter and show nothing the others do not. Made even when a test above failed.
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        shell: bash
+        # Not a test: the pictures are uploaded below so that a person can look at them. Not on Windows, where they take minutes on
+        # the CPU painter and show nothing the others do not. Made even when a test above failed.
+        if: ${{ !cancelled() }}
         run: |
           cargo build -p plodo-app --locked
           ci/render-scenes.sh "$RUNNER_TEMP/screens"
       - name: Upload the scene pictures
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screens-${{ matrix.os }}
+          name: screens-macos-latest
           path: ${{ runner.temp }}/screens/
           if-no-files-found: warn

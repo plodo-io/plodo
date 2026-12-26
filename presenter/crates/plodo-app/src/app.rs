@@ -419,12 +419,14 @@ pub struct Install {
 type Installer = (&'static str, fn(&Install));
 
 /// The order `run` calls them in.
-const INSTALLERS: [Installer; 5] = [
+const INSTALLERS: [Installer; 6] = [
     ("log", log::install),
     ("persist", crate::persist::install),
     ("net", crate::net::install),
     ("update", crate::update::install),
     ("overlay_wire", crate::overlay_wire::install),
+    // Last: what it reads goes to the handlers the steps above register.
+    ("restore", crate::persist::restore),
 ];
 
 /// Calls each step of `steps`, in order.
@@ -512,6 +514,15 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// What is restored goes to the handlers as effects, and an effect without a handler is dropped: the restore must start after
+    /// every installer that registers one. It once started with the saving, and the saved layout, glow, display and session were
+    /// lost whenever the read was quicker than the rest of the start.
+    #[test]
+    fn app_restores_only_after_every_handler_is_registered() {
+        let names: Vec<_> = INSTALLERS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names.last(), Some(&"restore"), "{names:?}");
     }
 
     #[test]
