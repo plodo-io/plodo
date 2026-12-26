@@ -37,6 +37,7 @@
     <section id="how" class="section">
       <div class="container">
         <h2 class="section-title">How it works</h2>
+        <ExplainerVideo />
         <div class="grid is-3">
           <div class="card glass">
             <span class="step-number">1</span>
@@ -149,6 +150,7 @@ import FeatureTile from "../components/FeatureTile.vue";
 import Faq from "../components/Faq.vue";
 import Emoji from "../components/Emoji.vue";
 import DownloadButtons from "../components/DownloadButtons.vue";
+import ExplainerVideo from "../components/ExplainerVideo.vue";
 
 defineProps<{ id?: string }>();
 </script>

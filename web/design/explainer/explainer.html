@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>plodo: the one-minute explainer (source of the video)</title>
+<!--
+  The source of web/public/media/explainer.mp4: one page of 1920 x 1080 whose picture is a pure function of the time, so that
+  render.mjs can ask for any frame (window.seek(seconds)) and get the same one every time. Opened by hand it plays in real time
+  (add ?t=38 to stand still at a moment). README.md says how to render.
+
+  What is real and what is drawn here:
+  - The app windows are renders of the real app (presenter `--snap`, see README.md); the phone screens are screenshots of the real
+    website (phone-shots.mjs). The window frame and the phone's bezel are drawn here.
+  - The desktop and the slide are ../presentation.html, the scene of the marketing screenshot (its still emoji are hidden).
+  - The floating emoji follow the app's own motion model (presenter/crates/plodo-core/src/motion.rs, layout "bottom right", the
+    default), ported below with the same constants, on a screen of 960 x 540 points. Tap rings are drawn here.
+  Colours, fonts and the wording follow the visual identity in /CLAUDE.md and the website's own text.
+-->
+<style>
+  @font-face { font-family: "Quicksand"; font-weight: 700; src: url("../../../presenter/assets/fonts/Quicksand-Bold.ttf"); }
+  :root {
+    --ink: #1b1464; --ink-soft: #46508a; --ink-faint: #7580ab; --accent: #2e3192; --accent-2: #3f6fe0; --accent-3: #1fb4e6;
+    --page: #f5f7ff; --aurora-1: #dbe4ff; --aurora-2: #d2f1fb; --aurora-3: #e4ecff;
+    --display: "Quicksand", ui-rounded, system-ui, sans-serif;
+    --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  }
+  html, body { margin: 0; background: #0a0d2a; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; color: var(--ink);
+    font-family: var(--body);
+    background:
+      radial-gradient(52% 44% at 12% 8%, var(--aurora-1) 0, transparent 65%),
+      radial-gradient(46% 40% at 92% 14%, var(--aurora-2) 0, transparent 65%),
+      radial-gradient(50% 46% at 78% 92%, var(--aurora-3) 0, transparent 65%),
+      var(--page); }
+  #stage * { box-sizing: border-box; }
+  [data-in] { position: absolute; will-change: opacity, transform; }
+  .grad { background: linear-gradient(100deg, var(--accent) 0%, var(--accent-2) 45%, var(--accent-3) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .e { font-family: var(--emoji); line-height: 1; font-style: normal; }
+
+  /* centred cards: the opening and the end */
+  .center { left: 0; width: 1920px; text-align: center; }
+  .tagline { font: 700 64px/1.1 var(--display); color: var(--ink); }
+  .big { font: 700 104px/1.08 var(--display); letter-spacing: -0.01em; }
+  .sub { font: 500 44px/1.3 var(--body); color: var(--ink-soft); }
+  .pill { display: inline-block; padding: 26px 64px; border-radius: 999px; font: 700 54px/1 var(--display); color: #fff;
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); box-shadow: 0 18px 44px -16px rgba(46, 49, 146, .8), inset 0 2px 0 rgba(255, 255, 255, .35); }
+  .row { font-size: 72px; letter-spacing: 22px; }
+
+  /* the text column of the three steps */
+  .col { left: 130px; width: 720px; }
+  .num { display: grid; place-items: center; width: 76px; height: 76px; margin-bottom: 30px; border-radius: 50%; font: 700 38px var(--display); color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 10px 24px -10px rgba(46, 49, 146, .8), inset 0 2px 0 rgba(255, 255, 255, .4); }
+  .col h2 { margin: 0; font: 700 88px/1.06 var(--display); letter-spacing: -0.01em; }
+  .col p { margin: 30px 0 0; font: 400 43px/1.36 var(--body); color: var(--ink-soft); }
+  .col p b { color: var(--ink); font-weight: 600; }
+
+  /* captions under a picture */
+  .cap { left: 0; width: 1920px; text-align: center; }
+  .cap h2 { margin: 0; font: 700 62px/1.1 var(--display); }
+  .cap p { margin: 12px 0 0; font: 400 40px/1.3 var(--body); color: var(--ink-soft); }
+  .cap .n { display: inline-grid; place-items: center; width: 60px; height: 60px; margin-right: 18px; border-radius: 50%; font: 700 32px var(--display); color: #fff; vertical-align: 6px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+
+  /* pictures */
+  .screen { overflow: hidden; border-radius: 16px; box-shadow: 0 40px 90px -30px rgba(20, 20, 90, .55), 0 0 0 1px rgba(20, 20, 90, .14); background: #1b1464; }
+  .screen iframe { border: 0; display: block; transform-origin: 0 0; }
+  .win { width: 535px; border-radius: 16px; overflow: hidden; background: #fafafa; box-shadow: 0 36px 80px -28px rgba(20, 20, 90, .5), 0 0 0 1px rgba(20, 20, 90, .14); }
+  .bar { height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 13px; background: #ececef; border-bottom: 1px solid #d6d6db; font: 600 14px var(--body); color: #555; }
+  .bar i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; } .bar i:nth-child(2) { background: #febc2e; } .bar i:nth-child(3) { background: #28c840; }
+  .bar span { margin: 0 auto; padding-right: 50px; }
+  .view { position: relative; width: 535px; overflow: hidden; }
+  .view img { position: absolute; left: 0; top: 0; width: 535px; height: auto; display: block; }
+  .phone { width: 414px; height: 784px; padding: 12px; border-radius: 58px; background: #1d1d1f; transform-origin: 0 0;
+    box-shadow: 0 40px 90px -30px rgba(20, 20, 90, .6), inset 0 0 0 2px #3a3a3c; }
+  .phone .glass { position: relative; width: 390px; height: 760px; border-radius: 46px; overflow: hidden; background: var(--page); }
+  .phone img { position: absolute; left: 0; top: 0; width: 390px; height: 760px; }
+  .ring { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(46, 49, 146, .22); box-shadow: 0 0 0 3px rgba(46, 49, 146, .35); opacity: 0; pointer-events: none; }
+  .fly { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform, opacity; }
+  #overlay { position: absolute; inset: 0; overflow: hidden; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1. opening -->
+  <div class="center" data-in="0.3" data-out="4.3" style="top: 356px"><img src="../../src/client/assets/logo.svg" alt="plodo" style="height: 190px" /></div>
+  <div class="center tagline" data-in="1.1" data-out="4.3" style="top: 640px">Live reactions from your audience</div>
+
+  <!-- 2. the talk, before -->
+  <div class="screen" data-in="4.1" data-out="10.6" data-rise="0" style="left: 320px; top: 50px; width: 1280px; height: 800px">
+    <iframe id="desk" src="../presentation.html" width="1600" height="1000" scrolling="no" style="transform: scale(.8)" title="A desktop with a slide deck"></iframe>
+  </div>
+  <div class="cap" data-in="4.5" data-out="7.5" style="top: 925px"><h2>You're giving a talk.</h2></div>
+  <div class="cap" data-in="7.6" data-out="10.6" style="top: 925px"><h2>But what does the room <span class="grad">think?</span></h2></div>
+
+  <!-- 3. step 1: start a session -->
+  <div class="col" data-in="10.5" data-out="18.2" style="top: 330px">
+    <span class="num">1</span>
+    <h2>Start a session</h2>
+    <p>Open the presenter app, choose up to three emoji and press start.</p>
+  </div>
+
+  <!-- 4. step 2: share the code -->
+  <div class="col" data-in="18.6" data-out="26.4" style="top: 300px; width: 680px">
+    <span class="num">2</span>
+    <h2>Share the code</h2>
+    <p>Show it on a slide.<br />People open <b>plodo.io</b> on their phones and type it in.</p>
+  </div>
+
+  <!-- the presenter app of steps 1 and 2 (one window: it goes from choosing to the code) -->
+  <div id="win" class="win" data-in="10.6" data-out="26.9" data-rise="0">
+    <div class="bar"><i></i><i></i><i></i><span>plodo</span></div>
+    <div class="view" id="view">
+      <img src="assets/setup-empty.png" alt="" />
+      <img src="assets/setup-3.png" alt="" id="pick1" />
+      <img src="assets/setup-3.png" alt="" id="pick2" />
+      <img src="assets/setup-3.png" alt="" id="pick3" />
+      <img src="assets/session-waiting.png" alt="" id="waiting" />
+      <span class="ring" id="tapA"></span><span class="ring" id="tapB"></span><span class="ring" id="tapC"></span><span class="ring" id="tapStart"></span>
+    </div>
+  </div>
+
+  <!-- the audience's phone of steps 2 and 3 -->
+  <div id="phone" class="phone" data-in="22.1" data-out="34.3" data-rise="0">
+    <div class="glass">
+      <img src="assets/phone-join.png" alt="" />
+      <img src="assets/phone-react.png" alt="" id="react" />
+      <span class="ring" id="tapJoin"></span>
+      <span class="ring" id="tap1"></span><span class="ring" id="tap2"></span><span class="ring" id="tap3"></span><span class="ring" id="tap4"></span>
+      <div id="bursts"></div>
+    </div>
+  </div>
+
+  <!-- 5. the audience -->
+  <div class="col" data-in="27.0" data-out="34.2" style="top: 340px">
+    <h2>No app.<br />No account.</h2>
+    <p>Your audience joins in the browser and taps an emoji.</p>
+  </div>
+
+  <!-- 6. step 3: the slides, with the reactions -->
+  <div class="screen" data-in="34.0" data-out="47.3" data-rise="0" style="left: 210px; top: 40px; width: 1500px; height: 843px">
+    <iframe id="slide" src="../presentation.html" width="1000" height="562" scrolling="no" style="transform: scale(1.5)" title="A slide"></iframe>
+    <div id="overlay"></div>
+  </div>
+  <div class="cap" data-in="34.4" data-out="40.6" style="top: 908px">
+    <h2><span class="n">3</span>Keep talking</h2>
+    <p>Each tap floats across your screen as an emoji.</p>
+  </div>
+  <div class="cap" data-in="40.8" data-out="47.2" style="top: 908px">
+    <h2>Your slides keep the focus and the clicks</h2>
+    <p>The emoji float above Keynote or PowerPoint.</p>
+  </div>
+
+  <!-- 7. the numbers, and the recap -->
+  <div class="col" data-in="47.2" data-out="51.0" style="top: 380px">
+    <h2>See what landed</h2>
+    <p>The app counts the reactions<br />as you go.</p>
+  </div>
+  <div class="col" data-in="51.2" data-out="55.0" style="top: 380px">
+    <h2>And afterwards, a recap</h2>
+    <p>The totals and the biggest moments<br />of your talk.</p>
+  </div>
+  <div id="win2" class="win" data-in="47.1" data-out="55.0" data-rise="40" style="left: 1052px; top: 53px">
+    <div class="bar"><i></i><i></i><i></i><span>plodo</span></div>
+    <div class="view" style="height: 944px">
+      <img src="assets/session-live.png" alt="" />
+      <img src="assets/recap.png" alt="" id="recap" />
+    </div>
+  </div>
+
+  <!-- 8. the end -->
+  <div class="center" data-in="54.8" data-out="99" style="top: 150px"><img src="../../src/client/assets/logo.svg" alt="plodo" style="height: 104px" /></div>
+  <div class="center big" data-in="55.2" data-out="99" style="top: 322px">Your audience reacts<br /><span class="grad">right on your slides</span></div>
+  <div class="center row e" id="row" data-in="56.2" data-out="99" data-rise="0" style="top: 590px"></div>
+  <div class="center sub" data-in="56.9" data-out="99" style="top: 722px">Free and open source. For macOS and Windows.</div>
+  <div class="center" data-in="57.4" data-out="99" style="top: 842px"><span class="pill">plodo.io</span></div>
+</div>
+
+<script>
+"use strict";
+const DURATION = 60;
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
+const easeOut = (x) => 1 - Math.pow(1 - clamp(x), 3);
+const easeInOut = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const easeOutBack = (x) => { const c1 = 1.70158, c3 = c1 + 1; x = clamp(x) - 1; return 1 + c3 * x * x * x + c1 * x * x; };
+/** A repeatable random source (mulberry32): the same film every time. */
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- everything with data-in / data-out fades in (rising a little) and out -----------------------------------
+const timed = [...document.querySelectorAll("[data-in]")].map((el) => ({
+  el,
+  a: +el.dataset.in,
+  b: +el.dataset.out,
+  rise: el.dataset.rise === undefined ? 26 : +el.dataset.rise,
+  extra: "",
+}));
+const entry = (id) => timed.find((x) => x.el.id === id);
+function applyTimed(t) {
+  for (const x of timed) {
+    const o = smooth((t - x.a) / 0.5) * (1 - smooth((t - (x.b - 0.4)) / 0.4));
+    x.el.style.opacity = o;
+    x.el.style.visibility = o <= 0 ? "hidden" : "visible";
+    const y = x.rise * (1 - easeOut((t - x.a) / 0.8));
+    x.el.style.transform = `translateY(${y}px) ${x.extra}`;
+  }
+}
+
+// ---- a tap: a ring that grows and fades ---------------------------------------------------------------------
+function ring(el, t, at, x, y, size = 1) {
+  const u = (t - at) / 0.55;
+  el.style.left = x + "px";
+  el.style.top = y + "px";
+  el.style.opacity = u < 0 || u > 1 ? 0 : 1 - smooth(u);
+  el.style.transform = `scale(${size * lerp(0.35, 1.25, easeOut(u))})`;
+}
+
+// ---- the app window of steps 1 and 2 -----------------------------------------------------------------------
+const WIN_W = 535, WIN_H = 944, PT = WIN_W / 382; // pixels of the window per point of the app
+const TAPS = { a: 13.0, b: 13.9, c: 14.8, start: 16.9, join: 25.7 };
+function appWindow(t) {
+  // The three picks: the chosen tile of each (a piece of the render with three chosen), then the whole of it.
+  const clip = (x0, y0, x1, y1) => `inset(${y0 * PT}px ${WIN_W - x1 * PT}px ${WIN_H - y1 * PT}px ${x0 * PT}px)`;
+  const show = (el, at) => (el.style.opacity = smooth((t - at) / 0.18));
+  $("pick1").style.clipPath = clip(121, 227, 191.5, 300); // the heart
+  $("pick2").style.clipPath = clip(50, 300.5, 121, 371); // the laugh
+  show($("pick1"), TAPS.a);
+  show($("pick2"), TAPS.b);
+  show($("pick3"), TAPS.c);
+  ring($("tapA"), t, TAPS.a, 156 * PT, 265 * PT);
+  ring($("tapB"), t, TAPS.b, 85 * PT, 336 * PT);
+  ring($("tapC"), t, TAPS.c, 226 * PT, 265 * PT);
+  ring($("tapStart"), t, TAPS.start, 191 * PT, 430 * PT, 1.3);
+
+  // Start: the code. The window closes in on the invitation (the top 400 points of the screen).
+  const k = easeInOut((t - 17.45) / 0.75);
+  $("waiting").style.opacity = smooth((t - 17.2) / 0.25);
+  const h = lerp(WIN_H, 400 * PT, k);
+  $("view").style.height = h + "px";
+  // It stands to the right of the text, and makes room for the phone.
+  const cx = lerp(1320, 1125, easeInOut((t - 21.2) / 1.0));
+  const w = entry("win");
+  w.el.style.left = cx - WIN_W / 2 + "px";
+  w.el.style.top = (1080 - 30 - h) / 2 + "px";
+}
+
+// ---- the phone ----------------------------------------------------------------------------------------------
+const BUTTONS = { "❤️": [195, 213], "😂": [195, 365], "👏": [195, 516] }; // centres on the 390 x 760 screen (phone-shots.mjs prints them)
+const PHONE_TAPS = [
+  [28.6, "❤️"], [29.9, "👏"], [30.8, "❤️"], [31.7, "😂"], [32.5, "👏"], [33.1, "❤️"],
+];
+const burstEls = [];
+{
+  const r = rng(7);
+  for (const [at, emoji] of PHONE_TAPS) {
+    for (let n = 0; n < 3; n++) {
+      const el = document.createElement("span");
+      el.className = "fly e";
+      el.textContent = emoji;
+      $("bursts").appendChild(el);
+      // As the page's own little copies (FeedbackSession.vue): they fly up from the button and fade.
+      burstEls.push({ el, at: at + n * 0.06, x: BUTTONS[emoji][0] + (r() - 0.5) * 150, y: BUTTONS[emoji][1], drift: (r() - 0.5) * 120,
+        tilt: (r() - 0.5) * 50, lift: 140 + r() * 160, size: n === 0 ? 46 : 28 });
+    }
+  }
+}
+function phone(t) {
+  const k = easeInOut((t - 26.3) / 1.0);
+  const scale = lerp(600 / 784, 900 / 784, k);
+  const x = lerp(1436, 1380 - (414 * 900) / 784 / 2, k);
+  const y = lerp(240, 90, k);
+  const p = entry("phone");
+  p.el.style.left = x + "px";
+  p.el.style.top = y + "px";
+  p.extra = `scale(${scale})`;
+  ring($("tapJoin"), t, TAPS.join, 195, 380, 1.2);
+  $("react").style.opacity = smooth((t - 26.2) / 0.5);
+  PHONE_TAPS.slice(0, 4).forEach(([at, emoji], i) => ring($("tap" + (i + 1)), t, at, ...BUTTONS[emoji], 1.5));
+  for (const b of burstEls) {
+    const u = (t - b.at) / 1.0;
+    if (u < 0 || u >= 1) { b.el.style.opacity = 0; continue; }
+    const e = easeOut(u);
+    b.el.style.fontSize = b.size + "px";
+    b.el.style.opacity = u < 0.1 ? u / 0.1 : 1 - smooth((u - 0.45) / 0.55);
+    b.el.style.transform = `translate(${b.x + b.drift * e - b.size / 2}px, ${b.y - b.lift * e - b.size / 2}px) rotate(${b.tilt * e}deg) scale(${lerp(0.6, 1.15, e)})`;
+  }
+}
+
+// ---- the reactions over the slide: the app's motion model (plodo-core/src/motion.rs), layout "bottom right" ----
+const W = 960, H = 540, PX = 1500 / W; // the overlay's surface in points, and pixels per point
+const SPRITE_PT = 34, NATIVE_FONT_SHARE = 1.1; // plodo-ui/src/overlay.rs
+const LIFE_MIN_S = 2.4, LIFE_MAX_S = 3.6, POP_S = 0.32, FADE_IN_S = 0.1, FADE_OUT_SHARE = 0.38, SHRINK_SHARE = 0.2, END_SCALE = 0.85;
+const SIZE_MIN = 0.8, SIZE_MAX = 1.3, INSET = 24, TAU = Math.PI * 2;
+function spawn(emoji, t, r) {
+  const depth = H / 3;
+  return {
+    emoji, t,
+    x0: W * lerp(0.74, 0.93, r[1]), y0: H - INSET,
+    life: lerp(LIFE_MIN_S, LIFE_MAX_S, r[0]),
+    rise: Math.max(depth - INSET, 1) * lerp(0.45, 0.85, r[2]),
+    drift: W * lerp(-0.03, 0.02, r[3]),
+    swayAmp: lerp(8, 26, r[4]), swayCycles: lerp(1.1, 2.1, r[5]), swayPhase: TAU * r[6],
+    tilt: lerp(0.1, 0.28, r[9]),
+    size: lerp(SIZE_MIN, SIZE_MAX, r[7]) * lerp(0.92, 1.08, r[8]),
+  };
+}
+function pose(f, t) {
+  const age = t - f.t;
+  if (age < 0 || age >= f.life) return null;
+  const u = age / f.life;
+  const climb = 1 - (1 - u) * (1 - u);
+  const ramp = Math.min(u / 0.25, 1);
+  const across = f.drift * u + f.swayAmp * Math.sin(TAU * f.swayCycles * u + f.swayPhase) * ramp;
+  const pop = age < POP_S ? easeOutBack(age / POP_S) : 1;
+  const shrink = lerp(1, END_SCALE, smooth((u - (1 - SHRINK_SHARE)) / SHRINK_SHARE));
+  return {
+    x: f.x0 + across, // the direction is up, so "to its right" is +x
+    y: f.y0 - f.rise * climb,
+    scale: f.size * pop * shrink,
+    rotation: f.tilt * Math.cos(TAU * f.swayCycles * u + f.swayPhase) * ramp,
+    opacity: smooth(age / FADE_IN_S) * (1 - smooth((u - (1 - FADE_OUT_SHARE)) / FADE_OUT_SHARE)),
+  };
+}
+const flights = [];
+{
+  // The room's taps: a few at first, a burst in the middle, a few at the end. The share of each emoji is the one of the
+  // app's own scene (48 hearts, 27 claps, 7 laughs).
+  const r = rng(20261226);
+  const pick = () => { const x = r(); return x < 0.58 ? "❤️" : x < 0.91 ? "👏" : "😂"; };
+  let t = 35.0;
+  while (t < 46.6) {
+    const busy = t > 37.4 && t < 39.6 ? 0.17 : t > 42.2 && t < 45.2 ? 0.14 : 0.5;
+    const f = spawn(pick(), t, Array.from({ length: 10 }, r));
+    const el = document.createElement("span");
+    el.className = "fly e";
+    el.textContent = f.emoji;
+    el.style.fontSize = SPRITE_PT * NATIVE_FONT_SHARE * PX + "px";
+    $("overlay").appendChild(el);
+    flights.push({ f, el });
+    t += busy * lerp(0.5, 1.5, r());
+  }
+}
+function reactions(t) {
+  const half = (SPRITE_PT * NATIVE_FONT_SHARE * PX) / 2;
+  for (const { f, el } of flights) {
+    const p = pose(f, t);
+    if (!p) { el.style.opacity = 0; continue; }
+    el.style.opacity = p.opacity;
+    el.style.transform = `translate(${p.x * PX - half}px, ${p.y * PX - half}px) rotate(${p.rotation}rad) scale(${p.scale})`;
+  }
+}
+
+// ---- the end: the eight reactions, one after the other -------------------------------------------------------
+const rowEls = ["👍", "❤️", "👏", "🎉", "😂", "🤯", "🤔", "👎"].map((e) => {
+  const el = document.createElement("span");
+  el.textContent = e;
+  el.style.display = "inline-block";
+  $("row").appendChild(el);
+  return el;
+});
+function ending(t) {
+  rowEls.forEach((el, i) => {
+    const u = (t - (56.3 + i * 0.09)) / 0.4;
+    el.style.opacity = smooth(u * 2);
+    el.style.transform = `scale(${u <= 0 ? 0 : easeOutBack(u)})`;
+  });
+}
+
+/** Draws the frame of second `t`. */
+window.seek = (t) => {
+  t = clamp(t, 0, DURATION);
+  appWindow(t);
+  phone(t);
+  applyTimed(t);
+  reactions(t);
+  ending(t);
+  $("recap").style.opacity = smooth((t - 50.9) / 0.5);
+};
+window.DURATION = DURATION;
+
+// The two pictures of ../presentation.html: the desktop without its still emoji, and the slide alone, as a slideshow shows it.
+function frameReady(frame, css, then) {
+  return new Promise((resolve) => {
+    const go = () => {
+      const doc = frame.contentDocument;
+      if (!doc || !doc.body || !doc.querySelector(".slide")) return void setTimeout(go, 30);
+      const style = doc.createElement("style");
+      style.textContent = css;
+      doc.head.appendChild(style);
+      if (then) then(doc);
+      resolve();
+    };
+    if (frame.contentDocument && frame.contentDocument.readyState === "complete") go();
+    else frame.addEventListener("load", go, { once: true });
+  });
+}
+window.ready = Promise.all([
+  document.fonts.load('700 60px "Quicksand"'),
+  frameReady($("desk"), ".e { display: none !important; }"),
+  frameReady(
+    $("slide"),
+    "html, body { width: 1000px !important; height: 562px !important; background: #1b1464 !important; } body > * { display: none !important; }" +
+      " body > .slide { display: block !important; position: absolute; left: 0; top: 0; border-radius: 0; box-shadow: none; }",
+    (doc) => doc.body.appendChild(doc.querySelector(".slide")),
+  ),
+  ...[...document.images].map((img) => img.decode().catch(() => {})),
+]).then(() => true);
+
+// By hand: fit the window and play (or stand still at ?t=seconds). render.mjs opens the page with ?render and calls seek itself.
+const query = new URLSearchParams(location.search);
+if (!query.has("render")) {
+  const fit = () => ($("stage").style.transform = `scale(${Math.min(innerWidth / 1920, innerHeight / 1080)})`);
+  addEventListener("resize", fit);
+  fit();
+  window.ready.then(() => {
+    if (query.has("t")) return window.seek(+query.get("t"));
+    const t0 = performance.now();
+    const tick = (now) => { window.seek(((now - t0) / 1000) % DURATION); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+} else {
+  window.seek(0);
+}
+</script>
+</body>
+</html>

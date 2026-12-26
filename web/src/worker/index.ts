@@ -1,4 +1,5 @@
 /** The plodo Worker: the REST API, the event stream and the static site. */
+import { media } from "./media";
 import { appLatest } from "./app";
 import { preflight, withCors } from "./cors";
 import { staleScript, staleStyle } from "./staleClient";
@@ -211,6 +212,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/v1/app/latest") return m === "GET" ? appLatest(env, ctx) : empty(405, { Allow: "GET" });
 
   if (path.startsWith("/v1/")) return empty(404);
+  if (path.startsWith("/media/")) return media(request, env.ASSETS);
   return env.ASSETS.fetch(request);
 }
 

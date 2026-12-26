@@ -36,6 +36,8 @@ Rules:
 - Marketing screenshots show a real macOS (or Windows) desktop with PowerPoint or Keynote and the audience's emoji floating over it;
   the app shots are rendered from the real app (`ci/render-scenes.sh`, `--snap`), never mocked up by hand. The scene source is
   `web/design/presentation.html`.
+- The one-minute explainer video on the site is rendered from `web/design/explainer/` (its README says how, and which wording
+  was written for it). It uses the same real app renders and site screenshots; re-render it when the screens it shows change.
 
 ## Layout and components (presenter app; the website follows where it applies)
 - Think like an Apple designer: one idea per screen, generous space, the content is the decoration.
