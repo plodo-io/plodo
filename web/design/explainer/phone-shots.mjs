@@ -1,4 +1,4 @@
-// Takes the two phone pictures of the explainer from the real website: the join box with the code typed in, and the page
+// Takes the three phone pictures of the explainer from the real website: the join box empty and with the code typed in, and the page
 // the audience reacts on. The pages are the real ones; only the API is answered here (so the code is the one in the app's
 // scenes, ZIT-JH7, and no session has to exist).
 //   usage: (cd web && npm run dev -- --host 127.0.0.1) and then: node design/explainer/phone-shots.mjs [http://127.0.0.1:5173]
@@ -34,17 +34,22 @@ try {
   await page.eval("document.fonts.ready.then(() => true)");
   await sleep(1500);
 
-  // 1. The join box, with the code typed in.
+  // 1. The join box: empty, and with the code typed in.
   await page.eval(`(() => {
-    const input = document.querySelector("#join .code-input");
-    input.value = "${CODE}";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
     const panel = document.querySelector("#join .join-panel").getBoundingClientRect();
     // Just under the menu bar, so that nothing of the section above shows.
     window.scrollTo({ top: window.scrollY + panel.top - 118, behavior: "instant" });
     return true;
   })()`);
   await sleep(600);
+  writeFileSync(join(here, "assets", "phone-join-empty.png"), await page.shot());
+  await page.eval(`(() => {
+    const input = document.querySelector("#join .code-input");
+    input.value = "${CODE}";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  await sleep(300);
   writeFileSync(join(here, "assets", "phone-join.png"), await page.shot());
 
   // 2. Join, and the page of the session.
@@ -55,7 +60,7 @@ try {
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   }))`);
   writeFileSync(join(here, "assets", "phone-react.png"), await page.shot());
-  console.log("phone-join.png, phone-react.png written; the vote buttons (CSS pixels of a 390 x 760 screen):", rects);
+  console.log("phone-join-empty.png, phone-join.png, phone-react.png written; the vote buttons (CSS pixels of a 390 x 760 screen):", rects);
 } finally {
   await page.close();
 }

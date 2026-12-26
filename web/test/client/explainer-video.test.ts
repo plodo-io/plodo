@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { mount } from "@vue/test-utils";
+import narration from "../../design/explainer/narration.json";
 import ExplainerVideo from "../../src/client/components/ExplainerVideo.vue";
 
 describe("ExplainerVideo", () => {
@@ -14,10 +15,17 @@ describe("ExplainerVideo", () => {
     expect(video.get("source").attributes("src")).toBe("/media/explainer.mp4"); // where the Worker serves byte ranges
   });
 
-  it("says in text what the video shows", () => {
+  it("says in text what the video shows and what the narrator says", () => {
     const w = mount(ExplainerVideo);
-    expect(w.get("video").attributes("aria-label")).toContain("without sound");
-    const text = w.get("details").text();
+    expect(w.get("video").attributes("aria-label")).toContain("narrator");
+    const text = w.get("details").text().replace(/\s+/g, " ");
     for (const step of ["Start a session", "Share the code", "Keep talking"]) expect(text).toContain(step);
+    for (const line of narration.lines) expect(text).toContain(line.text); // the words of the film's script, all of them
+  });
+
+  it("offers the narration as captions, which nobody has to download", () => {
+    const track = mount(ExplainerVideo).get("video track");
+    expect(track.attributes()).toMatchObject({ kind: "captions", srclang: "en", src: "/media/explainer.en.vtt" });
+    expect(track.attributes("default")).toBeUndefined(); // the picture has its own text; a default track is fetched with the page
   });
 });

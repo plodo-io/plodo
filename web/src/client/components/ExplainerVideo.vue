@@ -1,7 +1,9 @@
 <template>
   <!--
-    The one-minute explainer (source and how to render it: web/design/explainer). It has no sound and carries its own captions.
-    Nothing of the file is fetched before someone presses play (preload="none"): the page shows only the poster.
+    The one-minute explainer (source and how to render it: web/design/explainer). It has a narrator and music. Without sound it
+    still tells its story: the picture carries short captions. The narrator's words are a captions track (not on by default: the
+    picture has text already) and are written out under the video (the same lines as design/explainer/narration.json; a test
+    holds them together). Nothing is fetched before someone presses play (preload="none"): the page shows only the poster.
   -->
   <figure class="explainer">
     <div class="explainer-frame glass">
@@ -12,16 +14,17 @@
         :poster="poster"
         width="1920"
         height="1080"
-        aria-label="How plodo works: a one-minute video without sound. The text under it says what it shows."
+        aria-label="How plodo works: a one-minute video with a narrator and music. The text under it says what it shows and says."
       >
         <source :src="video" type="video/mp4" />
+        <track kind="captions" srclang="en" label="English" :src="captions" />
         <a :href="video">Download the video (MP4)</a>
       </video>
     </div>
     <figcaption>
-      <p class="explainer-note">How plodo works, in one minute. The video has no sound.</p>
+      <p class="explainer-note">How plodo works, in one minute. It has sound, and it works without.</p>
       <details class="explainer-text">
-        <summary>Read what the video shows</summary>
+        <summary>Read what the video shows and says</summary>
         <ol>
           <li>You are giving a talk, and you cannot tell what the room thinks.</li>
           <li><strong>Start a session.</strong> Open the presenter app, choose up to three emoji and press start. The app shows a short code and a QR code.</li>
@@ -30,6 +33,20 @@
           <li>The app counts the reactions as you go, and after the talk it shows the totals and the biggest moments.</li>
           <li>plodo is free and open source, for macOS and Windows.</li>
         </ol>
+        <p class="explainer-said">What the narrator says:</p>
+        <blockquote>
+          <p>Giving a talk? It's hard to know how it's landing. plodo lets your audience show you, live, right on your slides.</p>
+          <p>
+            Start a session in the presenter app. Pick up to three emoji, and press start. You get a short code. Put it on a slide.
+            Your audience opens plodo.io on their phones and types it in. No app, no account. Then they just tap.
+          </p>
+          <p>
+            Every tap floats up over your slides as an emoji, while you keep talking. It floats above Keynote or PowerPoint, and
+            your slides keep the focus. The app keeps count, so you can see which moments landed. And afterwards, you get a recap
+            of the whole talk.
+          </p>
+          <p>plodo is free and open source, for Mac and Windows. Try it at plodo.io.</p>
+        </blockquote>
       </details>
     </figcaption>
   </figure>
@@ -38,6 +55,7 @@
 <script setup lang="ts">
 // Not a hashed asset: /media is the one place where the Worker answers byte ranges, which Safari needs to play a video.
 const video = "/media/explainer.mp4";
+const captions = "/media/explainer.en.vtt";
 import poster from "../assets/explainer-poster.jpg";
 </script>
 
@@ -83,6 +101,28 @@ import poster from "../assets/explainer-poster.jpg";
   text-align: left;
   color: var(--ink-soft);
   line-height: 1.55;
+}
+.explainer-said {
+  max-width: 40rem;
+  margin: 1rem auto 0;
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink);
+}
+.explainer-text blockquote {
+  max-width: 40rem;
+  margin: 0.4rem auto 0;
+  padding-left: 1rem;
+  border-left: 2px solid var(--hairline);
+  text-align: left;
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+.explainer-text blockquote p {
+  margin: 0;
+}
+.explainer-text blockquote p + p {
+  margin-top: 0.45rem;
 }
 .explainer-text li + li {
   margin-top: 0.45rem;
