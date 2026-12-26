@@ -81,7 +81,7 @@ certification accepts it is not known (and Apple's rules are stricter, so look a
 
 ## Windows signing (built 2026-12-27, no Azure account yet)
 
-Setup: `RELEASING.md`, "Signing the Windows downloads". A dry run rehearses the order of the steps with a self-signed
+**Parked:** Azure identity validation is pending; next steps in issue #102. Setup: `RELEASING.md`, "Signing the Windows downloads". A dry run rehearses the order of the steps with a self-signed
 certificate. Cannot be verified before the Azure account, identity validation and variables exist: the federated login (its
 subject in particular), the role, Microsoft's plug-in signing with `signtool`, the timestamp, the certificate's publisher name,
 and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed

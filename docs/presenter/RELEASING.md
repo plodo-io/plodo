@@ -210,6 +210,8 @@ in the dmg). **This path has not been run**: it needs the credentials, which thi
 
 ## Signing the Windows downloads
 
+What is left to do is tracked in [issue #102](https://github.com/plodo-io/plodo/issues/102).
+
 With [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) (formerly Trusted Signing),
 `presenter-release` signs `plodo.exe` before it goes into the zip and the setup, then signs the setup. The uninstaller is the
 installed `plodo.exe`, so it is signed too, and the update manifest's hashes are taken from the signed files. The Store package
@@ -254,18 +256,19 @@ You need an Azure subscription of thinkability ApS (the service is billed monthl
    ```
 
 4. The identity CI signs with: an app registration without a secret, which only this repository's environment may use, and which
-   may only sign with this profile. The subject carries the numeric ids that this repository's GitHub tokens have; if the login
-   fails with a subject mismatch, copy the subject from the error.
+   may only sign with this profile. GitHub's subject for this repository carries numeric ids, so it is asked for rather than
+   written out; if the login fails with a subject mismatch, compare it with the subject in the error.
 
    ```sh
+   prefix=$(gh api repos/plodo-io/plodo/actions/oidc/customization/sub --jq .sub_claim_prefix)
    app=$(az ad app create --display-name plodo-windows-signing --query appId --output tsv)
    az ad sp create --id "$app"
-   az ad app federated-credential create --id "$app" --parameters '{
-     "name": "github-windows-signing",
-     "issuer": "https://token.actions.githubusercontent.com",
-     "subject": "repo:plodo-io@64782282/plodo@214432833:environment:windows-signing",
-     "audiences": ["api://AzureADTokenExchange"]
-   }'
+   az ad app federated-credential create --id "$app" --parameters "{
+     \"name\": \"github-windows-signing\",
+     \"issuer\": \"https://token.actions.githubusercontent.com\",
+     \"subject\": \"$prefix:environment:windows-signing\",
+     \"audiences\": [\"api://AzureADTokenExchange\"]
+   }"
    subscription=$(az account show --query id --output tsv)
    az role assignment create --assignee-object-id "$(az ad sp show --id "$app" --query id --output tsv)" \
      --assignee-principal-type ServicePrincipal --role "Artifact Signing Certificate Profile Signer" \
