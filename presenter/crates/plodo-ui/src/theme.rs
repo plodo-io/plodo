@@ -76,25 +76,25 @@ impl Rgba {
     }
 
     /// The dark-appearance equivalent of this light-theme colour, alpha kept. The tokens map to hand-picked values
-    /// (the system's dark greys, with the brand blues lifted for accents; see the CVI in CLAUDE.md); a colour that is none of them is a neutral grey turned over, or
+    /// (a deep navy for the surfaces, light tones for text and accents; see the CVI in CLAUDE.md); a colour that is none of them is a neutral grey turned over, or
     /// kept when it has a hue.
     pub fn in_dark(self) -> Self {
         let mapped = match self.hex() {
-            0xFFFFFF => 0x2C2C2E, // surface
-            0xFAFAFA => 0x1C1C1E, // bg
-            0xF5F5F5 => 0x38383A, // footer band, tag backgrounds
-            0x4A4A4A => 0xE5E5EA, // text
-            0x363636 => 0xF5F5F7, // strong text
-            0x7A7A7A => 0xA1A1A6, // muted
-            0x86868B => 0x98989D, // footnote
-            0xDBDBDB => 0x48484A, // border
-            0xB5B5B5 => 0x636366, // switch off, hover border
+            0xFFFFFF => 0x10104E, // surface
+            0xFAFAFA => 0x02022A, // bg
+            0xF5F5F5 => 0x1A1A64, // tag backgrounds, switch track
+            0x4A4A4A => 0xE5E8F5, // text
+            0x363636 => 0xF5F6FC, // strong text
+            0x7A7A7A => 0xA3AACB, // muted
+            0x86868B => 0x9AA1C4, // footnote
+            0xDBDBDB => 0x2A2A78, // border
+            0xB5B5B5 => 0x3D3D8C, // switch off, hover border
             0x06064F => 0xC3D3FF, // primary
             0x0000CD => 0xC3D3FF, // secondary
             0x0C8A50 => 0x35D98A, // good words
             0xD12A52 => 0xFF6B8B, // ending words
-            0xE6EFFF => 0x1C305E, // lightblue
-            0xD0DEFB => 0x2B4788, // lightblue_darker
+            0xE6EFFF => 0x1C1C7A, // lightblue
+            0xD0DEFB => 0x2A2A96, // lightblue_darker
             _ => {
                 let (r, g, b) = (i32::from(self.r), i32::from(self.g), i32::from(self.b));
                 let neutral = (r - g).abs() < 12 && (g - b).abs() < 12;

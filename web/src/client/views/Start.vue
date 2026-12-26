@@ -9,8 +9,8 @@
           <span class="eyebrow">For talks in the room and online</span>
           <h1>Feel the room react, <span class="gradient-text">right on your slides</span></h1>
           <p class="hero-lede">
-            The emoji reactions you know from Teams and Zoom, for any talk. Your audience taps on their phones and the emoji float over
-            your presentation: on the big screen in the room, and on the call when you share your entire screen.
+            You know the emoji reactions in Teams and Zoom. plodo puts them on your slides. People tap an emoji on their phone and it
+            floats over your presentation, on the big screen in the room and on the call too if you share your entire screen.
           </p>
           <div class="hero-actions">
             <download-buttons />
@@ -39,8 +39,9 @@
       <div class="container">
         <h2 class="section-title">A heart from the third row</h2>
         <p class="section-lede">
-          Someone taps a heart. It pops up at the edge of your slide, sways upward like a bubble and fades, and the edge glows in its
-          colour. A good line sends up a swarm. They stay at the edge, clear of your content. Go on, send one.
+          When someone taps a heart, it pops up at the edge of your slide and drifts upward like a bubble, and the edge of the screen
+          glows in its colour for a moment. After a good line you get a whole cluster of them. They keep to the edge so they don't
+          cover what's on the slide. Try it with the buttons below.
         </p>
         <ReactionDemo />
       </div>
@@ -48,16 +49,16 @@
 
     <section id="where" class="section">
       <div class="container">
-        <h2 class="section-title">Made for the call. Now for the room, too.</h2>
+        <h2 class="section-title">It began online and now works in the room too</h2>
         <div class="grid is-3">
           <feature-tile
             title="In the room"
-            bodyText="The emoji float over your slides on the projector or the big screen, so everyone sees the room react, not only you."
+            bodyText="The emoji show on the projector or the big screen along with your slides, so the whole room sees them."
             icon="🎤"
           />
           <feature-tile
             title="On a call"
-            bodyText="Presenting in Teams, Zoom or another meeting app? Share your entire screen and the emoji go out with your slides. If you share only a window, they are left out."
+            bodyText="In Teams, Zoom or another meeting app, share your entire screen and the emoji go out with your slides. If you share only a window, they are left out."
             icon="💻"
           />
           <feature-tile
@@ -71,7 +72,7 @@
 
     <section id="how" class="section">
       <div class="container">
-        <h2 class="section-title">A code on a slide is all it takes</h2>
+        <h2 class="section-title">It starts with a code on your slide</h2>
         <ExplainerVideo />
         <div class="grid is-3">
           <div class="card glass">
@@ -82,12 +83,12 @@
           <div class="card glass">
             <span class="step-number">2</span>
             <h3>Share the code</h3>
-            <p>Put it on a slide. People scan it, or type it in at plodo.io. There is nothing to install and no account.</p>
+            <p>Put it on a slide. People scan it, or type it in at plodo.io. They don't install anything or sign up.</p>
           </div>
           <div class="card glass">
             <span class="step-number">3</span>
             <h3>Keep talking</h3>
-            <p>Each tap floats over your slides as an emoji. The app keeps count, and afterwards it shows you a recap.</p>
+            <p>Carry on with your talk. The reactions appear on your slides as they come in.</p>
           </div>
         </div>
       </div>
@@ -140,8 +141,8 @@
         <h2 class="section-title">First written by hand, in 2019</h2>
         <p>
           Lars Baunwall started plodo in 2019 and wrote the first version by hand (pre-AI!). Through the COVID-19 years, when talks moved
-          online, it was a new way for a speaker and an audience to connect, before Teams, Zoom and the others all had reactions. The app
-          you download today is a rewrite, this time with AI help.
+          online, it was a new way for a speaker and an audience to connect, before Teams, Zoom and the others all had reactions. Today's
+          app is a rewrite, done with help from AI.
         </p>
       </div>
     </section>

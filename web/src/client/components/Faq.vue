@@ -19,15 +19,15 @@ const openIndex = ref(0);
 const items = [
   {
     title: "Does it work in Teams, Zoom and other online meetings?",
-    text: "Yes, when you share your entire screen. The emoji are drawn on your screen, on top of your slides, so they are part of what you share. If you share only a window, the people on the call do not see them. plodo is not an add-in for the meeting app: it runs on your computer, and your audience reacts in the browser.",
+    text: "Yes, if you share your entire screen. The emoji are drawn on your screen on top of the slides, so they are part of what you share. If you share a single window, people on the call won't see them. plodo doesn't plug into the meeting app. It runs on your computer, and your audience uses a browser.",
   },
   {
     title: "What does my audience need?",
-    text: "A phone, tablet or laptop with a browser. They scan the QR code, or open plodo.io and type the code into the <a href='#/start' data-scroll='join'>join box</a>. There is nothing to install and no account.",
+    text: "A phone, tablet or laptop with a browser. They scan the QR code, or open plodo.io and type the code into the <a href='#/start' data-scroll='join'>join box</a>.",
   },
   {
     title: "Does it work with Keynote and PowerPoint?",
-    text: "The emoji float above your slideshow and leave focus and clicks alone. We have tested it with Keynote and PowerPoint on macOS.",
+    text: "Yes. We have tested it with Keynote and PowerPoint on macOS.",
   },
   {
     title: "Will it slow down my slideshow?",
@@ -43,7 +43,7 @@ const items = [
   },
   {
     title: "What does it cost?",
-    text: "Nothing. plodo is <a href='https://github.com/plodo-io/plodo'>open source</a>. Bug reports, feature requests and pull requests are welcome on <a href='https://github.com/plodo-io/plodo/issues'>GitHub</a>.",
+    text: "Nothing. plodo is <a href='https://github.com/plodo-io/plodo'>open source</a>, and you can report bugs or ask for features on <a href='https://github.com/plodo-io/plodo/issues'>GitHub</a>.",
   },
 ];
 </script>

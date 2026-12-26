@@ -43,8 +43,8 @@
   --max: 1120px;
 }
 
-/* Dark: a deep blue of Medium Blue's own hue as the page. Medium Blue is not a text colour here: text is white or a
-   light neutral blue, and the button is white. */
+/* Dark: a deep navy of Medium Blue's own hue as the page (darker, not paler: easy on the eye). Medium Blue is not a text
+   colour here: text is white or a light neutral blue, and the button is white. */
 @media (prefers-color-scheme: dark) {
   :root {
     --ink: #ffffff;
@@ -52,16 +52,16 @@
     --ink-faint: #9aa3cf;
     --accent: #c3d3ff;
     --button: #ffffff;
-    --on-button: #03033f;
+    --on-button: #02022a;
     --good: #35d98a;
     --bad: #ff6b8b;
 
-    --page: #03033f;
-    --aurora-1: #08085e;
-    --aurora-2: #060654;
-    --aurora-3: #07075a;
+    --page: #02022a;
+    --aurora-1: #05053a;
+    --aurora-2: #040432;
+    --aurora-3: #050538;
     --glass: rgba(255, 255, 255, 0.06);
-    --glass-strong: rgba(16, 16, 92, 0.88);
+    --glass-strong: rgba(16, 16, 78, 0.94);
     --glass-border: rgba(255, 255, 255, 0.14);
     --glass-edge: rgba(255, 255, 255, 0.16);
     --glass-shadow: 0 12px 40px -14px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.25);
@@ -493,6 +493,13 @@ video {
   width: 100%;
   height: auto;
   border-radius: 15px;
+}
+
+/* the picture is the same file in light and dark: on the dark page it is dimmed a little */
+@media (prefers-color-scheme: dark) {
+  .stage .screen img {
+    filter: brightness(0.88);
+  }
 }
 
 @media (max-width: 700px) {

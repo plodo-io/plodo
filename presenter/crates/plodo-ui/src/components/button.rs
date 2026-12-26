@@ -130,7 +130,7 @@ pub fn pill_button<S: 'static>(
         // A tinted fill under a white label: the dark appearance lifts the brand colours as text and icons, which would
         // leave white on pale blue, so the fill is its own darker blue there.
         let fill = match (variant, crate::theme::dark()) {
-            (_, true) => rune::Color::srgba_u8(45, 45, 235, 255),
+            (_, true) => rune::Color::srgba_u8(55, 55, 214, 255),
             _ => fill.color(),
         };
         (fill, rune::Color::WHITE)

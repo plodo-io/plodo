@@ -283,6 +283,12 @@ onBeforeUnmount(() => {
   /* a slide, not the page: Medium Blue, as the slide of the marketing picture, in light and dark alike */
   background: linear-gradient(135deg, #0000a8, #0000cd);
 }
+/* darker on the dark page */
+@media (prefers-color-scheme: dark) {
+  .demo-slide {
+    background: linear-gradient(135deg, #000088, #0000ac);
+  }
+}
 .demo-slide i {
   position: absolute;
   left: 8%;
