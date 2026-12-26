@@ -1,140 +1,107 @@
-//! Setup screen: illustration, title, the three option slots, "Start session" and the two footnote lines
-//! (`SetupScreen.vue`, `VotingConfigurator.vue`).
+//! Setup screen: title, the reactions to pick from (all of them on screen, up to three), "Start session", the terms
+//! line and two small links.
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, MAX_OPTIONS, State};
 use plodo_core::emoji::PALETTE;
-use rune::{Cx, El, HasPopup, Tx, col, el, text};
+use rune::{Cx, El, col, el, row, text};
 
 use super::{Dispatch, Seg, flow, go};
-use crate::components::button::{Face, PillVariant, pill_button, square_button};
-use crate::components::dropdown::{DropdownRow, dropdown};
+use crate::components::button::{PillVariant, pill_button};
 use crate::components::emoji::emoji;
-use crate::components::icon::{Icons, icon, illustration};
+use crate::components::glass;
+use crate::components::icon::{Icons, icon};
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
 
-/// Share of the section width the illustration takes (`width="80%"`).
-const ILLUSTRATION_SHARE: f32 = 0.8;
-/// Emoji size inside an option slot and a dropdown row (`Twemoji.vue`: the default class `twa twa-30px`).
-const EMOJI_PX: f32 = 30.0;
-/// Question mark and undo icon size in the slots.
-const SLOT_ICON_PX: f32 = 22.0;
+/// Emoji size in a tile, and the tile's side.
+const EMOJI_PX: f32 = 40.0;
+const TILE: f32 = 70.0;
+const TILE_GAP: f32 = 10.0;
+/// Tiles in a row: the eight make two rows.
+const COLUMNS: f32 = 4.0;
+/// The number on a picked tile.
+const BADGE: f32 = 20.0;
 /// The play glyph of Start session: the font size of a large button (`is-large`, 1.5 rem).
 const START_ICON_PX: f32 = rem(1.5);
-/// Gap between the slots: Bulma 0.7.5 buttons.sass `.buttons .button:not(:last-child)` has `margin-right: 0.5rem`, and
-/// `.buttons .button` has `margin-bottom: 0.5rem`.
-const SLOT_GAP: f32 = rem(0.5);
-/// Space under the row of slots: the buttons' own `margin-bottom: 0.5rem` plus `.buttons:not(:last-child)`
-/// (`margin-bottom: $block-spacing` = 1 rem, `plodo.scss:65`).
-const SLOTS_MB: f32 = rem(0.5) + rem(1.0);
-/// What an inline picture adds under itself in a line of body text: the picture sits on the baseline, and the line's
-/// strut reaches `(line-height - content-area) / 2 + descent` below it (line-height 1.5, Quicksand ascent 1.0 and
-/// descent 0.25 of the em).
-const INLINE_BELOW_BASELINE: f32 = {
-    let size = rem(1.0);
-    (size * 1.5 - size * 1.25) / 2.0 + size * 0.25
-};
 
-fn slot_key(i: usize) -> String {
-    format!("setup-slot{i}")
-}
-
-/// The slot `i`: the chosen emoji (press to unselect) or a question mark (press to open the dropdown), and the
-/// dropdown of the remaining emoji under an open one.
-fn slot(s: &State, i: usize, dispatch: Dispatch) -> El {
-    let key = slot_key(i);
-    let chosen = s.setup.slots()[i];
-    let open = s.setup.open_slot() == Some(i);
-    let button = match chosen {
-        Some(p) => {
-            let e = &PALETTE[p];
-            square_button(
-                &key,
-                &format!("Remove {}", e.name),
-                Some(st::SLOT_REMOVE_TOOLTIP),
-                Face::Emoji(EMOJI_PX),
-                emoji(e.id, EMOJI_PX).unwrap_or_else(|| el().size(EMOJI_PX, EMOJI_PX)),
-                true,
-                go(dispatch, Intent::PressSlot(i)),
-            )
-        }
-        None => square_button(
-            &key,
-            &format!("Choose reaction {}", i + 1),
-            Some(st::SLOT_CHOOSE_TOOLTIP),
-            Face::Icon,
-            icon(
-                Icons::Question,
-                SLOT_ICON_PX,
-                T.colors.lightblue_darker.color(),
-            ),
-            true,
-            go(dispatch, Intent::OpenDropdown(i)),
-        )
-        .has_popup(HasPopup::Menu)
-        .expanded(open),
+/// The reaction `i` of the palette. Press to pick it, press again to drop it; a picked one shows its place in the
+/// order the audience sees. With three picked the others wait.
+fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
+    let e = &PALETTE[i];
+    let slots = s.setup.slots();
+    let picked = slots.iter().position(|p| *p == Some(i));
+    let free = slots.iter().position(Option::is_none);
+    let tooltip = match (picked, free) {
+        (Some(_), _) => st::SLOT_REMOVE_TOOLTIP,
+        (None, Some(_)) => st::SLOT_CHOOSE_TOOLTIP,
+        (None, None) => st::SLOT_FULL_TOOLTIP,
     };
-    let remaining = s.setup.dropdown();
-    let rows: Vec<DropdownRow> = remaining
-        .iter()
-        .map(|e| DropdownRow {
-            icon: emoji(e.id, EMOJI_PX).unwrap_or_else(|| el().size(EMOJI_PX, EMOJI_PX)),
-            name: e.name.to_string(),
-        })
-        .collect();
-    let ids: Vec<&'static str> = remaining.iter().map(|e| e.id).collect();
-    let menu = dropdown(
-        "setup-menu",
-        &key,
-        "Reactions",
-        open,
-        rows,
-        move |state: &mut State, tx: &mut Tx, row: usize| {
-            if let Some(id) = ids.get(row) {
-                dispatch(
-                    state,
-                    Intent::ChooseEmoji {
-                        slot: i,
-                        id: (*id).to_string(),
-                    },
-                    tx,
-                );
-            }
-        },
-        go(dispatch, Intent::CloseDropdown),
-    );
-    if open {
-        super::lift(menu);
+    let mut t = el()
+        .key(format!("setup-emoji{i}"))
+        .role("checkbox")
+        .label(e.name)
+        .checked(picked.is_some())
+        .help(tooltip)
+        .size(TILE, TILE)
+        .radius(T.radius.tile)
+        .items_center()
+        .justify_center()
+        .fill(T.colors.surface.color())
+        .border(T.control.border, T.colors.border.color())
+        .child(
+            emoji(e.id, EMOJI_PX)
+                .unwrap_or_else(|| el().size(EMOJI_PX, EMOJI_PX))
+                .a11y_hidden(),
+        );
+    if let Some(n) = picked {
+        t = t
+            .fill(glass::ink((46, 49, 146, 30), (143, 169, 255, 52)))
+            .border(2.0, T.colors.primary.color())
+            .child(
+                el().key(format!("setup-order{i}"))
+                    .pin(None, Some(-6.0), Some(-6.0), None)
+                    .size(BADGE, BADGE)
+                    .radius(T.radius.pill)
+                    .fill(T.colors.secondary.color())
+                    .items_center()
+                    .justify_center()
+                    .a11y_hidden()
+                    .child(
+                        text((n + 1).to_string())
+                            .font(fonts::style(Role::Tag))
+                            .color(T.colors.surface.color()),
+                    ),
+            );
     }
-    el().child(button)
+    let intent = match (picked, free) {
+        (Some(slot), _) => Some(Intent::PressSlot(slot)),
+        (None, Some(slot)) => Some(Intent::ChooseEmoji {
+            slot,
+            id: e.id.to_string(),
+        }),
+        (None, None) => None,
+    };
+    match intent {
+        Some(intent) => t
+            .focusable(true)
+            .press_on_return()
+            .focus_ring(2.0, 2.0, T.colors.focus_ring.color())
+            .on_press(go(dispatch, intent)),
+        None => t.disabled(true).layer_opacity(T.control.disabled_opacity),
+    }
 }
 
 /// The setup screen.
 pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
-    let section_w = cx.window_size().0 - 2.0 * T.space.section - 2.0 * rem(1.0);
-
-    let mut slots = rune::row()
-        .key("setup-slots")
-        // `.buttons` is a block-level flex box: as wide as its container, so the slots wrap only when they must.
-        .w_full()
+    let mut grid = row()
+        .key("setup-grid")
+        .w(COLUMNS * TILE + (COLUMNS - 1.0) * TILE_GAP)
         .flex_wrap()
-        .justify_center()
-        .gaps(SLOT_GAP, SLOT_GAP)
-        .mb(SLOTS_MB);
-    for i in 0..MAX_OPTIONS {
-        slots = slots.child(slot(s, i, dispatch));
-    }
-    if s.setup.chosen_count() > 0 {
-        slots = slots.child(square_button(
-            "setup-reset",
-            st::SETUP_RESET_TOOLTIP,
-            Some(st::SETUP_RESET_TOOLTIP),
-            Face::Icon,
-            icon(Icons::Undo, SLOT_ICON_PX, T.colors.secondary.color()),
-            true,
-            go(dispatch, Intent::ResetDraft),
-        ));
+        .gaps(TILE_GAP, TILE_GAP)
+        .mb(rem(0.75));
+    for i in 0..PALETTE.len() {
+        grid = grid.child(tile(s, i, dispatch));
     }
 
     let start = pill_button(
@@ -177,6 +144,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             true,
         )
     };
+    let count = format!("{} of {MAX_OPTIONS}", s.setup.chosen_count());
 
     col()
         .key("setup")
@@ -186,85 +154,59 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .justify_center()
         .items_center()
         .child(
-            el().key("setup-illustration")
+            text(st::SETUP_TITLE.to_string())
+                .key("setup-title")
+                .font(fonts::style(Role::Title))
+                .color(T.colors.text_strong.color())
+                .wrap()
+                .align(rune::Align::Center)
                 .w_full()
-                .pt(rem(1.0))
-                // `<img>` is inline in the section: the line box reaches below the picture.
-                .pb(rem(0.25) + INLINE_BELOW_BASELINE)
-                .center()
-                .child(illustration(section_w * ILLUSTRATION_SHARE)),
+                .mb(rem(0.25)),
         )
         .child(
-            col()
+            text(st::SETUP_SUBTITLE.to_string())
+                .key("setup-subtitle")
+                .font(fonts::style(Role::Body))
+                .color(T.colors.muted.color())
+                .wrap()
+                .align(rune::Align::Center)
                 .w_full()
-                .items_center()
-                .pb(rem(1.0))
-                .child(
-                    text(st::SETUP_TITLE.to_string())
-                        .key("setup-title")
-                        .font(fonts::style(Role::Title))
-                        .color(T.colors.secondary.color())
-                        .wrap()
-                        .align(rune::Align::Center)
-                        .w_full()
-                        .pt(0.0)
-                        // Scoped `padding-bottom: 1rem`, then the title's `margin-bottom` (`%block`: 1 rem) meets the
-                        // subtitle's `.title + .subtitle { margin-top: -1.25rem }` (title.sass) and they collapse to
-                        // 1 rem - 1.25 rem, which is negative: the subtitle moves up into the padding.
-                        .pb(rem(1.0) + rem(1.0) - rem(1.25)),
-                )
-                .child(
-                    text(st::SETUP_SUBTITLE.to_string())
-                        .key("setup-subtitle")
-                        .font(fonts::style(Role::Subtitle))
-                        .color(T.colors.text.color())
-                        .wrap()
-                        .align(rune::Align::Center)
-                        .w_full()
-                        // `%block:not(:last-child)` (title.sass): `margin-bottom: $block-spacing` = 1 rem.
-                        .mb(rem(1.0)),
-                )
-                .child(slots)
-                .child(start),
+                .mb(rem(1.5)),
         )
+        .child(grid)
         .child(
-            col()
-                .w_full()
-                .items_center()
-                .py(rem(1.0))
-                .child(foot(
-                    "setup-foot1",
-                    &[
-                        Seg::Words(st::SETUP_FOOTER_SUPPORT_BEFORE),
-                        Seg::Link(
-                            "setup-link-support",
-                            st::SETUP_FOOTER_SUPPORT_LINK,
-                            st::SETUP_FOOTER_SUPPORT_URL,
-                        ),
-                        Seg::Words(st::SETUP_FOOTER_SUPPORT_AFTER),
-                    ],
-                ))
-                .child(foot(
-                    "setup-foot2",
-                    &[
-                        Seg::Words(st::SETUP_FOOTER_READ_MORE),
-                        Seg::Link(
-                            "setup-link-site",
-                            st::SETUP_FOOTER_SITE_URL,
-                            st::SETUP_FOOTER_SITE_URL,
-                        ),
-                    ],
-                ))
-                .child(foot(
-                    "setup-foot3",
-                    &[
-                        Seg::Words(st::SETUP_TERMS_BEFORE),
-                        Seg::Link(
-                            "setup-link-terms",
-                            st::SETUP_TERMS_LINK,
-                            st::SETUP_TERMS_URL,
-                        ),
-                    ],
-                )),
+            text(count)
+                .key("setup-count")
+                .font(tag)
+                .color(T.colors.muted.color())
+                .mb(rem(1.5)),
         )
+        .child(start)
+        .child(col().w_full().items_center().pt(rem(0.75)).child(foot(
+            "setup-foot3",
+            &[
+                Seg::Words(st::SETUP_TERMS_BEFORE),
+                Seg::Link(
+                    "setup-link-terms",
+                    st::SETUP_TERMS_LINK,
+                    st::SETUP_TERMS_URL,
+                ),
+            ],
+        )))
+        .child(col().w_full().items_center().pt(rem(2.0)).child(foot(
+            "setup-foot1",
+            &[
+                Seg::Link(
+                    "setup-link-support",
+                    st::SETUP_FOOTER_SUPPORT_LINK,
+                    st::SETUP_FOOTER_SUPPORT_URL,
+                ),
+                Seg::Words(" · "),
+                Seg::Link(
+                    "setup-link-site",
+                    st::SETUP_FOOTER_SITE_LINK,
+                    st::SETUP_FOOTER_SITE_URL,
+                ),
+            ],
+        )))
 }

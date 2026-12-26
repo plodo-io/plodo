@@ -170,23 +170,25 @@ fn stay_on_top_button_toggles_and_is_only_on_macos() {
 fn poses_state_dependent_parts() {
     for size in SIZES {
         let rt = runtime(State::new(), size);
-        assert!(!has(&rt, "setup-reset"), "no reset while nothing is chosen");
+        for i in 0..PALETTE.len() {
+            assert!(
+                has(&rt, &format!("setup-emoji{i}")),
+                "every reaction is on screen"
+            );
+        }
         assert!(info(&rt, "setup-start").unwrap().disabled, "Start waits");
         assert!(shows(&rt, st::SETUP_TITLE) && shows(&rt, st::SETUP_SUBTITLE));
 
         let mut three = State::new();
         choose(&mut three, 3);
         let rt = runtime(three, size);
-        assert!(has(&rt, "setup-reset"));
         assert!(!info(&rt, "setup-start").unwrap().disabled);
-        assert_eq!(
-            info(&rt, "setup-slot0").unwrap().accessible_name.as_deref(),
-            Some("Remove Smile")
-        );
-        assert_eq!(
-            info(&rt, "setup-reset").unwrap().help.as_deref(),
-            Some("Start over")
-        );
+        let first = info(&rt, "setup-emoji0").unwrap();
+        assert_eq!(first.accessible_name.as_deref(), Some("Smile"));
+        assert_eq!(first.help.as_deref(), Some(st::SLOT_REMOVE_TOOLTIP));
+        let fourth = info(&rt, "setup-emoji3").unwrap();
+        assert!(fourth.disabled, "three is the most");
+        assert_eq!(fourth.help.as_deref(), Some(st::SLOT_FULL_TOOLTIP));
 
         let rt = runtime(session_live(), size);
         assert!(shows(&rt, "Connected"));
@@ -255,18 +257,27 @@ fn select_list_is_closed_when_the_next_session_starts() {
 }
 
 #[test]
-fn reset_and_dropdown_close_are_recorded() {
+fn a_reaction_is_picked_and_unpicked_in_place() {
     let mut rt = runtime(State::new(), SIZES[0]);
-    click(&mut rt, "setup-slot1");
-    press(&mut rt, Key::Escape);
-    click(&mut rt, "setup-slot0");
-    click(&mut rt, "setup-menu-row2");
-    click(&mut rt, "setup-reset");
-    assert_eq!(rt.state.setup.chosen_count(), 0);
-    let r = recorded();
-    assert_eq!(r[0], Intent::OpenDropdown(1));
-    assert_eq!(r[1], Intent::CloseDropdown);
-    assert_eq!(r.last(), Some(&Intent::ResetDraft));
+    click(&mut rt, "setup-emoji2");
+    click(&mut rt, "setup-emoji0");
+    let ids = vec![PALETTE[2].id.to_string(), PALETTE[0].id.to_string()];
+    assert_eq!(
+        rt.state.setup.chosen_ids(),
+        ids,
+        "in the order they were picked"
+    );
+    click(&mut rt, "setup-emoji2");
+    assert_eq!(rt.state.setup.chosen_ids(), ids[1..]);
+    assert_eq!(recorded().last(), Some(&Intent::PressSlot(0)));
+    // A later pick comes after the one that stayed.
+    click(&mut rt, "setup-emoji5");
+    let ids = vec![PALETTE[0].id.to_string(), PALETTE[5].id.to_string()];
+    assert_eq!(rt.state.setup.chosen_ids(), ids);
+    // Space toggles a tile too.
+    tab_to(&mut rt, "setup-emoji5");
+    press(&mut rt, Key::Text(" ".into()));
+    assert_eq!(rt.state.setup.chosen_ids(), ids[..1]);
 }
 
 #[test]
@@ -304,39 +315,19 @@ fn settings_links_do_not_go_through_dispatch() {
 #[test]
 fn keyboard_only_flow_from_empty_setup_to_start() {
     let mut rt = runtime(State::new(), SIZES[0]);
-    tab_to(&mut rt, "setup-slot0");
-    press(&mut rt, Key::Enter);
-    assert_eq!(recorded(), vec![Intent::OpenDropdown(0)]);
-    assert_eq!(
-        focused(&rt).as_deref(),
-        Some("setup-menu-row0"),
-        "the first row has focus"
-    );
-    press(&mut rt, Key::Down);
-    assert_eq!(focused(&rt).as_deref(), Some("setup-menu-row1"));
+    tab_to(&mut rt, "setup-emoji1");
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.setup.chosen_ids(), vec![PALETTE[1].id.to_string()]);
-    tab_to(&mut rt, "setup-slot1");
-    press(&mut rt, Key::Enter);
-    press(&mut rt, Key::Escape);
-    assert_eq!(
-        rt.state.setup.open_slot(),
-        None,
-        "Escape closes the dropdown"
-    );
     tab_to(&mut rt, "setup-start");
     press(&mut rt, Key::Enter);
     assert_eq!(
         recorded(),
         vec![
-            Intent::OpenDropdown(0),
             Intent::ChooseEmoji {
                 slot: 0,
                 id: PALETTE[1].id.to_string()
             },
-            Intent::OpenDropdown(1),
-            Intent::CloseDropdown,
-            Intent::Start,
+            Intent::Start
         ]
     );
 }
@@ -428,17 +419,14 @@ fn screens_links_take_focus_and_open() {
 
 #[test]
 fn every_control_has_a_tooltip() {
-    let mut states = poses();
-    let mut open_menu = State::new();
-    apply(&mut open_menu, Intent::OpenDropdown(0));
-    states.push(("setup-menu", open_menu));
+    let states = poses();
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
         let bare: Vec<_> = rt
             .elements()
             .into_iter()
             .filter(|e| {
-                !e.exiting && ["button", "switch", "tab", "combobox", "menuitem"].contains(&e.role)
+                !e.exiting && ["button", "checkbox", "switch", "tab", "combobox"].contains(&e.role)
             })
             .filter(|e| e.help.as_deref().is_none_or(str::is_empty))
             .map(|e| e.key)

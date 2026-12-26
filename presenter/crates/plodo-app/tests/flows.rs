@@ -143,21 +143,13 @@ fn displays() -> Vec<DisplayInfo> {
     vec![d("DP-1", 0, true), d("DP-2", 1920, false)]
 }
 
-/// Opens slot `slot` and picks palette entry `row` of the remaining ones, with the pointer.
-fn pick(rt: &mut Runtime<State>, slot: usize, row: usize) {
-    click(rt, &format!("setup-slot{slot}"));
-    assert!(has(rt, "setup-menu"), "the dropdown of slot {slot} opens");
-    click(rt, &format!("setup-menu-row{row}"));
+/// Presses the tile of palette entry `i`, with the pointer.
+fn pick(rt: &mut Runtime<State>, i: usize) {
+    click(rt, &format!("setup-emoji{i}"));
 }
 
 fn chosen(rt: &Runtime<State>) -> usize {
     rt.state.setup.chosen_count()
-}
-
-fn slot_name(rt: &Runtime<State>, i: usize) -> String {
-    info(rt, &format!("setup-slot{i}"))
-        .and_then(|e| e.accessible_name)
-        .unwrap_or_default()
 }
 
 fn net_cmds(f: &Fakes) -> Vec<NetCmd> {
@@ -184,8 +176,8 @@ fn overlay_cmds(f: &Fakes) -> Vec<OverlayCmd> {
 
 /// Start with `n` emoji picked by pointer, create answered ok, stream open: the Session screen.
 fn live_session(rt: &mut Runtime<State>, n: usize) {
-    for slot in 0..n {
-        pick(rt, slot, 0);
+    for i in 0..n {
+        pick(rt, i);
     }
     click(rt, "setup-start");
     answer(
@@ -215,49 +207,27 @@ fn flow_setup() {
     let (mut rt, _fakes) = app();
     assert!(!rt.state.can_start(), "Start is disabled with none chosen");
     assert!(info(&rt, "setup-start").unwrap().disabled);
-    assert!(!has(&rt, "setup-reset"), "nothing to reset yet");
-    // Three emoji through the dropdowns.
-    pick(&mut rt, 0, 0);
+    pick(&mut rt, 0);
     assert_eq!(chosen(&rt), 1);
     assert!(
         !info(&rt, "setup-start").unwrap().disabled,
         "Start is enabled with one"
     );
-    pick(&mut rt, 1, 0);
-    pick(&mut rt, 2, 0);
+    pick(&mut rt, 1);
+    pick(&mut rt, 2);
+    let ids: Vec<_> = PALETTE[..3].iter().map(|e| e.id.to_string()).collect();
+    assert_eq!(rt.state.setup.chosen_ids(), ids);
+    // A fourth cannot be picked.
+    assert!(info(&rt, "setup-emoji3").unwrap().disabled);
+    pick(&mut rt, 3);
     assert_eq!(chosen(&rt), 3);
-    let ids = rt.state.setup.chosen_ids();
-    assert_eq!(ids.len(), 3);
-    assert!(
-        ids.iter().all(|id| PALETTE.iter().any(|e| e.id == id)),
-        "{ids:?}"
-    );
-    // A fourth cannot be picked: every slot is a chosen one, the dropdown stays shut.
-    for i in 0..3 {
-        assert!(slot_name(&rt, i).starts_with("Remove "), "slot {i}");
-    }
-    assert_eq!(rt.state.setup.open_slot(), None);
-    assert!(!has(&rt, "setup-menu"));
-    // Pressing a chosen slot empties it again.
-    let removed = slot_name(&rt, 1);
-    click(&mut rt, "setup-slot1");
+    // Pressing a picked one again drops it, and the others are free again.
+    pick(&mut rt, 1);
     assert_eq!(chosen(&rt), 2);
-    assert_eq!(slot_name(&rt, 1), "Choose reaction 2", "was {removed}");
-    assert!(
-        !has(&rt, "setup-menu"),
-        "pressing a chosen slot opens nothing"
-    );
-    // Reset clears all.
-    assert!(has(&rt, "setup-reset"));
-    click(&mut rt, "setup-reset");
+    assert!(!info(&rt, "setup-emoji3").unwrap().disabled);
+    pick(&mut rt, 0);
+    pick(&mut rt, 2);
     assert_eq!(chosen(&rt), 0);
-    for i in 0..3 {
-        assert_eq!(slot_name(&rt, i), format!("Choose reaction {}", i + 1));
-    }
-    assert!(
-        !has(&rt, "setup-reset"),
-        "no reset button over an empty draft"
-    );
     assert!(
         info(&rt, "setup-start").unwrap().disabled,
         "Start is disabled again"
@@ -273,8 +243,8 @@ fn flow_session_with_fake_net() {
     let (mut rt, fakes) = app();
     feed(&mut rt, Intent::DisplaysChanged(displays()));
     fakes.overlay.borrow_mut().clear(); // the list itself moved the overlay to the primary one
-    pick(&mut rt, 0, 0);
-    pick(&mut rt, 1, 1);
+    pick(&mut rt, 0);
+    pick(&mut rt, 2);
     let ids = rt.state.setup.chosen_ids();
     click(&mut rt, "setup-start");
     // Busy: a create is in flight and Start cannot be pressed again.
@@ -387,9 +357,7 @@ fn flow_session_with_fake_net() {
     assert_eq!(rt.state.route, Route::Setup);
     assert!(has(&rt, "setup"));
     assert_eq!(chosen(&rt), 0);
-    for i in 0..3 {
-        assert_eq!(slot_name(&rt, i), format!("Choose reaction {}", i + 1));
-    }
+    assert!(has(&rt, "setup-grid"));
     assert_eq!(rt.state.pill(), Pill::Ready);
     assert!(plodo_app::effects::unhandled().is_empty());
 }
@@ -465,7 +433,7 @@ fn flow_reconnect() {
 #[test]
 fn flow_create_error() {
     let (mut rt, fakes) = app();
-    pick(&mut rt, 0, 0);
+    pick(&mut rt, 0);
     click(&mut rt, "setup-start");
     assert_eq!(net_cmds(&fakes).len(), 1);
     answer(
@@ -495,13 +463,8 @@ fn flow_keyboard_only() {
     let (mut rt, fakes) = app();
     feed(&mut rt, Intent::DisplaysChanged(displays()));
     fakes.overlay.borrow_mut().clear(); // the list itself moved the overlay to the primary one
-    // Setup: Tab to a slot, Enter, arrows and Enter in the dropdown.
-    tab_to(&mut rt, "setup-slot0");
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.setup.open_slot(), Some(0));
-    assert_eq!(focused(&rt).as_deref(), Some("setup-menu-row0"));
-    press(&mut rt, Key::Down);
-    assert_eq!(focused(&rt).as_deref(), Some("setup-menu-row1"));
+    // Setup: Tab to a reaction, Enter.
+    tab_to(&mut rt, "setup-emoji1");
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.setup.chosen_ids(), vec![PALETTE[1].id.to_string()]);
     // Tab to Start, Enter.
@@ -630,8 +593,8 @@ fn flow_against_the_stub() {
             }
         }
     };
-    pick(&mut rt, 0, 0);
-    pick(&mut rt, 1, 0);
+    pick(&mut rt, 0);
+    pick(&mut rt, 1);
     click(&mut rt, "setup-start");
     pump(&mut rt, "the pill reaches Connected", &|rt| {
         rt.state.route == Route::Session && rt.state.pill() == Pill::Connected

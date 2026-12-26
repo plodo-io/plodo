@@ -1,7 +1,7 @@
-//! The 14 Font Awesome 5 Free icons (one colour), the plodo logo and the empty-state illustration, all drawn from the
+//! The 14 Font Awesome 5 Free icons (one colour), and the plodo logo, all drawn from the
 //! SVG files in `presenter/assets/` through Rune's SVG rasteriser.
 //!
-//! Icons are square boxes; the logo and the illustration are wider than tall, so they sit in a box of the right
+//! Icons are square boxes; the logo is wider than tall, so it sits in a box of the right
 //! aspect ratio around a square icon element that Rune fits and centres (the transparent margin overflows).
 
 use std::collections::HashMap;
@@ -11,8 +11,6 @@ use rune::{Color, El, Icon, el, icon as rune_icon};
 
 /// Logo viewBox, width over height: 363.58 x 119.34.
 pub const LOGO_ASPECT: f32 = 363.58 / 119.34;
-/// Illustration viewBox, width over height: 256 x 145.5.
-pub const ILLUSTRATION_ASPECT: f32 = 256.0 / 145.5;
 
 /// The icons of the app: Font Awesome 5 Free (CC-BY 4.0; see THIRD_PARTY_NOTICES.md), except the thumbtack, which is
 /// plodo's own drawing.
@@ -181,10 +179,9 @@ pub fn select_arrow(colour: Color) -> El {
 const LOGO_SVG: &str = include_str!("../../../../assets/brand/plodo-logo.svg");
 /// The same logo with its two blues lifted, for dark surfaces: the dark navy of the stems is invisible on a dark footer.
 const LOGO_DARK_SVG: &str = include_str!("../../../../assets/brand/plodo-logo-dark.svg");
-const ILLUSTRATION_SVG: &str = include_str!("../../../../assets/brand/communication.svg");
 
 /// Rune decides that an SVG "has its own colours" by looking for `fill="#` (also `stroke="#`) in the text. The logo
-/// keeps its colours in `style="fill:#..."` and the illustration in a `<style>` block of classes, so as they are
+/// keeps its colours in `style="fill:#..."` and others in a `<style>` block of classes, so as they are
 /// they would be drawn as silhouettes in the element's colour. This moves every CSS declaration of those two
 /// files into presentation attributes (`fill="#..."`, `opacity="0.3"`, ...) and drops the `<style>` block, the
 /// XML prolog and the `enable-background` leftovers of Illustrator. The files in `assets/` stay as they are.
@@ -245,15 +242,14 @@ fn attributes(declarations: &str) -> String {
         + " "
 }
 
-/// The colour SVGs (logo, illustration, dark logo) after [`flatten_css`], built once; the text is leaked once because `Icon` wants
+/// The colour SVGs (logo, dark logo) after [`flatten_css`], built once; the text is leaked once because `Icon` wants
 /// `&'static str`.
-fn colour_svgs() -> &'static (Icon, Icon, Icon) {
-    static SVGS: OnceLock<(Icon, Icon, Icon)> = OnceLock::new();
+fn colour_svgs() -> &'static (Icon, Icon) {
+    static SVGS: OnceLock<(Icon, Icon)> = OnceLock::new();
     SVGS.get_or_init(|| {
         let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
         (
             Icon::svg("plodo-logo", leak(flatten_css(LOGO_SVG))),
-            Icon::svg("plodo-communication", leak(flatten_css(ILLUSTRATION_SVG))),
             Icon::svg("plodo-logo-dark", leak(flatten_css(LOGO_DARK_SVG))),
         )
     })
@@ -278,18 +274,13 @@ pub fn logo(width_px: f32) -> El {
     let svgs = colour_svgs();
     wide(
         if crate::theme::dark() {
-            &svgs.2
+            &svgs.1
         } else {
             &svgs.0
         },
         width_px,
         LOGO_ASPECT,
     )
-}
-
-/// The set-up illustration, `width_px` wide (height follows 256:145.5), in its own flat colours.
-pub fn illustration(width_px: f32) -> El {
-    wide(&colour_svgs().1, width_px, ILLUSTRATION_ASPECT)
 }
 
 #[cfg(test)]
@@ -299,7 +290,7 @@ mod tests {
 
     #[test]
     fn icon_flatten_css_moves_every_colour_into_attributes() {
-        for (svg, colours) in [(LOGO_SVG, 3), (LOGO_DARK_SVG, 3), (ILLUSTRATION_SVG, 12)] {
+        for (svg, colours) in [(LOGO_SVG, 3), (LOGO_DARK_SVG, 3)] {
             let flat = flatten_css(svg);
             assert!(flat.starts_with("<svg"), "prolog dropped");
             assert!(flat.contains("viewBox=\"0 0 "), "viewBox kept");
@@ -311,6 +302,5 @@ mod tests {
                 "colours as attributes"
             );
         }
-        assert!(flatten_css(ILLUSTRATION_SVG).contains("opacity=\"0.2\" fill=\"#57F7FF\""));
     }
 }

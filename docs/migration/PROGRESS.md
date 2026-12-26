@@ -945,3 +945,11 @@ connecting, join 429 and offline by request interception. NOT verified: a real p
 site under its CSP headers.
 **Owner:** approve the new audience wording (proposed, not agreed); a server error on join shows the "check your internet
 connection" text; opening a join link now makes a Worker request on load (`ARCHITECTURE.md` updated to say so).
+
+## 2026-12-26: new front page (branch `frontpage`, owner request)
+The setup screen dropped the illustration. All eight reactions are on screen; press to pick up to three, press again to drop;
+a number shows the order. The reset button and the dropdown under a slot are gone from the screen. The two long footer lines
+became "Support plodo · plodo.io"; the terms line sits under Start. **Owner:** all new wording ("New session", "Pick up to
+three reactions", "0 of 3", "Support plodo", "Three at most. Remove one first.") and the tile sizes are proposals.
+Verified: `cargo xtask ci`; renders in light and dark. NOT verified: the running app by hand, Windows, a screen reader.
+Left over: the dropdown component and its intents in `plodo-core` are no longer used by any screen.
