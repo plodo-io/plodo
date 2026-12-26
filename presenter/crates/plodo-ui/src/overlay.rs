@@ -57,7 +57,7 @@ fn glow_extent(size: (f32, f32)) -> (f32, f32) {
     let short = size.0.min(size.1);
     (
         (short * 0.24).clamp(150.0, 280.0),
-        (short * 0.11).clamp(80.0, 140.0),
+        (short * 0.24).clamp(170.0, 300.0),
     )
 }
 

@@ -5,7 +5,7 @@ use rune::Pixels;
 
 /// Samples along the edge and into the screen. Small: the bitmap is stretched and smooth.
 const ALONG: usize = 128;
-const DEPTH: usize = 48;
+const DEPTH: usize = 96;
 
 /// Peak opacity of the rim and of the bloom, for one reaction's glow. The slide comes first.
 pub const RIM: f32 = 0.66;
@@ -68,9 +68,9 @@ pub fn band(colours: &[(u8, u8, u8)], side: Side, rim: f32, bloom: f32) -> Pixel
             let u = i as f32 / (ALONG - 1) as f32;
             let v = j as f32 / (DEPTH - 1) as f32;
             let ends = (std::f32::consts::PI * u).sin().max(0.0).powf(1.6);
-            // The rim is a few points deep; the bloom reaches the whole band and ends at nothing.
-            let core = (-(v / 0.09).powi(2)).exp();
-            let soft = (1.0 - v).powi(3);
+            // The rim is a few points deep; the bloom fades slowly across the whole band and ends at nothing.
+            let core = (-(v / 0.045).powi(2)).exp();
+            let soft = (1.0 - v).powi(2);
             let alpha = ((rim * core + bloom * soft) * ends).min(1.0);
             // The rim is lit: nearer to white than its colour.
             let lit = 0.2 * core;
