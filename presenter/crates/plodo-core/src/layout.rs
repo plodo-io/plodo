@@ -78,9 +78,9 @@ pub fn glow_rgb(emoji: &str) -> (u8, u8, u8) {
         "\u{2764}" => (240, 40, 70),   // love: red
         "\u{1F44D}" => (255, 190, 50), // like: yellow
         "\u{1F44E}" => (255, 170, 50), // dislike: amber
-        "\u{2615}" => (190, 120, 70),  // coffee: brown
-        "\u{1F4A9}" => (150, 100, 60), // poo: brown
-        "\u{1F985}" => (130, 90, 50),  // eagle: brown
+        "\u{2615}" => (255, 135, 40),  // coffee: warm orange
+        "\u{1F4A9}" => (255, 112, 70), // poo: coral (brown glows like dirt)
+        "\u{1F985}" => (40, 200, 235), // eagle: sky blue
         _ => (90, 140, 255),
     }
 }

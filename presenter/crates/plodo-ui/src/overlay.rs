@@ -9,12 +9,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use plodo_core::layout::{Layout, glow_rgb};
-use plodo_core::motion::{Flight, RANDOMS, flight_pose, glow_opacity};
+use plodo_core::motion::{Flight, GLOW_LIFE_S, RANDOMS, flight_pose, glow_opacity};
 use plodo_core::particles::{DEFAULT_CAP, Rng};
 use rune::tok::TextStyle;
-use rune::{Color, Cx, El, Live, Tx, el, text};
+use rune::{Cx, El, Live, Pixels, SurfaceFit, Tx, el, text};
 
 use crate::components::emoji::{emoji_pixels, native as native_emoji};
+use glow::Side;
+
+mod glow;
 
 /// Edge of a particle element in points: the largest flight is 1.3 times this (the 144 px Twemoji bitmap is drawn at this size).
 pub const SPRITE_PT: f32 = 34.0;
@@ -34,24 +37,30 @@ struct Sprite {
     still: bool,
 }
 
-/// The edge glow of one reaction: a soft radial wash in the emoji's colour, centred on the screen edge where it entered.
+/// The edge glow of one reaction: a band of light on the screen edge where it entered (see `glow`).
 struct Glow {
     key: String,
     t_spawn: f64,
-    /// Centre of the wash: a point of the screen edge.
+    /// Centre of the band: a point of the screen edge.
     at: (f32, f32),
+    side: Side,
     rgb: (u8, u8, u8),
+    band: Pixels,
     opacity: Live<f32>,
+    /// The band slides along its edge while it lives.
+    drift: Live<[f32; 2]>,
 }
 
 /// Most glows alive at once: a burst of votes must not turn the edge into a solid band.
 const MAX_GLOWS: usize = 12;
-/// Peak strength of one glow (share of opacity at its centre). Kept low: the slide comes first.
-const GLOW_PEAK: f32 = 0.20;
+/// Colours the frame round the screen flows through at most.
+const FRAME_COLOURS: usize = 4;
+/// How far a band slides along its edge, in points.
+const DRIFT_PT: f32 = 90.0;
 
-/// Radius of a glow in points for a surface of `size`.
-fn glow_radius(size: (f32, f32)) -> f32 {
-    (size.0.min(size.1) * 0.16).clamp(110.0, 220.0)
+/// Depth of a reaction's band in points for a surface of `size`.
+fn glow_depth(size: (f32, f32)) -> f32 {
+    (size.0.min(size.1) * 0.15).clamp(96.0, 200.0)
 }
 
 /// Seconds a reduced-motion emoji lives (fade in to half, fade out to the end).
@@ -84,6 +93,9 @@ pub struct Celebration {
     /// Whether a reaction glows at the screen edge where it enters.
     glow: bool,
     glows: Vec<Glow>,
+    /// The frame round the screen while there are glows: a band for each side, and its strength.
+    frame: Vec<(Side, Pixels)>,
+    frame_opacity: Live<f32>,
 }
 
 impl Celebration {
@@ -101,6 +113,8 @@ impl Celebration {
             layout: Layout::default(),
             glow: false,
             glows: Vec::new(),
+            frame: Vec::new(),
+            frame_opacity: Live::new(0.0),
         }
     }
 
@@ -109,7 +123,7 @@ impl Celebration {
         self.layout = layout;
         self.glow = glow;
         if !glow {
-            self.glows.clear();
+            self.clear_glows();
         }
     }
 
@@ -163,15 +177,24 @@ impl Celebration {
         };
         if self.glow && !still {
             let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
+            let at = (ex, ey);
+            let side = Side::of(at, self.size);
+            let rgb = glow_rgb(id);
+            // Flows from the colour that was there into its own, so neighbours run together.
+            let before = self.glows.last().map_or(rgb, |g| g.rgb);
             self.glows.push(Glow {
                 key: format!("glow-{}", self.next_id),
                 t_spawn: t,
-                at: (ex, ey),
-                rgb: glow_rgb(id),
+                at,
+                side,
+                rgb,
+                band: glow::band(&[before, rgb, rgb], side, glow::RIM, glow::BLOOM, true),
                 opacity: Live::new(0.0),
+                drift: Live::new([0.0, 0.0]),
             });
             let over = self.glows.len().saturating_sub(MAX_GLOWS);
             self.glows.drain(..over);
+            self.light_frame();
         }
         self.sprites.push(Sprite {
             key: format!("celebration-{}", self.next_id),
@@ -188,6 +211,39 @@ impl Celebration {
         self.sprites.drain(..over);
         tx.wake_after(Duration::ZERO);
         true
+    }
+
+    /// Colours the frame with the latest reactions, newest first.
+    fn light_frame(&mut self) {
+        let mut colours = Vec::new();
+        for g in self.glows.iter().rev() {
+            if !colours.contains(&g.rgb) && colours.len() < FRAME_COLOURS {
+                colours.push(g.rgb);
+            }
+        }
+        // The soft blue closes the loop when there is only one colour to flow.
+        if colours.len() == 1 {
+            colours.push(glow_rgb(""));
+        }
+        let back: Vec<_> = colours.iter().rev().copied().collect();
+        self.frame = Side::ALL
+            .into_iter()
+            .map(|side| {
+                // Opposite sides run against each other, so the colours go round.
+                let run = match side {
+                    Side::Top | Side::Right => &colours,
+                    Side::Bottom | Side::Left => &back,
+                };
+                let band = glow::band(run, side, glow::FRAME_RIM, glow::FRAME_BLOOM, false);
+                (side, band)
+            })
+            .collect();
+    }
+
+    fn clear_glows(&mut self) {
+        self.glows.clear();
+        self.frame.clear();
+        self.frame_opacity.set(0.0);
     }
 
     fn trim(&mut self) {
@@ -220,7 +276,7 @@ impl Celebration {
     /// Removes every particle.
     pub fn clear(&mut self) {
         self.sprites.clear();
-        self.glows.clear();
+        self.clear_glows();
     }
 
     /// Number of live particles.
@@ -250,25 +306,42 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
     c.builds.set(c.builds.get() + 1);
     c.reduced.set(cx.is_reduced_motion());
     let mut root = el().w_full().h_full().inert().a11y_hidden();
-    let r = glow_radius(c.size);
-    for g in &c.glows {
-        let (cr, cg, cb) = g.rgb;
-        let strong = Color::srgba_u8(cr, cg, cb, (255.0 * GLOW_PEAK) as u8);
+    let (w, h) = c.size;
+    let depth = glow_depth(c.size);
+    for (side, band) in &c.frame {
+        let thin = depth * 0.3;
+        let (size, at) = match side {
+            Side::Top => ((w, thin), (0.0, 0.0)),
+            Side::Bottom => ((w, thin), (0.0, h - thin)),
+            Side::Left => ((thin, h), (0.0, 0.0)),
+            Side::Right => ((thin, h), (w - thin, 0.0)),
+        };
         root = root.child(
-            el().key(g.key.as_str())
-                .size(2.0 * r, 2.0 * r)
-                .pin(Some(g.at.0 - r), Some(g.at.1 - r), None, None)
+            el().key(format!("glow-frame-{side:?}"))
+                .size(size.0, size.1)
+                .pin(Some(at.0), Some(at.1), None, None)
                 .inert()
                 .a11y_hidden()
-                .radial_gradient(
-                    [0.5, 0.5],
-                    r,
-                    [
-                        (0.0, strong),
-                        (0.45, Color::srgba_u8(cr, cg, cb, (127.0 * GLOW_PEAK) as u8)),
-                        (1.0, Color::srgba_u8(cr, cg, cb, 0)),
-                    ],
-                )
+                .pixels_fit(band, SurfaceFit::Stretch)
+                .live_opacity(&c.frame_opacity),
+        );
+    }
+    for g in &c.glows {
+        let length = if g.side.horizontal() { w } else { h } * 0.45;
+        let (size, at) = match g.side {
+            Side::Top => ((length, depth), (g.at.0 - length / 2.0, 0.0)),
+            Side::Bottom => ((length, depth), (g.at.0 - length / 2.0, h - depth)),
+            Side::Left => ((depth, length), (0.0, g.at.1 - length / 2.0)),
+            Side::Right => ((depth, length), (w - depth, g.at.1 - length / 2.0)),
+        };
+        root = root.child(
+            el().key(g.key.as_str())
+                .size(size.0, size.1)
+                .pin(Some(at.0), Some(at.1), None, None)
+                .inert()
+                .a11y_hidden()
+                .pixels_fit(&g.band, SurfaceFit::Stretch)
+                .live_offset(&g.drift)
                 .live_opacity(&g.opacity),
         );
     }
@@ -301,13 +374,28 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
 /// (the view must be rebuilt); additions are the caller's: `spawn` runs inside an update.
 pub fn poll(c: &mut Celebration, t: f64, tx: &mut Tx) -> bool {
     let before = c.sprites.len() + c.glows.len();
+    let size = c.size;
+    let mut strongest = 0.0f32;
     c.glows.retain(|g| match glow_opacity(t - g.t_spawn) {
         Some(o) => {
             g.opacity.set(o as f32);
+            strongest = strongest.max(o as f32);
+            // Towards the middle of its edge, slowing down.
+            let life = ((t - g.t_spawn) / GLOW_LIFE_S).clamp(0.0, 1.0) as f32;
+            let slide = DRIFT_PT * (1.0 - (1.0 - life).powi(3));
+            g.drift.set(if g.side.horizontal() {
+                [slide.copysign(size.0 / 2.0 - g.at.0), 0.0]
+            } else {
+                [0.0, slide.copysign(size.1 / 2.0 - g.at.1)]
+            });
             true
         }
         None => false,
     });
+    c.frame_opacity.set(strongest);
+    if c.glows.is_empty() {
+        c.frame.clear();
+    }
     c.sprites.retain(|p| {
         if p.still {
             return match still_opacity(t - p.model.t_spawn) {
