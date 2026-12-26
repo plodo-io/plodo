@@ -89,8 +89,8 @@ impl Rgba {
             0x86868B => 0x98989D, // footnote
             0xDBDBDB => 0x48484A, // border
             0xB5B5B5 => 0x636366, // switch off, hover border
-            0x0F2A6E => 0x6B9DFF, // primary
-            0x1D4ED8 => 0x8AB0FF, // secondary
+            0x06064F => 0xC3D3FF, // primary
+            0x0000CD => 0xC3D3FF, // secondary
             0x0C8A50 => 0x35D98A, // good words
             0xD12A52 => 0xFF6B8B, // ending words
             0xE6EFFF => 0x1C305E, // lightblue
@@ -281,8 +281,8 @@ pub struct Theme {
     pub window: WindowSizes,
 }
 
-const PRIMARY: Rgba = Rgba::rgb(0x0F2A6E);
-const SECONDARY: Rgba = Rgba::rgb(0x1D4ED8);
+const PRIMARY: Rgba = Rgba::rgb(0x06064F);
+const SECONDARY: Rgba = Rgba::rgb(0x0000CD);
 const BORDER: Rgba = Rgba::rgb(0xDBDBDB);
 const GREY_LIGHT: Rgba = Rgba::rgb(0xB5B5B5);
 /// Footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
@@ -310,8 +310,8 @@ pub const T: Theme = Theme {
         border: BORDER,
         muted: Rgba::rgb(0x7A7A7A),
         footnote: FOOTNOTE,
-        focus_ring: Rgba::with_alpha(29, 78, 216, 0.25),
-        switch_glow: Rgba::with_alpha(15, 42, 110, 0.8),
+        focus_ring: Rgba::with_alpha(0, 0, 205, 0.25),
+        switch_glow: Rgba::with_alpha(6, 6, 79, 0.8),
     },
     space: Space {
         section: rem(1.0),
@@ -369,14 +369,14 @@ pub const T: Theme = Theme {
                 dy: rem(0.5),
                 blur: rem(1.0),
                 spread: -rem(0.125),
-                color: Rgba::with_alpha(15, 42, 110, 0.10),
+                color: Rgba::with_alpha(6, 6, 79, 0.10),
             },
             Shadow {
                 dx: 0.0,
                 dy: 0.0,
                 blur: 0.0,
                 spread: 1.0,
-                color: Rgba::with_alpha(15, 42, 110, 0.06),
+                color: Rgba::with_alpha(6, 6, 79, 0.06),
             },
         ],
     },

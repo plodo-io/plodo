@@ -106,7 +106,7 @@ impl Celebration {
             builds: Rc::new(Cell::new(0)),
             reduced: Cell::new(false),
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             glows: Vec::new(),
         }
     }

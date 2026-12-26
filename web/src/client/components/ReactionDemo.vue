@@ -280,8 +280,8 @@ onBeforeUnmount(() => {
   position: relative;
   inset: auto;
   aspect-ratio: 16 / 10;
-  /* a slide, not the page: the same blues as the slide of the marketing picture, in light and dark alike */
-  background: radial-gradient(60% 70% at 90% 5%, rgba(65, 105, 225, 0.55), transparent 60%), linear-gradient(135deg, #0f2a6e, #1d4ed8 50%, #0f2a6e);
+  /* a slide, not the page: Medium Blue, as the slide of the marketing picture, in light and dark alike */
+  background: linear-gradient(135deg, #0000a8, #0000cd);
 }
 .demo-slide i {
   position: absolute;
@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
 .demo-slide .l3 {
   top: 30%;
   width: 34%;
-  background: linear-gradient(90deg, #6b9dff, #4fd8f5);
+  background: #9db8ff;
 }
 .demo-slide .l4,
 .demo-slide .l5 {
@@ -335,7 +335,7 @@ onBeforeUnmount(() => {
   flex: 1;
   height: 42%;
   border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, #5aa0ff, #1d4ed8);
+  background: rgba(255, 255, 255, 0.45);
 }
 .demo-chart b:nth-child(2) {
   height: 58%;
@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
 }
 .demo-chart b:nth-child(4) {
   height: 100%;
-  background: linear-gradient(180deg, #6fd4ff, #3a8dff);
+  background: #ffffff;
 }
 .demo-layer {
   pointer-events: none;

@@ -120,7 +120,7 @@ pub fn tab_bar<S: 'static>(
             .h(TAG_HEIGHT_EM * style.size)
             .px(TAG_PAD_EM * style.size)
             .ml(TAG_MARGIN_EM * style.size)
-            .fill(glass::ink((29, 78, 216, 22), (138, 176, 255, 40)))
+            .fill(glass::ink((0, 0, 205, 22), (195, 211, 255, 40)))
             .radius(glass::capsule_radius(TAG_HEIGHT_EM * style.size))
             .items_center()
             .justify_center()

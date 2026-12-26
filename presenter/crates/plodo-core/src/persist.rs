@@ -39,7 +39,7 @@ pub struct WindowPlacement {
 /// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `talk`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     /// Celebration on or off.
@@ -51,7 +51,7 @@ pub struct Prefs {
     pub display: Option<DisplayKey>,
     /// Where the reactions are shown (the original bottom-right look when missing).
     pub layout: Layout,
-    /// The edge glow.
+    /// The edge glow (on when missing; a file that says `false` keeps it off).
     pub glow: bool,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,6 +62,22 @@ pub struct Prefs {
     /// Window placement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowPlacement>,
+}
+
+impl Default for Prefs {
+    /// What a new installation starts with, and what a missing key means: the edge glow is on, everything else off or unset.
+    fn default() -> Self {
+        Self {
+            celebrate: false,
+            pinned: false,
+            display: None,
+            layout: Layout::default(),
+            glow: true,
+            session: None,
+            talk: None,
+            window: None,
+        }
+    }
 }
 
 /// Prefs text that could not be read.
@@ -310,10 +326,15 @@ mod persist_tests {
     }
 
     #[test]
-    fn prefs_of_an_older_version_keep_the_original_layout_and_no_glow() {
+    fn prefs_of_an_older_version_keep_the_original_layout_and_get_the_glow() {
         let (p, e) = parse_prefs(r#"{"celebrate": true}"#);
         assert!(e.is_none());
-        assert_eq!((p.layout, p.glow), (Layout::BottomRight, false));
+        assert_eq!((p.layout, p.glow), (Layout::BottomRight, true));
+        // The glow is on unless the file says otherwise: someone who switched it off keeps it off.
+        assert!(Prefs::default().glow);
+        let (p, e) = parse_prefs(r#"{"glow": false}"#);
+        assert!(e.is_none());
+        assert!(!p.glow);
         // A layout name this version does not know falls back to the defaults, with the error to log.
         let (p, e) = parse_prefs(r#"{"layout": "diagonal"}"#);
         assert_eq!(p, Prefs::default());

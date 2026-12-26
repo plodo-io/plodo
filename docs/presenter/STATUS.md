@@ -46,9 +46,11 @@ With the app:
   the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
 - macOS signing with a Developer ID and notarization (no credentials).
-- The royal-blue palette, the white dark-appearance logo and the footer without a fill or hairline (2026-12-26) were looked at
+- The Medium Blue palette (after a royal-blue step), the white dark-appearance logo and the footer without a fill or hairline (2026-12-26) were looked at
   in headless renders on macOS only (light and dark). Windows and Linux: look at the `screens-<os>` artifacts of `presenter-ci`.
-  The exact colour values were chosen without the owner (the table in `../../CLAUDE.md`); the owner asked for "royal blue".
+  The exact colour values were chosen without the owner (the table in `../../CLAUDE.md`); the owner set the base, Medium Blue `#0000cd`.
+- The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
+  always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
 
 ## Open owner decisions (do not decide for them)
 

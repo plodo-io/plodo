@@ -182,7 +182,7 @@ mod tests {
             celebrate: false,
             pinned: false,
             layout: plodo_core::layout::Layout::default(),
-            glow: false,
+            glow: true,
             display: None,
             session: Some((session, "e30.eyJleHAiOjk5OTk5OTk5OTl9.sig".into())),
             now: 0,

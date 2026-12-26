@@ -38,7 +38,7 @@ pub fn grouped(key: &str, rows: Vec<El>) -> El {
             y: 4.0,
             blur: 16.0,
             spread: -4.0,
-            color: ink((15, 42, 110, 28), (0, 0, 0, 110)),
+            color: ink((6, 6, 79, 28), (0, 0, 0, 110)),
             inset: false,
         });
     let n = rows.len();

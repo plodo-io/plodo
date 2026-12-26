@@ -3,31 +3,36 @@
 `presenter/` is the Rust tray app (see `presenter/CLAUDE.md`), `web/` is the Cloudflare Worker and the audience website (see
 `docs/web/ARCHITECTURE.md`), `artwork/` is the source of the logos (keep it, never edit the originals), `docs/` the documentation.
 
-## Visual identity (CVI): blue accents, neutral surfaces
-The site and the presenter app look like one product. The brand is **navy and blue**, not purple or violet: `#0f2a6e` (navy, ink) and
-`#1d4ed8` (blue). The logo's own two blues (`#1b1464`, `#2e3192`, in `artwork/`) are a little more violet than these; the logo is
-not recoloured, and the QR badge (`plodo-app/src/qr.rs`) keeps the logo's blues. **Blue is for ACCENTS** (links, buttons, ids, selection, gradients, the logo), **not for filling backgrounds.** In the
-presenter app, surfaces, text, borders, bars and glass stay neutral greys (light and dark). The website keeps its own soft blue-white
-page and navy dark page.
+## Visual identity (CVI): Medium Blue on white, neutral surfaces
+The site and the presenter app look like one product. The base colour is **Medium Blue, `#0000cd`** (owner decision, 2026-12-26),
+against a near-white page; headings are a navy of the same hue (`#06064f`). No purple or violet. The logo's own two blues
+(`#1b1464`, `#2e3192`, in `artwork/`) are a little more violet than these; the logo is not recoloured (owner: not now), and the QR
+badge (`plodo-app/src/qr.rs`) keeps the logo's blues. **Blue is for ACCENTS** (links, buttons, ids, selection, the logo). In the
+presenter app, surfaces, text, borders, bars and glass stay neutral greys (light and dark). The website's page is near white in
+light and a deep blue of Medium Blue's own hue in dark.
+
+**In dark, Medium Blue is not a text colour** (it does not reach the contrast, and the owner said so): text is white or a light
+neutral blue, links and accents are a light tone, and the website's primary button is white with navy text.
 
 | Role | Light | Dark |
 |---|---|---|
-| Ink / headings | `#0f2a6e` (site; the app's `primary`) | `#f2f5ff` (site) |
-| Body text | `#40537f` (site), `#4a4a4a` (app) | `#bac8ea` (site), `#e5e5ea` (app) |
-| Muted text | `#566690` (site), `#7a7a7a` (app) | `#8a9bc6` (site), `#a1a1a6` (app) |
-| Accent (links, buttons, ids) | `#1d4ed8` | `#6b9dff` (site, app primary), `#8ab0ff` (app secondary) |
-| Accent 2 (gradients) | `#4169e1` | `#5aa0ff` |
-| Accent 3 (gradient end, highlights) | `#1fb4e6` | `#4fd8f5` |
+| Ink / headings | `#06064f` (site; the app's `primary`) | `#ffffff` (site) |
+| Body text | `#3d4663` (site), `#4a4a4a` (app) | `#cfd6f5` (site), `#e5e5ea` (app) |
+| Muted text | `#5a6480` (site), `#7a7a7a` (app) | `#9aa3cf` (site), `#a1a1a6` (app) |
+| Accent (links, ids, accent words) | `#0000cd` (site; the app's `secondary`) | `#c3d3ff` (site and app, both tokens) |
+| Primary button | `#0000cd`, white text | white, text `#03033f` (site); `#2d2deb`, white text (app) |
 | Selected / hover tint (app) | `#e6efff` / `#d0defb` | `#1c305e` / `#2b4788` |
-| Page / window | `#f4f8ff` (site), `#fafafa` (app) | `#07122e` (site), `#1c1c1e` (app) |
-| Panels | white glass (site), white (app) | `rgba(20,32,74,.5)` glass (site), `#2c2c2e` (app) |
-| Hairlines | `#d6dcf0` (site), `#dbdbdb` (app) | `#2c3578` (site), `#48484a` (app) |
+| Page / window | `#fbfcff` (site), `#fafafa` (app) | `#03033f` (site), `#1c1c1e` (app) |
+| Panels | white glass, hairline `rgba(0,0,160,.1)` (site), white (app) | `rgba(255,255,255,.06)` glass (site), `#2c2c2e` (app) |
+| Hairlines | `rgba(0,0,120,.1)` (site), `#dbdbdb` (app) | `rgba(255,255,255,.12)` (site), `#48484a` (app) |
 | Good / bad | `#14b86b` / `#e5365f` (app: status dot `#22d56d`, words `#0c8a50` / `#d12a52`) | `#35d98a` / `#ff6b8b` |
 
 Rules:
 - No purple, violet or pink in the chrome (backgrounds, buttons, borders, shadows, the screenshots' wallpapers). In the app, surfaces, text, borders and bars are neutral greys; blue is only the accent. Colour variety comes from the emoji.
-- Backgrounds stay quiet: the aurora is pale blue and cyan, blobs at about 0.2 to 0.3 opacity. Do not add more gradients.
-- Gradients run navy to blue to cyan (`#0f2a6e` / `#1d4ed8`, `#4169e1`, `#1fb4e6`) and are for the headline accent and the primary button only.
+- Pale tints (the app's selected and hover fills, the site's aurora) lean a little towards azure on purpose: a pale tint of pure
+  `#0000cd` reads as lavender.
+- Simple layouts (owner): backgrounds are almost flat. The site's aurora is two or three barely visible pale radials; there are
+  no colour blobs behind sections. Do not add gradients: buttons, step numbers and the accent words of a heading are one colour.
 - Logos come from `artwork/` (the web copies are `web/src/client/assets/logo*.svg`, the app's `presenter/assets/brand/`). Use the dark
   variant (the word white, the ".io" white at 60 %) on dark backgrounds; the square logo for icons, the dmg, the installer and the QR badge.
 - Fonts: Quicksand for headings and big numbers, the system UI font for body text, mono for session codes. In the app the

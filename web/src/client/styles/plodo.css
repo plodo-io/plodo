@@ -12,29 +12,28 @@
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 
-  /* brand */
-  --ink: #0f2a6e;
-  --ink-soft: #40537f;
-  --ink-faint: #566690;
-  --accent: #1d4ed8;
-  --accent-2: #4169e1;
-  --accent-3: #1fb4e6;
+  /* brand: Medium Blue (#0000cd) against a near-white page; a navy of the same hue for headings */
+  --ink: #06064f;
+  --ink-soft: #3d4663;
+  --ink-faint: #5a6480;
+  --accent: #0000cd;
+  --button: #0000cd;
+  --on-button: #ffffff;
   --good: #14b86b;
   --bad: #e5365f;
 
-  /* surfaces */
-  --page: #f4f8ff;
-  --aurora-1: #d9e6ff;
-  --aurora-2: #d2f1fb;
-  --aurora-3: #e3edff;
-  --aurora-4: #e6efff;
-  --glass: rgba(255, 255, 255, 0.56);
-  --glass-strong: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(255, 255, 255, 0.75);
+  /* surfaces: the gradients are barely there on purpose */
+  --page: #fbfcff;
+  --aurora-1: #edf3ff;
+  --aurora-2: #eef5ff;
+  --aurora-3: #eff4ff;
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-strong: rgba(255, 255, 255, 0.86);
+  --glass-border: rgba(0, 0, 160, 0.1);
   --glass-edge: rgba(255, 255, 255, 0.9);
-  --glass-shadow: 0 10px 40px -12px rgba(20, 50, 140, 0.24), 0 2px 6px rgba(20, 50, 140, 0.06);
-  --hairline: rgba(20, 50, 120, 0.1);
-  --field: rgba(255, 255, 255, 0.7);
+  --glass-shadow: 0 10px 34px -14px rgba(0, 0, 120, 0.2), 0 2px 6px rgba(0, 0, 120, 0.05);
+  --hairline: rgba(0, 0, 120, 0.1);
+  --field: rgba(255, 255, 255, 0.8);
 
   --radius-lg: 28px;
   --radius-md: 20px;
@@ -44,28 +43,29 @@
   --max: 1120px;
 }
 
+/* Dark: a deep blue of Medium Blue's own hue as the page. Medium Blue is not a text colour here: text is white or a
+   light neutral blue, and the button is white. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #f2f5ff;
-    --ink-soft: #bac8ea;
-    --ink-faint: #8a9bc6;
-    --accent: #6b9dff;
-    --accent-2: #5aa0ff;
-    --accent-3: #4fd8f5;
+    --ink: #ffffff;
+    --ink-soft: #cfd6f5;
+    --ink-faint: #9aa3cf;
+    --accent: #c3d3ff;
+    --button: #ffffff;
+    --on-button: #03033f;
     --good: #35d98a;
     --bad: #ff6b8b;
 
-    --page: #07122e;
-    --aurora-1: #10357f;
-    --aurora-2: #0e4f78;
-    --aurora-3: #0e2a62;
-    --aurora-4: #112f6c;
-    --glass: rgba(20, 32, 74, 0.5);
-    --glass-strong: rgba(24, 40, 90, 0.78);
+    --page: #03033f;
+    --aurora-1: #08085e;
+    --aurora-2: #060654;
+    --aurora-3: #07075a;
+    --glass: rgba(255, 255, 255, 0.06);
+    --glass-strong: rgba(16, 16, 92, 0.88);
     --glass-border: rgba(255, 255, 255, 0.14);
-    --glass-edge: rgba(255, 255, 255, 0.22);
-    --glass-shadow: 0 12px 44px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
-    --hairline: rgba(255, 255, 255, 0.1);
+    --glass-edge: rgba(255, 255, 255, 0.16);
+    --glass-shadow: 0 12px 40px -14px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.25);
+    --hairline: rgba(255, 255, 255, 0.12);
     --field: rgba(255, 255, 255, 0.08);
   }
 }
@@ -153,34 +153,6 @@ video {
   position: relative;
   overflow-x: clip; /* the orbs hang over the sides; clipping on body alone does not stop a phone from panning */
   padding-block: var(--section);
-}
-
-/* orbs: soft colour behind the glass, so every card has something to refract (not just the first screen) */
-.section::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  width: min(60vw, 560px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  filter: blur(70px);
-  opacity: 0.3;
-  pointer-events: none;
-  background: radial-gradient(circle at 30% 30%, var(--accent-2), transparent 70%);
-  top: 8%;
-  left: -10%;
-}
-
-.section:nth-of-type(even)::before {
-  left: auto;
-  right: -10%;
-  top: 20%;
-  background: radial-gradient(circle at 60% 40%, var(--accent-3), transparent 70%);
-}
-
-.section:nth-of-type(3n)::before {
-  background: radial-gradient(circle at 50% 50%, var(--accent-3), transparent 70%);
-  opacity: 0.2;
 }
 
 .section-title {
@@ -298,23 +270,15 @@ video {
 }
 
 .button.is-primary {
-  color: #fff;
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
-  box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-}
-
-/* In dark the accent is a light blue: white text on it fails AA (2.6 to 1), the page's navy passes (6.9 to 1). */
-@media (prefers-color-scheme: dark) {
-  .button.is-primary,
-  span.step-number {
-    color: var(--page);
-  }
+  color: var(--on-button);
+  background: var(--button);
+  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--button) 70%, transparent);
 }
 
 .button.is-success {
   color: #04331c;
-  background: linear-gradient(135deg, #4ade80, #22d3a8);
-  box-shadow: 0 8px 22px -8px rgba(20, 184, 107, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  background: #34d399;
+  box-shadow: 0 8px 20px -10px rgba(20, 184, 107, 0.6);
 }
 
 .button.is-glass {
@@ -483,11 +447,9 @@ video {
   margin-bottom: 0.4em;
 }
 
+/* The accent words of a heading: one colour (it was a gradient; the name is kept for the markup). */
 .gradient-text {
-  background: linear-gradient(100deg, var(--accent) 0%, var(--accent-2) 45%, var(--accent-3) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--accent);
 }
 
 .hero-lede {
@@ -533,8 +495,6 @@ video {
   border-radius: 15px;
 }
 
-.stage .device.is-phone .phone-mock { padding: 0.25rem 0.25rem 0.75rem; }
-
 @media (max-width: 700px) {
   .stage .device.is-phone {
     display: none;
@@ -544,13 +504,16 @@ video {
   }
 }
 
+/* opaque, not glass: it lies over the picture of the screen and has to read as a phone */
 .stage .device.is-phone {
   position: absolute;
   left: 2%;
   bottom: 0;
-  width: min(30%, 190px);
-  padding: 8px;
-  border-radius: 28px;
+  width: min(28%, 168px);
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  background: var(--page);
+  box-shadow: var(--glass-shadow), 0 0 0 1px var(--hairline);
   transform: rotate(-4deg);
 }
 
@@ -575,7 +538,7 @@ video {
   font-size: calc(2rem * var(--s));
   opacity: 0;
   animation: rise var(--dur) cubic-bezier(0.22, 0.6, 0.3, 1) var(--delay) infinite;
-  filter: drop-shadow(0 6px 10px rgba(20, 50, 120, 0.25));
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 120, 0.25));
 }
 
 @keyframes rise {
@@ -648,9 +611,8 @@ video {
   margin-bottom: 1rem;
   border-radius: 50%;
   font: 700 1.1rem var(--font-display);
-  color: #fff;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  color: var(--on-button);
+  background: var(--button);
 }
 
 .tile-icon {
@@ -761,7 +723,7 @@ video {
   text-transform: uppercase;
   font: 700 clamp(2rem, 8vw, 2.8rem) / 1.1 var(--font-mono);
   letter-spacing: 0.18em;
-  box-shadow: inset 0 2px 6px rgba(20, 50, 120, 0.1);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 120, 0.08);
 }
 
 .code-input::placeholder {
@@ -773,7 +735,7 @@ video {
 .code-input:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: inset 0 2px 6px rgba(20, 50, 120, 0.1), 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 120, 0.08), 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 /* ---- faq ------------------------------------------------------------------------------------------------------ */
@@ -844,6 +806,13 @@ video {
   width: auto;
   margin: 0 auto 1rem;
   opacity: 0.55;
+}
+
+/* the white logo is meant to stand out on the dark page */
+@media (prefers-color-scheme: dark) {
+  .site-footer img {
+    opacity: 1;
+  }
 }
 
 .site-footer .colophon {
@@ -1297,8 +1266,9 @@ video {
 }
 
 .notification.is-danger {
-  border-color: color-mix(in srgb, var(--bad) 45%, transparent);
-  background: color-mix(in srgb, var(--bad) 14%, var(--glass-strong));
+  /* the red is in the border only: mixed into the dark blue panel it turned purple */
+  border-color: color-mix(in srgb, var(--bad) 70%, transparent);
+  background: var(--glass-strong);
   color: var(--ink);
 }
 

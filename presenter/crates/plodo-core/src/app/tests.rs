@@ -455,7 +455,7 @@ fn app_restore_at_start() {
             pinned: false,
             celebrate: true,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             display: Some(b.clone()),
             session: Some((session, live_token())),
             now: NOW,
@@ -489,7 +489,7 @@ fn app_restore_at_start() {
             pinned: false,
             celebrate: false,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             display: Some(b.clone()),
             session: None,
             now: NOW,
@@ -510,7 +510,7 @@ fn app_restore_at_start() {
             pinned: false,
             celebrate: false,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             display: None,
             session: Some((
                 Session {
@@ -533,26 +533,26 @@ fn app_layout_and_glow_are_set_applied_to_the_overlay_and_saved() {
     let mut s = State::new();
     assert_eq!(
         (s.layout, s.glow),
-        (Layout::BottomRight, false),
-        "today's look by default"
+        (Layout::BottomRight, true),
+        "bottom right with the edge glow by default"
     );
     assert_eq!(
         apply(&mut s, Intent::SetLayout(Layout::AllSides)),
         vec![
             AppEffect::Overlay(OverlayCmd::Look {
                 layout: Layout::AllSides,
-                glow: false
+                glow: true
             }),
             AppEffect::SavePrefs
         ]
     );
     // The glow is separate: it keeps the layout, and a new layout keeps the glow.
     assert_eq!(
-        apply(&mut s, Intent::SetGlow(true)),
+        apply(&mut s, Intent::SetGlow(false)),
         vec![
             AppEffect::Overlay(OverlayCmd::Look {
                 layout: Layout::AllSides,
-                glow: true
+                glow: false
             }),
             AppEffect::SavePrefs
         ]
@@ -562,12 +562,44 @@ fn app_layout_and_glow_are_set_applied_to_the_overlay_and_saved() {
         vec![
             AppEffect::Overlay(OverlayCmd::Look {
                 layout: Layout::FullWidth,
-                glow: true
+                glow: false
             }),
             AppEffect::SavePrefs
         ]
     );
-    assert_eq!((s.layout, s.glow), (Layout::FullWidth, true));
+    assert_eq!((s.layout, s.glow), (Layout::FullWidth, false));
+}
+
+#[test]
+fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_does_not() {
+    let restored = |glow| {
+        Intent::Restore(Restored {
+            talk: None,
+            pinned: false,
+            celebrate: false,
+            layout: Layout::default(),
+            glow,
+            display: None,
+            session: None,
+            now: NOW,
+            t: 0.0,
+        })
+    };
+    let look = |fx: &[AppEffect]| {
+        fx.iter()
+            .any(|e| matches!(e, AppEffect::Overlay(OverlayCmd::Look { .. })))
+    };
+    let mut s = State::new();
+    let fx = apply(&mut s, restored(false));
+    assert!(!s.glow, "a glow that was switched off stays off");
+    assert!(fx.contains(&AppEffect::Overlay(OverlayCmd::Look {
+        layout: Layout::default(),
+        glow: false
+    })));
+    let mut s = State::new();
+    let fx = apply(&mut s, restored(true));
+    assert!(s.glow);
+    assert!(!look(&fx), "the overlay starts with this look already");
 }
 
 #[test]
@@ -637,7 +669,7 @@ fn all_intents() -> Vec<Intent> {
             pinned: false,
             celebrate: true,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             display: Some(two_displays()[0].key()),
             session: Some((
                 Session {
@@ -654,7 +686,7 @@ fn all_intents() -> Vec<Intent> {
             pinned: false,
             celebrate: false,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             display: None,
             session: None,
             now: 0,
@@ -775,7 +807,7 @@ fn stay_on_top_is_saved_and_restored() {
             celebrate: false,
             pinned: true,
             layout: Layout::default(),
-            glow: false,
+            glow: true,
             display: None,
             session: None,
             now: 0,
@@ -864,7 +896,7 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
                 celebrate: false,
                 pinned: false,
                 layout: Layout::default(),
-                glow: false,
+                glow: true,
                 display: None,
                 session: Some((session.clone(), live_token())),
                 talk: Some(talk),

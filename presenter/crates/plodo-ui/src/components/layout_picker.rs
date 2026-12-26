@@ -39,8 +39,8 @@ fn miniature(layout: Layout) -> El {
         .linear_gradient(
             std::f32::consts::FRAC_PI_2,
             [
-                (0.0, Color::srgba_u8(30, 70, 150, 255)),
-                (1.0, Color::srgba_u8(15, 42, 110, 255)),
+                (0.0, Color::srgba_u8(20, 20, 190, 255)),
+                (1.0, Color::srgba_u8(0, 0, 120, 255)),
             ],
         );
     for (x, y, w, h) in zones(layout) {

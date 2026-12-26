@@ -21,14 +21,14 @@
           <div class="screen glass">
             <img src="../assets/presentation.jpg" alt="A presentation slide with hearts, party poppers, claps and thumbs-up floating over it, sent by the audience" width="1600" height="1000" />
           </div>
-          <div class="device glass is-phone" aria-hidden="true">
+          <!-- The audience's page as it is (views/Session.vue), small: the title, one wide button for each emoji, the code. -->
+          <div class="device is-phone" aria-hidden="true">
             <div class="phone-mock">
-              <p class="phone-title gradient-text">Tap to react</p>
-              <div class="vote-grid mini">
-                <span class="vote-button"><Emoji emoji="👍" size="1em" /></span>
-                <span class="vote-button"><Emoji emoji="❤️" size="1em" /></span>
-                <span class="vote-button"><Emoji emoji="🎉" size="1em" /></span>
-              </div>
+              <p class="phone-title">Tap to react</p>
+              <span class="phone-button"><Emoji emoji="❤️" size="1em" /></span>
+              <span class="phone-button"><Emoji emoji="😂" size="1em" /></span>
+              <span class="phone-button"><Emoji emoji="👏" size="1em" /></span>
+              <p class="phone-foot">Session <span>ZIT-JH7</span></p>
             </div>
           </div>
         </div>
@@ -39,9 +39,8 @@
       <div class="container">
         <h2 class="section-title">A heart from the third row</h2>
         <p class="section-lede">
-          Someone taps a heart. It pops up at the edge of your slide, sways upward like a bubble and fades. A good line sends up a
-          swarm. They stay at the edge, clear of your content. Switch on edge glow and the edge lights up in each emoji's colour. Go
-          on, send one.
+          Someone taps a heart. It pops up at the edge of your slide, sways upward like a bubble and fades, and the edge glows in its
+          colour. A good line sends up a swarm. They stay at the edge, clear of your content. Go on, send one.
         </p>
         <ReactionDemo />
       </div>
@@ -163,13 +162,37 @@ defineProps<{ id?: string }>();
 </script>
 
 <style scoped>
-.phone-title {
-  font: 700 1.4rem var(--font-display);
-  text-align: center;
-  margin: 0.75rem 0 1rem;
-}
 .phone-mock {
-  padding: 0.5rem 0.5rem 1rem;
+  display: grid;
+  gap: 0.45rem;
+  padding: 1.1rem 0.7rem 0.8rem;
+}
+.phone-title {
+  margin: 0 0 0.25rem;
+  font: 700 1.05rem var(--font-display);
+  text-align: center;
+  color: var(--accent);
+}
+.phone-button {
+  display: grid;
+  place-items: center;
+  height: 3rem;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--field);
+  font-size: 1.75rem;
+}
+.phone-foot {
+  margin: 0.3rem 0 0;
+  font-size: 0.62rem;
+  text-align: center;
+  color: var(--ink-faint);
+}
+.phone-foot span {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink);
 }
 .background p {
   max-width: 40rem;
@@ -188,7 +211,7 @@ defineProps<{ id?: string }>();
   border-radius: 12px;
   overflow: hidden;
   background: #fafafa;
-  box-shadow: 0 18px 50px -14px rgba(15, 42, 110, 0.4), 0 0 0 1px rgba(15, 42, 110, 0.14);
+  box-shadow: 0 18px 50px -14px rgba(0, 0, 80, 0.35), 0 0 0 1px rgba(0, 0, 80, 0.12);
 }
 .appwin:last-child {
   margin-top: 2.5rem;
@@ -225,17 +248,5 @@ defineProps<{ id?: string }>();
   margin: 0 auto;
   padding-right: 42px;
   font-weight: 600;
-}
-.vote-grid.mini {
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.6rem;
-}
-.vote-grid.mini .vote-button {
-  min-height: 0;
-  font-size: 2rem;
-  cursor: default;
-}
-.vote-grid.mini .vote-button:hover {
-  transform: none;
 }
 </style>
