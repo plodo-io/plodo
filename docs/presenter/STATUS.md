@@ -1,0 +1,92 @@
+# plodo presenter: what is open, unverified or decided
+
+The one place for this. Keep it current: record here what you could not verify and every wording or number you chose yourself.
+How the app is built is in `../../presenter/CLAUDE.md`, releases in `RELEASING.md`, the manual checks in `manual-test-matrix.md`.
+The plans, gate runbook, spike results and batch logs of the finished Electron to Rust rewrite are in the git history, before the
+merge of PR #95.
+
+## Verified on real hardware (macOS, Apple M2, one built-in display)
+
+With the spikes (small test programs, 2026-12-20), not with the app:
+
+- A transparent, click-through overlay stayed above Keynote (also in its own full-screen Space) and PowerPoint slideshows,
+  advancing by key and click.
+- Tray icon and menu, window placement by the tray, close hides, Quit, second launch raises the first.
+- Overlay cost (release build): about 4.5 % of one core with the live window alone, about 16 % with about 25 emoji in flight.
+
+With the app:
+
+- 2026-12-20, against the stub, on screens that predate the redesign: the tray opens the window, setup, session and settings work,
+  the overlay draws over other apps with click-through, a session resumes after a restart, the reconnect status works.
+- Later: the Dock icon policy in a bundle, the pin over a full-screen test app, the QR picture on the macOS clipboard.
+- `presenter-release` has published v2.0.0 to v2.0.6 (macOS Apple silicon and Windows).
+
+## Never verified
+
+- **Windows on a real machine**: overlay, tray, clipboard (QR), screen names, dialogs, scaling at 125 % and 150 %. CI builds and
+  tests it only. A machine without a GPU has not been tried.
+- **External display or projector**: overlay placement, the screen list, unplugging mid-talk (unit tests only).
+- PowerPoint in its own full-screen Space; PowerPoint's presenter view with a real tray click and Cmd-Tab; Teams and Zoom sharing.
+- With the app: the tray menu items (Toggle, Update, Quit), second launch, Keynote and PowerPoint, and the overlay after the
+  app switches from accessory to regular at run time (the Dock icon appearing).
+- A real talk in the running app, scanning the QR code with a phone, pasting the QR code into Keynote or PowerPoint.
+- The overlay's layouts and edge glow over a real slide (light and dark), and their frame cost on a large screen.
+- A real update from a released build: the dialogs, download, install and restart on macOS and Windows.
+- Screen readers (VoiceOver, Narrator), Reduce Transparency, Increase Contrast.
+- Linux as a whole. Fonts and layout on Windows (Segoe UI, system emoji) and Linux were looked at in CI renders only
+  (2026-12-26); Linux without Cantarell falls back to Quicksand for body text.
+- The live test against QA (`plodo-api/tests/live.rs`) is not recorded as run; `presenter-nightly` runs it only when the repository
+  variable `PLODO_LIVE_QA` is `true` (not set on 2026-12-26).
+- The manual matrix has never been filled in.
+- macOS signing with a Developer ID and notarization (no credentials).
+
+## Open owner decisions (do not decide for them)
+
+- Apple Developer ID and Windows code-signing certificates. Today macOS is ad hoc signed and Windows unsigned.
+- Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
+- Store listings (Mac App Store, Microsoft Store). `../legal/EULA.md` is a draft for them.
+- Twemoji and Font Awesome attribution sentences differ from the upstream LICENSE files: keep ours or take theirs.
+- Release protection: the branch and tag rulesets are active and `presenter-release` needs a reviewer; immutable releases are off.
+  Whether the old electron-builder `GH_TOKEN` was revoked is not known.
+- A mirror of the Rune repository and a `cargo vendor` snapshot per release (bus factor of the UI library). Neither exists.
+- Legal: a lawyer's review of `CLA.md`, `BRAND.md`, `docs/legal/` and the privacy policy; a private contact address for the
+  privacy policy; a written assignment of the code from Lars Baunwall to thinkability ApS; the company's CVR number, address
+  and contact email for the terms and privacy pages.
+
+## Waiting for the owner's approval (invented wording and numbers)
+
+- Session screen and recap (2026-12-26; the mockup was approved): the newer strings in `plodo-core/src/app/strings.rs`; "Copy
+  code", "Copy QR", "Open page", "Start", "Now", "Report a bug or idea", "Source code on GitHub", "Celebration"; a moment needs 3
+  reactions in 30 s; a lane has 14 to 28 bars. The mockup's "toughest minute" and "ended on a high" were left out (they do not
+  fit every reaction). The recap is free.
+- Front page: "New session", "Pick up to three reactions", "0 of 3", "Support plodo", "Three at most. Remove one first.", tile sizes.
+- Tooltips, "Code copied", "QR code copied", "Stay on top" (pin button, its place and icon), the update dialogs' wording.
+- Older: the notices "Could not create the session", "Could not end the session", "Session expired"; "Dismiss"; "votes may be
+  missing"; "Celebration unavailable: …".
+
+## Behaviour chosen without the owner
+
+- Retry: backoff plus jitter, rounded up to whole seconds, at least 1 s. A stream the client ends on its own read timeout
+  reconnects at once and sets no "votes may be missing" mark unless that connect fails.
+- Counts: the tier follows the rounded value (9 995 is `10.0K`), `M` is the top unit.
+- REST timeout 15 s, stream connect timeout 10 s, stream read timeout off.
+- A saved screen is found by name, position and size, else by name and size if only one matches, else the primary.
+- If the OS credential store refuses, the token is kept in memory and the session does not survive a restart.
+- Log `logs/plodo.log`, 1 MiB, tokens masked.
+
+## Known gaps and backlog
+
+- **Stream idle limit**: the Worker sends a keep-alive comment every 20 s; the client's read timeout could now be set from that
+  (`read_timeout_for_idle_limit`), and is still off.
+- **No-GPU cap**: `CPU_PAINTER_CAP` (100) is never applied, because Rune does not tell the app which painter runs. The rule for
+  switching the overlay off on a slow machine does not exist.
+- macOS: the default cap of 400 sprites is more than an M2 holds at 60 frames a second; the adaptive limit settles near 150 to 215.
+- Dock: with the window closed during a session, Cmd-Tab only activates the app and does not open the window.
+- "Stay on top" is macOS only (no public Rune handle for the window on Windows).
+- After a recovered panic the user sees Rune's own fallback screen, without a "Report issue" link.
+- Edge glow and layouts, the session screen: tuned by headless renders, not by eye on a projector.
+- `presenter/spikes/` no longer loads as a Cargo workspace: `p4-update` depends on the removed crate `plodo-legacy`. `cargo xtask
+  pins` still checks its Rune rev. Its evidence folders are the record of the macOS results above.
+- Old Electron installs: the hand-over code (`plodo-legacy`) is gone from the tree.
+- The dropdown component (`components/dropdown.rs`) is no longer used by any screen; its focus ring helpers still are.
+- Linux: best effort, no installer, no self-update.

@@ -79,7 +79,7 @@
             </div>
             <div class="appwin">
               <div class="appbar"><i></i><i></i><i></i><span>plodo</span></div>
-              <img src="../assets/app-session.png" alt="The plodo presenter app during a session, with live counts for three emoji" width="382" height="620" />
+              <img src="../assets/app-session.png" alt="The plodo presenter app during a session, with each reaction over the whole talk" width="382" height="620" />
             </div>
           </div>
           <div>

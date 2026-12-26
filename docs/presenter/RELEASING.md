@@ -56,11 +56,11 @@ patch number after the highest tag `v2.0.*` (the first one is `v2.0.0`). To star
 
 One-time setup (the owner, once): `presenter/ci/setup-update-key.sh`. It makes the key pair, stores the private half as the secret
 `UPDATE_SIGNING_KEY` of the GitHub environment `presenter-release` (you are its required reviewer, and only master may use it) and
-prints the public half, which goes into `PUBLIC_KEY_HEX`. **Until `PUBLIC_KEY_HEX` is set the workflow builds but publishes nothing.**
+prints the public half, which goes into `PUBLIC_KEY_HEX` (done). **With `PUBLIC_KEY_HEX` empty the workflow builds but publishes nothing.**
 Back the key file up and delete it from the disk. **If the private key is lost, no installed app can be updated again; if it leaks,
 anybody can sign an update.**
 
-Dry run: *Actions, presenter-release, Run workflow* (or a pull request that changes the workflow or its scripts) builds all three
+Dry run: *Actions, presenter-release, Run workflow* (or a pull request that changes the workflow or its scripts) builds both
 platforms and uploads them as workflow artifacts; nothing is signed or published.
 
 ## Try an update on one machine
@@ -103,5 +103,5 @@ code-signing certificate (`WINDOWS_SIGN_*` variables of `rune bundle`): SmartScr
 - **Signing certificates.** macOS builds are signed ad hoc (no Developer ID, no notarization) and Windows builds are unsigned: see the
   section above. Updates fetched by the app itself show neither warning.
 - **Linux** has no installer and no self-update.
-- **The whole path has been tried on one Mac only**, against a local server (the check, the signature and the sequence record). The
-  download, the install and the restart on macOS and Windows, and a release from the workflow, have not been seen working.
+- **The app's side of an update has been tried on one Mac only**, against a local server (the check, the signature and the sequence record).
+  The workflow publishes releases, but the download, the install and the restart on macOS and Windows are not recorded as seen working.

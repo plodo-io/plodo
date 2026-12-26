@@ -1,7 +1,8 @@
 # plodo-api
 
 Network crate of the plodo presenter. Today: endpoint configuration (`config`), the error model (`error`), the REST
-client (`rest`: create and end a session) and the SSE stream client (`stream`). `driver` (task T21) is an empty placeholder.
+client (`rest`: create and end a session), the SSE stream client (`stream`), the net driver that runs both for the state
+machine (`driver`) and the latest-release lookup (`latest`).
 
 TLS certificate verification is always on. Tokens are redacted in `Debug` and never put in a URL.
 
@@ -30,7 +31,7 @@ It is open only after HTTP 200 with `text/event-stream` (B10); otherwise `Connec
 
 `EventStream::next().await` returns `Ok(StreamEvent)` (`Vote(emoji)`, `Terminate`, `Other(name)`) or, once, `Err(StreamEnd)`:
 `ClosedByServer`, `Broken`, `ReadTimeout`. Dropping the `EventStream` closes the connection. There is no reconnect loop: the
-state machine in plodo-core decides when to connect again. The read timeout is off by default (the server is silent between votes).
+state machine in plodo-core decides when to connect again. The read timeout is off by default (the server sends a keep-alive comment every 20 s).
 
 The parser is `eventsource-stream` over reqwest's byte stream; `EventStream::from_byte_stream` and `EventStream::replay`
-reach it without a network. Fixture `tests/fixtures/session-stream.sse` is synthetic until QA records one (backlog M1-x4).
+reach it without a network. Fixture `tests/fixtures/session-stream.sse` is synthetic, not a recording of the server.

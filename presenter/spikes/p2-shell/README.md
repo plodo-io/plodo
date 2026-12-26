@@ -13,7 +13,7 @@ lines; each change is appended to `p2-report.txt` in the current folder (attach 
   `rune bundle` (crates/rune-cli/README.md; macOS gives `.app`). Not run on the dev box.
   The spike sets no `LSUIElement` itself: check the bundle's Info.plist for it (OPEN).
 
-## Checklist (runbook section 3.2)
+## Checklist
 - **P2.1 icon and menu.** Start; find the icon. Left-click: line `last tray event` reads
   `Activate at ...` and the window toggles. Right-click: menu with Toggle plodo, Check for updates,
   `plodo v0.0.0` (greyed), separator, Quit. On macOS write down what each click does.

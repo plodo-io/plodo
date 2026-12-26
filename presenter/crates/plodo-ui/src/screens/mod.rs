@@ -2,7 +2,7 @@
 //!
 //! Every state change goes through the `Dispatch` function the app passes in; a screen never calls
 //! `plodo_core::app::apply`, never touches the clipboard and never opens a URL itself, except plain external links
-//! (PayPal, the site, GitHub), which use Rune's link element.
+//! (GitHub Sponsors, the site, GitHub), which use Rune's link element.
 
 use std::cell::Cell;
 

@@ -33,8 +33,8 @@ The notices of the Rust dependencies are in `THIRD_PARTY_LICENSES.txt`, which `c
 
 ## Twemoji graphics
 
-- **Used:** ten emoji as SVG (`assets/twemoji/svg/`: 1f600, 1f621, 2764, 1f44d, 1f44e, 2615, 1f4a9, 1f985, 1f4aa,
-  2b50), and PNG files of 144x144 pixels rendered by `cargo xtask assets --render` from the first eight of them
+- **Used:** eight emoji as SVG (`assets/twemoji/svg/`: 1f44d, 2764, 1f44f, 1f389, 1f602, 1f92f, 1f914, 1f44e),
+  and PNG files of 144x144 pixels rendered from them by `cargo xtask assets --render`
   (`assets/twemoji/png144/`). The PNG files are a derivative of the SVG files (rasterised, not otherwise changed).
 - **Licence:** Creative Commons Attribution 4.0 International (CC-BY-4.0): `assets/licenses/Twemoji-CC-BY-4.0.txt`.
 - **Copyright:** the upstream `LICENSE` file (of `jdecked/twemoji`) carries these two lines, copied exactly:
@@ -49,8 +49,8 @@ The notices of the Rust dependencies are in `THIRD_PARTY_LICENSES.txt`, which `c
 
 ## Font Awesome Free 5.13.0 (icons)
 
-- **Used:** 12 solid icons (bullhorn, cog, play, undo, copy, external-link-alt, sign-out-alt, tv, asterisk,
-  angle-up, angle-down, question) in `assets/icons/solid/` and the regular icon heart in `assets/icons/regular/`, as SVG.
+- **Used:** 13 solid icons (bullhorn, cog, play, undo, copy, external-link-alt, sign-out-alt, tv, asterisk,
+  angle-up, angle-down, question, qrcode) in `assets/icons/solid/` and the regular icon heart in `assets/icons/regular/`, as SVG.
 - **Licence:** icons are CC-BY-4.0 (Font Awesome Free licence text: `assets/licenses/FontAwesome-Free-LICENSE.txt`).
 - **Copyright:** no copyright line in the upstream licence file. The licence asks for attribution (its "Attribution"
   section), which the attribution sentence below gives.

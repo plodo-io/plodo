@@ -10,7 +10,7 @@ its `target/`. Do not add a second workspace or a separate target folder here.
 The Rune pin is in `Cargo.toml` under `[workspace.dependencies]`. It must match the pin in `presenter/Cargo.toml`.
 Change both places together.
 
-`electron-baseline/` is a Node project, not a workspace member.
+The workspace no longer loads: `p4-update` depends on the removed crate `plodo-legacy`.
 
 Members:
 - p1-overlay: overlay window

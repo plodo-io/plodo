@@ -1,5 +1,5 @@
 //! Buttons: the pill button (start / end session), the outlined secondary button and the plain square button.
-//! Bulma 0.7.5 values of plan section 9.3 and `06-visual-style.md` section 6.1.
+//! Bulma 0.7.5 values of plan section 9.3.
 
 use rune::{El, Tx, el, row, text};
 

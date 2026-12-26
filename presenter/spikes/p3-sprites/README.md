@@ -3,7 +3,7 @@
 Floating Twemoji in a transparent, click-through, full-screen overlay (the §7.3 view: one element per particle,
 moved through `Live` offset/scale from `plodo_core::particles::pose`). One timestamp per **drawn** frame
 (`OverlaySpec::on_frame_encoded`, outcome `Drawn`) goes to a file that `frame-check` reads. Written on Linux
-without a display: compiled and tested headless only, **never run on a real screen**.
+without a display; run on the M2 Mac the same day (`evidence/macos-m2/`), not on Windows.
 
 ## Build (in `presenter/spikes`)
 

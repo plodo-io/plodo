@@ -9,7 +9,7 @@ use crate::config::Endpoints;
 use crate::error::{ApiError, ProblemDetails};
 
 /// Default request timeout.
-// 15 s: project decision 2026-12-20 (PROGRESS.md D5), revisit with the S3 measurement.
+// 15 s: project decision 2026-12-20 (see `docs/presenter/STATUS.md`).
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A bearer token. Its `Debug` output is redacted so that it cannot leak into logs.

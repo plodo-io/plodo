@@ -1,6 +1,6 @@
 //! `cargo xtask pins`: the Rune git pin is one rev, everywhere (plan section 4.1, risk R2).
 //!
-//! The rev below is the one recorded in the plan and PROGRESS.md. Every Rune dependency in the manifests
+//! The rev below is the one recorded in the plan. Every Rune dependency in the manifests
 //! of `presenter/` and of `presenter/spikes/` must name exactly this rev, and so must every Rune source
 //! line of both `Cargo.lock` files. Any other rev, a branch or a tag, a Rune dependency without a rev, or a
 //! file with no Rune pin at all (a typo in the URL would hide it) fails the check. The `rune` CLI is not
