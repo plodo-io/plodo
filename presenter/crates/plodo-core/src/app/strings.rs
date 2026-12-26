@@ -9,24 +9,18 @@ pub const TAB_SETTINGS: &str = "Settings";
 
 // --- Setup (views/SetupScreen.vue, components/VotingConfigurator.vue) ---
 /// Title of the setup screen.
-pub const SETUP_TITLE: &str = "Welcome to plodo";
+pub const SETUP_TITLE: &str = "New session";
 /// Subtitle of the setup screen.
-pub const SETUP_SUBTITLE: &str = "Set up a new feedback session:";
+pub const SETUP_SUBTITLE: &str = "Pick up to three reactions";
 /// Text of the start button.
 pub const SETUP_START: &str = "Start session";
-/// Tooltip of the reset button.
-pub const SETUP_RESET_TOOLTIP: &str = "Start over";
-/// Footer line 1, before the link.
-pub const SETUP_FOOTER_SUPPORT_BEFORE: &str = "Plodo is free, if you like it, please consider";
-/// Footer line 1, link text.
-pub const SETUP_FOOTER_SUPPORT_LINK: &str = "supporting";
-/// Footer line 1, after the link.
-pub const SETUP_FOOTER_SUPPORT_AFTER: &str = "us.";
-/// Footer line 1, link target.
+/// Small link under the setup screen.
+pub const SETUP_FOOTER_SUPPORT_LINK: &str = "Support plodo";
+/// Target of the support link.
 pub const SETUP_FOOTER_SUPPORT_URL: &str = "https://paypal.me/larslb";
-/// Footer line 2, before the link.
-pub const SETUP_FOOTER_READ_MORE: &str = "Read more about plodo at";
-/// Footer line 2, link text and target.
+/// Text of the site link.
+pub const SETUP_FOOTER_SITE_LINK: &str = "plodo.io";
+/// Target of the site link.
 pub const SETUP_FOOTER_SITE_URL: &str = "https://www.plodo.io";
 /// The terms line under the footnotes of the setup screen: words, link, target.
 pub const SETUP_TERMS_BEFORE: &str = "By starting a session you accept the";
@@ -121,6 +115,8 @@ pub const TAB_SETTINGS_TOOLTIP: &str = "Screen, layout and about";
 pub const SLOT_CHOOSE_TOOLTIP: &str = "Pick a reaction";
 /// Tooltip of a filled reaction slot.
 pub const SLOT_REMOVE_TOOLTIP: &str = "Remove this reaction";
+/// Tooltip of a reaction that waits because three are picked.
+pub const SLOT_FULL_TOOLTIP: &str = "Three at most. Remove one first.";
 /// Tooltip of the start button.
 pub const START_TOOLTIP: &str = "Start a session with these reactions";
 /// Tooltip of the start button while nothing is chosen.
