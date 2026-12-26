@@ -953,3 +953,11 @@ became "Support plodo · plodo.io"; the terms line sits under Start. **Owner:** 
 three reactions", "0 of 3", "Support plodo", "Three at most. Remove one first.") and the tile sizes are proposals.
 Verified: `cargo xtask ci`; renders in light and dark. NOT verified: the running app by hand, Windows, a screen reader.
 Left over: the dropdown component and its intents in `plodo-core` are no longer used by any screen.
+
+## 2026-12-26: screen names in the screen list (branch `screen-names`, owner request)
+The list shows `Name (WxH)`, the primary first. macOS: `NSScreen.localizedName`, matched to Rune's screen by its top-left
+corner. Windows: the monitor's friendly name through `display-info` (Apache-2.0, a Windows-only dependency, since our crates
+forbid unsafe code). Linux: Rune's connector name. No name: the old "Primary" / "External N". The saved screen choice is
+unchanged. Verified: `cargo xtask ci` on macOS; the matching on the built-in screen; a render with a long name. NOT verified:
+an external screen or projector on a real machine (unit test only), Windows beyond CI's build and tests, names longer than
+"Built-in Retina Display" in the dropdown.

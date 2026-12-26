@@ -135,6 +135,7 @@ fn answer(rt: &mut Runtime<State>, event: Event) {
 fn displays() -> Vec<DisplayInfo> {
     let d = |name: &str, x: i32, primary: bool| DisplayInfo {
         name: name.into(),
+        title: None,
         position: (x, 0),
         size: (1920, 1080),
         scale: 1.0,

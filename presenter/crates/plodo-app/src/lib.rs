@@ -12,6 +12,7 @@ pub mod persist;
 mod pin;
 pub mod qr;
 pub mod scenes;
+mod screen_names;
 pub mod tray;
 pub mod update;
 pub mod view;

@@ -382,6 +382,7 @@ fn infos(displays: &[Display]) -> Vec<DisplayInfo> {
         .iter()
         .map(|d| DisplayInfo {
             name: d.name.clone().unwrap_or_default(),
+            title: None,
             position: d.position,
             size: d.size,
             scale: d.scale,

@@ -86,6 +86,7 @@ fn session_live(s: &mut State) {
         s,
         Intent::DisplaysChanged(vec![DisplayInfo {
             name: "Primary".into(),
+            title: None,
             position: (0, 0),
             size: (2560, 1440),
             scale: 1.0,

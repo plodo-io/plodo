@@ -20,6 +20,7 @@ fn id(i: usize) -> String {
 fn disp(name: &str, x: i32, w: u32, h: u32, primary: bool) -> DisplayInfo {
     DisplayInfo {
         name: name.into(),
+        title: None,
         position: (x, 0),
         size: (w, h),
         scale: 1.0,
