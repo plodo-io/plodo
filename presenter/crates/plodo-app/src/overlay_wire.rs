@@ -753,6 +753,47 @@ mod tests {
         assert!(find_display(None, &[]).is_none());
     }
 
+    /// The saved screen, layout and glow reach the overlay at start, whether the screens are listed before or after the restore.
+    #[test]
+    fn overlay_wire_restore_ends_on_the_saved_screen_with_the_saved_look() {
+        for screens_first in [false, true] {
+            let mut r = rig(good());
+            r.state = State::new();
+            r.fake.calls.borrow_mut().clear();
+            let list = infos(&r.displays.borrow());
+            let restore = Intent::Restore(plodo_core::app::Restored {
+                celebrate: true,
+                pinned: false,
+                layout: Layout::AllSides,
+                glow: true,
+                display: Some(r.key(1)),
+                session: None,
+                talk: None,
+                now: 0,
+                t: f64::NAN,
+            });
+            if screens_first {
+                r.send(Intent::DisplaysChanged(list));
+                r.send(restore);
+            } else {
+                r.send(restore);
+                r.send(Intent::DisplaysChanged(list));
+            }
+            let calls = r.fake.calls();
+            let last = |f: fn(&Call) -> bool| calls.iter().rfind(|c| f(c)).cloned();
+            assert!(calls.contains(&Call::Show), "{calls:?}");
+            assert_eq!(
+                last(|c| matches!(c, Call::Display(_))),
+                Some(Call::Display(DisplayTarget::Id(DisplayId::from_raw(2)))),
+                "screens first: {screens_first}, {calls:?}"
+            );
+            assert_eq!(
+                last(|c| matches!(c, Call::Look(..))),
+                Some(Call::Look(Layout::AllSides, true))
+            );
+        }
+    }
+
     #[test]
     fn overlay_wire_command_before_attach_does_not_panic() {
         static EMPTY: Slot = Slot(Mutex::new(None));

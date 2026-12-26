@@ -149,7 +149,7 @@ pub fn install(ctx: &Install) {
         }
     };
     let _ = NET.set(handle.clone());
-    // The registry is thread-local: register on the UI thread, in call order before the restore lands.
+    // The registry is thread-local: register on the UI thread. The restore is started later (app.rs, INSTALLERS).
     ctx.app
         .update(move |_, _| register(Group::Network, handle.handler()));
 }

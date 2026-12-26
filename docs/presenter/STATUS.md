@@ -35,8 +35,13 @@ With the app:
 - Screen readers (VoiceOver, Narrator), Reduce Transparency, Increase Contrast.
 - Linux as a whole. Fonts and layout on Windows (Segoe UI, system emoji) and Linux were looked at in CI renders only
   (2026-12-26); Linux without Cantarell falls back to Quicksand for body text.
-- The live test against QA (`plodo-api/tests/live.rs`) is not recorded as run; `presenter-nightly` runs it only when the repository
-  variable `PLODO_LIVE_QA` is `true` (not set on 2026-12-26).
+- The live test against QA (`plodo-api/tests/live.rs`) is not recorded as run. No workflow runs it: the nightly workflow was removed
+  (2026-12-26), and with it the early build against Rune's `dev` branch.
+- The on-demand `presenter-release` (2026-12-26): its scripts were run locally against this repository and pull requests run the builds
+  as a dry run; a real release started by hand has not been made yet.
+- The restored layout and edge glow at start-up (fixed 2026-12-26: they were dropped when the settings were read before the
+  overlay's handler was registered; the saved screen was re-sent by the screen list and was not lost). A debug run on macOS showed
+  the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
 - macOS signing with a Developer ID and notarization (no credentials).
 

@@ -41,6 +41,10 @@ Driving the live app from the shell (what worked): `screencapture -x f.png` need
 via a small Swift `CGEvent` helper need Accessibility (`osascript` System Events hangs). The tray icon cannot be found in a crowded menu
 bar: ask the owner to click it.
 
+## CI and releases
+Merging releases nothing: `presenter-release` is run by hand on master and waits for approval (`docs/presenter/RELEASING.md`). There
+are no nightly runs. macOS runners are scarce: add no macOS job that runs more often than today's (`presenter-ci`, after Ubuntu).
+
 ## Traps
 - `.cargo/config.toml` only defines the `xtask` alias.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
