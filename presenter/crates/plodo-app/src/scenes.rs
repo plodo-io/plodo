@@ -13,12 +13,14 @@ const TOKEN: &str = "e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig";
 /// A scene: its name and the function that puts the state into the pose.
 pub type Scene = (&'static str, fn(&mut State));
 
-/// The six scenes.
+/// The scenes.
 pub const SCENES: &[Scene] = &[
     ("setup-empty", setup_empty),
     ("setup-3", setup_3),
+    ("session-waiting", session_waiting),
     ("session-live", session_live),
     ("session-reconnecting", session_reconnecting),
+    ("recap", recap),
     ("settings", settings),
     ("overlay-burst", overlay_burst),
     ("overlay-bottom-left", overlay_burst),
@@ -52,25 +54,22 @@ fn choose(s: &mut State, indices: &[usize]) {
     }
 }
 
-/// Heart, thumbs down, grinning face: the order of `start-session.png`.
-const SHOT_EMOJI: [usize; 3] = [2, 4, 0];
+/// Love, funny and applause.
+const SHOT_EMOJI: [usize; 3] = [1, 4, 2];
 
 fn setup_3(s: &mut State) {
     *s = State::new();
     choose(s, &SHOT_EMOJI);
 }
 
-/// Ticks of the sample clock (half seconds) at which each option of `session-live` gets a vote:
-/// 6, 14 and 2 votes in the first minute, so rate and total agree, as in `playing-session.png`.
-const VOTE_TICKS: [&[u32]; 3] = [
-    &[72, 78, 81, 88, 92, 100],
-    &[58, 64, 68, 72, 78, 80, 84, 86, 90, 92, 94, 96, 98, 102],
-    &[68, 69],
+/// Reactions of each option in every half minute of a talk of a little over nine minutes.
+const TALK: [[u8; 19]; 3] = [
+    [0, 1, 2, 1, 0, 0, 3, 4, 2, 1, 0, 2, 5, 9, 6, 2, 3, 4, 3],
+    [0, 0, 0, 1, 1, 0, 0, 0, 2, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0],
+    [1, 2, 0, 0, 1, 2, 1, 0, 0, 3, 4, 2, 1, 2, 1, 0, 2, 3, 2],
 ];
-/// Number of sample ticks: 60 s at 2 Hz, the whole sparkline.
-const TICKS: u32 = 120;
 
-fn session_live(s: &mut State) {
+fn session_waiting(s: &mut State) {
     *s = State::new();
     choose(s, &SHOT_EMOJI);
     apply(s, Intent::Start);
@@ -86,32 +85,48 @@ fn session_live(s: &mut State) {
         s,
         Intent::DisplaysChanged(vec![DisplayInfo {
             name: "Primary".into(),
+            title: None,
             position: (0, 0),
             size: (2560, 1440),
             scale: 1.0,
             primary: true,
         }]),
     );
+}
+
+fn session_live(s: &mut State) {
+    session_waiting(s);
     apply(s, Intent::SetCelebrate(true));
     // Fixed votes at fixed times: the model is fed what the net thread and the sample tick would.
-    for tick in 0..TICKS {
+    for half_second in 0..TALK[0].len() as u32 * 60 {
         apply(
             s,
             Intent::Sample {
-                t: f64::from(tick) / 2.0,
+                t: f64::from(half_second) / 2.0,
             },
         );
-        for (&index, ticks) in SHOT_EMOJI.iter().zip(VOTE_TICKS) {
-            for _ in ticks.iter().filter(|&&k| k == tick) {
-                apply(
-                    s,
-                    Intent::Session(Event::Vote {
-                        emoji: PALETTE[index].id.to_string(),
-                    }),
-                );
+        let (half_minute, within) = (half_second / 60, half_second % 60);
+        for (&index, counts) in SHOT_EMOJI.iter().zip(TALK.iter()) {
+            let count = counts[half_minute as usize];
+            // Spread over the half minute.
+            for k in 0..u32::from(count) {
+                if within == k * 60 / u32::from(count) {
+                    apply(
+                        s,
+                        Intent::Session(Event::Vote {
+                            emoji: PALETTE[index].id.to_string(),
+                        }),
+                    );
+                }
             }
         }
     }
+}
+
+fn recap(s: &mut State) {
+    session_live(s);
+    apply(s, Intent::EndSession { now: 0 });
+    apply(s, Intent::Session(Event::EndOk));
 }
 
 fn session_reconnecting(s: &mut State) {
@@ -131,7 +146,7 @@ fn overlay_burst(s: &mut State) {
 }
 
 /// Emoji of the burst, in spawn order: the three of the session, then the rest of the palette.
-const BURST: [usize; 8] = [2, 4, 0, 3, 1, 5, 6, 7];
+const BURST: [usize; 8] = [1, 4, 2, 0, 3, 5, 6, 7];
 
 /// A named pose of the overlay: it changes the overlay state at clock 0.
 pub type OverlayScene = (&'static str, fn(&mut Celebration));
@@ -196,15 +211,24 @@ mod tests {
         let session = s.session().expect("a session");
         assert_eq!(session.id, "ZIT-JH7");
         let counts: Vec<u64> = session.options.iter().map(|o| o.count).collect();
-        assert_eq!(counts, [6, 14, 2]);
+        let talked: Vec<u64> = TALK
+            .iter()
+            .map(|c| c.iter().map(|&n| u64::from(n)).sum())
+            .collect();
+        assert_eq!(counts, talked);
         let ids: Vec<&str> = session.options.iter().map(|o| o.emoji.as_str()).collect();
-        assert_eq!(ids, [PALETTE[2].id, PALETTE[4].id, PALETTE[0].id]);
+        assert_eq!(ids, [PALETTE[1].id, PALETTE[4].id, PALETTE[2].id]);
         let rates: Vec<u64> = s.histories.iter().map(|h| h.rate()).collect();
-        assert_eq!(rates, [6, 14, 2]);
+        // The last minute is the last two half minutes of each.
+        let last: Vec<u64> = TALK
+            .iter()
+            .map(|c| c[17..].iter().map(|&n| u64::from(n)).sum())
+            .collect();
+        assert_eq!(rates, last);
         assert!(s.histories.iter().all(|h| h.sparkline().max > 0));
         assert!(s.celebrate);
         let labels = plodo_core::app::display::labels(s.displays());
-        assert_eq!(labels[0].1, "Primary (2560x1440)");
+        assert_eq!(labels[0].1, "Primary");
         assert_eq!(s.pill(), Pill::Connected);
     }
 

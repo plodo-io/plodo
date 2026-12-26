@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct DisplayInfo {
     /// OS name of the display.
     pub name: String,
+    /// The name the user knows it by, where the OS tells it.
+    pub title: Option<String>,
     /// Top-left corner on the desktop.
     pub position: (i32, i32),
     /// Size in physical pixels (B15).
@@ -47,22 +49,30 @@ pub fn primary_index(displays: &[DisplayInfo]) -> Option<usize> {
         .or(if displays.is_empty() { None } else { Some(0) })
 }
 
-/// Dropdown entries (ScreenSelectionDropdown.vue): the primary first as `Primary (WxH)`, then the
-/// others as `External N: (WxH)`, N counting from 1 in list order.
+/// Dropdown entries, the primary first. A screen with a name is listed by it, numbered when two share it; one without
+/// is `Primary` or `External N`, N counting from 1 in list order. No sizes: they made the entries too long.
 pub fn labels(displays: &[DisplayInfo]) -> Vec<(DisplayKey, String)> {
     let Some(p) = primary_index(displays) else {
         return vec![];
     };
-    let mut out = vec![(
-        displays[p].key(),
-        format!("Primary ({}x{})", displays[p].size.0, displays[p].size.1),
-    )];
     let others = displays.iter().enumerate().filter(|(i, _)| *i != p);
-    for (n, (_, d)) in others.enumerate() {
-        out.push((
-            d.key(),
-            format!("External {}: ({}x{})", n + 1, d.size.0, d.size.1),
-        ));
+    let ordered = std::iter::once(&displays[p]).chain(others.map(|(_, d)| d));
+    let mut out: Vec<(DisplayKey, String)> = Vec::new();
+    for (n, d) in ordered.enumerate() {
+        let label = match &d.title {
+            Some(title) => {
+                let mut label = title.clone();
+                let mut copy = 1;
+                while out.iter().any(|(_, l)| *l == label) {
+                    copy += 1;
+                    label = format!("{title} {copy}");
+                }
+                label
+            }
+            None if n == 0 => "Primary".to_string(),
+            None => format!("External {n}"),
+        };
+        out.push((d.key(), label));
     }
     out
 }
@@ -99,6 +109,7 @@ mod tests {
     fn d(name: &str, x: i32, w: u32, h: u32, primary: bool) -> DisplayInfo {
         DisplayInfo {
             name: name.into(),
+            title: None,
             position: (x, 0),
             size: (w, h),
             scale: 1.0,
@@ -114,18 +125,26 @@ mod tests {
             d("C", 4480, 1280, 720, false),
         ];
         let l: Vec<String> = labels(&list).into_iter().map(|(_, s)| s).collect();
-        assert_eq!(
-            l,
-            [
-                "Primary (3840x2160)",
-                "External 1: (2560x1440)",
-                "External 2: (1280x720)"
-            ]
-        );
+        assert_eq!(l, ["Primary", "External 1", "External 2"]);
         assert!(labels(&[]).is_empty());
         // no flagged primary: the first is taken
         let l = labels(&[d("X", 0, 10, 20, false)]);
-        assert_eq!(l[0].1, "Primary (10x20)");
+        assert_eq!(l[0].1, "Primary");
+    }
+
+    #[test]
+    fn named_displays_are_listed_by_name() {
+        let named = |title: &str, x, primary| DisplayInfo {
+            title: Some(title.into()),
+            ..d("M", x, 1920, 1080, primary)
+        };
+        let list = [
+            named("Projector", 1920, false),
+            named("Laptop", 0, true),
+            named("Projector", 3840, false),
+        ];
+        let l: Vec<String> = labels(&list).into_iter().map(|(_, s)| s).collect();
+        assert_eq!(l, ["Laptop", "Projector", "Projector 2"]);
     }
 
     #[test]

@@ -17,7 +17,7 @@ pub const SETUP_START: &str = "Start session";
 /// Small link under the setup screen.
 pub const SETUP_FOOTER_SUPPORT_LINK: &str = "Support plodo";
 /// Target of the support link.
-pub const SETUP_FOOTER_SUPPORT_URL: &str = "https://paypal.me/larslb";
+pub const SETUP_FOOTER_SUPPORT_URL: &str = "https://github.com/sponsors/larsbaunwall";
 /// Text of the site link.
 pub const SETUP_FOOTER_SITE_LINK: &str = "plodo.io";
 /// Target of the site link.
@@ -30,8 +30,6 @@ pub const SETUP_TERMS_LINK: &str = "terms";
 pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/#/terms";
 
 // --- Session (views/PlayingSession.vue) ---
-/// Row label of the session id.
-pub const SESSION_ID_LABEL: &str = "Session ID";
 /// Tooltip of the id button and the copy button.
 pub const SESSION_COPY_TOOLTIP: &str = "Copy session code";
 /// Tooltip of the button that copies the join QR code as a picture.
@@ -53,7 +51,7 @@ pub const RECONNECT_TOOLTIP: &str = "Reconnect";
 
 // --- Settings (views/SettingsScreen.vue) ---
 /// Heading of the first block.
-pub const SETTINGS_CELEBRATION_TITLE: &str = "Celebration settings";
+pub const SETTINGS_CELEBRATION_TITLE: &str = "Celebration";
 /// Row label of the display select.
 /// Row of the layout picker in the settings.
 pub const SETTINGS_LAYOUT_LABEL: &str = "Reaction layout";
@@ -62,43 +60,18 @@ pub const SETTINGS_GLOW_LABEL: &str = "Edge glow";
 pub const SETTINGS_GLOW_TOOLTIP: &str =
     "A soft glow in the colour of each emoji where it enters the screen";
 pub const SETTINGS_SCREEN_LABEL: &str = "Celebration screen";
-/// Heading "Support".
-pub const SETTINGS_SUPPORT_TITLE: &str = "Support";
-/// Support paragraph, before the emoji.
-pub const SETTINGS_SUPPORT_BEFORE: &str =
-    "Got an idea for a new feature or want to submit a bug? That is just awesome";
-/// Support paragraph, inline emoji.
-pub const SETTINGS_SUPPORT_EMOJI: &str = "\u{1F4AA}";
-/// Support paragraph, after the emoji.
-pub const SETTINGS_SUPPORT_AFTER: &str = "please let us know!";
-/// Label left of the issue button.
-pub const SETTINGS_ISSUE_LABEL: &str = "Open an issue on GitHub";
 /// Text of the issue button.
-pub const SETTINGS_ISSUE_BUTTON: &str = "Open issue";
+pub const SETTINGS_ISSUE_BUTTON: &str = "Report a bug or idea";
 /// Target of the issue button.
 pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/new";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.
 pub const SETTINGS_ABOUT_P1: &str = "plodo started out as an idea to get audiences more involved during online and offline presentations.";
-/// About paragraph 2.
-pub const SETTINGS_ABOUT_P2: &str = "We hope you enjoy it as much as we do building it!";
-/// Heading "Get involved".
-pub const SETTINGS_INVOLVED_TITLE: &str = "Get involved";
-/// Get-involved paragraph, before the link.
-pub const SETTINGS_INVOLVED_BEFORE: &str = "This project is";
 /// Get-involved paragraph, link text.
-pub const SETTINGS_INVOLVED_LINK: &str = "open source";
+pub const SETTINGS_INVOLVED_LINK: &str = "Source code on GitHub";
 /// Get-involved paragraph, link target.
 pub const SETTINGS_INVOLVED_URL: &str = "https://github.com/plodo-io/plodo";
-/// Get-involved paragraph, between link and first emoji.
-pub const SETTINGS_INVOLVED_MIDDLE: &str = ". If you like it, help us by";
-/// Get-involved paragraph, first inline emoji.
-pub const SETTINGS_INVOLVED_EMOJI_1: &str = "\u{2B50}";
-/// Get-involved paragraph, between the emoji.
-pub const SETTINGS_INVOLVED_MIDDLE_2: &str = "our repo on GitHub or recommend plodo to a friend";
-/// Get-involved paragraph, second inline emoji (no U+FE0F in the source).
-pub const SETTINGS_INVOLVED_EMOJI_2: &str = "\u{2764}";
 
 // OPEN: the three screens carry no text for these new elements; wording is mine.
 /// Marker on a stat card while the stream gap may have lost votes (B19).
@@ -132,9 +105,30 @@ pub const DISMISS_TOOLTIP: &str = "Hide this message";
 /// Notice after copying the session code.
 pub const COPIED_CODE: &str = "Code copied";
 /// Notice after copying the QR code.
+pub const COPIED_RECAP: &str = "Summary copied";
+/// Notice after the QR code was copied.
 pub const COPIED_QR: &str = "QR code copied";
 
-/// Join page of a session (PlayingSession.vue:112-113).
-pub fn join_url(session_id: &str) -> String {
-    format!("https://www.plodo.io/#/start/{session_id}")
-}
+/// The production site; a QA or local build replaces it with its backend's.
+pub const SITE_URL: &str = "https://www.plodo.io";
+
+/// Status while nobody has reacted yet.
+pub const SESSION_WAITING: &str = "Waiting for the first reaction";
+/// After the number of reactions of the last minute.
+pub const SESSION_PACE: &str = "reactions in the last minute";
+/// The same for one.
+pub const SESSION_PACE_ONE: &str = "reaction in the last minute";
+/// Title of the busiest thirty seconds.
+pub const SESSION_MOMENT: &str = "Biggest moment";
+/// Title of the recap.
+pub const RECAP_TITLE: &str = "Your talk, in reactions";
+/// Caption over the recap's bursts.
+pub const RECAP_MOMENTS: &str = "Moments";
+/// One reaction's busiest thirty seconds.
+pub const RECAP_BURST: &str = "Biggest burst";
+/// Leaves the recap.
+pub const RECAP_NEW: &str = "New session";
+/// Copies the recap as text.
+pub const RECAP_COPY: &str = "Copy summary";
+/// Tooltip of [`RECAP_COPY`].
+pub const RECAP_COPY_TOOLTIP: &str = "Copy the totals and moments as text";

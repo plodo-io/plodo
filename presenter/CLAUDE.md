@@ -2,7 +2,7 @@
 
 You have no memory of earlier sessions. Everything you need is in the repo. Read this file, then `docs/web/ARCHITECTURE.md` and
 `docs/web/SECURITY.md` for the backend, `docs/presenter/RELEASING.md` for how the app ships and updates itself, and
-`docs/migration/PROGRESS.md` (backlog, D-decisions, the owner-review list) for why things are as they are.
+`docs/presenter/STATUS.md` (what is open, unverified or waiting for the owner).
 
 ## What this is
 The plodo presenter: a tray app that shows the audience's emoji reactions floating over the slides (macOS and Windows; Linux is best
@@ -14,9 +14,9 @@ The colours and the look of the app follow the repository's visual identity: see
 
 ## Layout (`presenter/`)
 `plodo-core` pure logic (no Rune/tokio) · `plodo-api` REST+SSE client · `plodo-mock` stub backend that speaks the same contract
-(use it for development and tests) · `plodo-ui` Rune screens, theme, overlay · `plodo-app` the shell (tray, windows, overlay, net
-thread, updater; a lib and a thin binary) · `xtask` (ci, assets, pins, manifest) · `spikes/` its own workspace (the experiments of the
-M0a gate: p1-overlay, p2-shell, p3-sprites, p4-update, frame-check; results in `docs/migration/09-spike-results.md`) · `ci/` scripts
+(use it for development and tests) · `plodo-ui` Rune screens (start, session, recap, settings), theme, overlay · `plodo-app` the shell (tray, windows, overlay, net
+thread, updater; a lib and a thin binary) · `xtask` (ci, assets, notices, pins) · `spikes/` its own workspace (old experiments with their evidence;
+it no longer loads: `p4-update` depends on the removed `plodo-legacy`) · `ci/` scripts
 used by the workflows. Assets and licences: `assets/`.
 
 ## Commands
@@ -42,7 +42,6 @@ via a small Swift `CGEvent` helper need Accessibility (`osascript` System Events
 bar: ask the owner to click it.
 
 ## Traps
-- A few tests fall back to `/srv/dev/tmp` when `TMPDIR` is unset (`xtask/src/assets.rs`, `plodo-mock/smoke.sh`). macOS and CI set it.
 - `.cargo/config.toml` only defines the `xtask` alias.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
 - The release workflow signs macOS builds ad hoc and does not sign Windows builds (no certificates yet).
@@ -54,11 +53,12 @@ thinkability ApS. `../docs/legal/` holds drafts that are not in effect; the term
 `../web/src/client/views/Terms.vue`.
 
 ## Rules the owner set (keep following them)
+- Everything must work on macOS, Windows and Linux. Check the CI renders of the other platforms, not only that tests pass.
 - Do not invent product wording or layout numbers without saying so.
-- Report honestly what is verified and what is not; record anything unverified in `PROGRESS.md`.
-- Work on branches and pull requests unless the owner says to work directly on master. Keep this file and `PROGRESS.md` current.
+- Report honestly what is verified and what is not; record anything unverified in `docs/presenter/STATUS.md`.
+- Work on branches and pull requests unless the owner says to work directly on master. Keep this file and `docs/presenter/STATUS.md` current.
 - The repository `plodo-io/plodo` was archived and unarchived by the owner on 2026-12-20; ask before changing that.
 
 ## Open owner decisions (do not decide for them)
 Apple Developer ID and Windows code-signing certificates (the app is unsigned or ad hoc signed today), a beta channel
-(`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The backlog and the owner-review list are in `docs/migration/PROGRESS.md`.
+(`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The full list is in `docs/presenter/STATUS.md`.

@@ -106,7 +106,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
 
     let start = pill_button(
         "setup-start",
-        PillVariant::Success,
+        PillVariant::Primary,
         st::SETUP_START,
         // `<b-icon icon="play" size="is-small">` in a large button: the glyph takes the button's font size (Buefy gives
         // the `fas` pack no size class for `is-small`), in the 1.5em box of `button.rs`.

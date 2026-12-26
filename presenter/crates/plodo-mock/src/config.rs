@@ -37,15 +37,14 @@ pub struct Config {
     pub stream_port: Option<u16>,
     /// Random `vote` events per second per live session, from the session's own options.
     pub demo_votes: Option<f64>,
-    /// Interval of keep-alive comments on new streams. `None` (default): none, as the real
-    /// server in a container.
+    /// Interval of keep-alive comments on new streams. `None` (default): none (the real server
+    /// sends one every 20 s).
     pub keepalive: Option<Duration>,
     /// Text of the keep-alive comment (a comment line `: <text>`).
     pub keepalive_text: String,
 }
 
-/// INFERRED: the real keep-alive bytes are not known (03-api-contract.md 4.6 lists none); a
-/// plain SSE comment line is the usual form.
+/// The comment the real server sends (`web/src/worker/session-object.ts`).
 pub const DEFAULT_KEEPALIVE_TEXT: &str = "keep-alive";
 
 impl Default for Config {

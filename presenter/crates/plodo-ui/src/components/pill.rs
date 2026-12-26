@@ -6,21 +6,12 @@ use plodo_core::machine::Pill;
 use rune::{El, Tx, el, row, text};
 
 use crate::fonts::{self, Role};
-use crate::theme::{Rgba, T};
+use crate::theme::{T, rem};
 
-// OPEN: the fill of the two not-connected states. The old app's only not-connected tag is `is-danger`
-// ("Connecting..."), `is-success` otherwise; Reconnecting takes the danger fill too.
-const NOT_CONNECTED_FILL: Rgba = T.colors.danger;
-/// Tag height and horizontal padding in em of the tag font (Bulma `.tag`: 2em, 0.75em).
 const TAG_HEIGHT_EM: f32 = 2.0;
-const TAG_PAD_EM: f32 = 0.75;
-/// An icon that is the only child of a tag has side margins of `-0.375em` (tag.sass, `.icon:first-child:last-child`).
-const TAG_ICON_MARGIN_EM: f32 = -0.375;
-/// The add-on's icon is `b-icon size="is-small"`: 1 rem square (icon.sass).
-const ADDON_ICON: f32 = crate::theme::rem(1.0);
+/// The status dot.
+const DOT: f32 = 7.0;
 
-/// Whether the add-on with the reconnect button shows: whenever a session exists (`SessionHealth.vue` shows it for
-/// `sessionStream.connected`; decision B9 widens it to Connecting and Reconnecting), not for Ready.
 pub fn has_reconnect_button(pill: Pill) -> bool {
     !matches!(pill, Pill::Ready)
 }
@@ -53,40 +44,34 @@ pub fn status_pill<S: 'static>(
     on_reconnect: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let style = fonts::style(Role::Tag);
-    let fill = match pill {
+    let dot = match pill {
         Pill::Ready | Pill::Connected => T.colors.success,
-        Pill::Connecting | Pill::Reconnecting { .. } => NOT_CONNECTED_FILL,
+        Pill::Connecting | Pill::Reconnecting { .. } => T.colors.danger,
     };
-    let addon_shown = has_reconnect_button(pill);
-    let r = T.radius.pill;
-    let label = el()
+    let label = row()
         .key(key.to_string())
         .role("status")
         .label(pill_name(pill))
         .h(TAG_HEIGHT_EM * style.size)
-        .px(TAG_PAD_EM * style.size)
-        .fill(fill.color())
-        .corners(if addon_shown {
-            [r, 0.0, 0.0, r]
-        } else {
-            [r; 4]
-        })
         .items_center()
-        .justify_center()
+        .gap(rem(0.4))
+        .child(el().size(DOT, DOT).radius(DOT / 2.0).fill(dot.color()))
         .child(
             text(pill_text(pill))
                 .font(style)
-                .color(rune::Color::WHITE)
+                .color(T.colors.muted.color())
                 .nowrap(),
         );
-    let mut tag = row().key(format!("{key}-group")).child(label);
-    if addon_shown {
+    let mut tag = row()
+        .key(format!("{key}-group"))
+        .items_center()
+        .gap(rem(0.5))
+        .child(label);
+    if has_reconnect_button(pill) {
         let addon = el()
             .key(format!("{key}-reconnect"))
-            .h(TAG_HEIGHT_EM * style.size)
-            .w(2.0 * TAG_PAD_EM * style.size + ADDON_ICON + 2.0 * TAG_ICON_MARGIN_EM * style.size)
-            .fill(T.colors.border.color())
-            .corners([0.0, r, r, 0.0])
+            .size(TAG_HEIGHT_EM * style.size, TAG_HEIGHT_EM * style.size)
+            .radius(T.radius.pill)
             .items_center()
             .justify_center()
             .child(reconnect_icon)

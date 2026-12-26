@@ -47,7 +47,7 @@ pub const BETA_FEED_URL: &str =
     "https://github.com/plodo-io/plodo-beta/releases/latest/download/latest.json";
 /// The Ed25519 public key that release manifests are signed with: 64 hex digits.
 // The release key. If it were empty every check would say so in the log and use the API fallback (it opens the download page).
-// The matching private key is the GitHub secret `UPDATE_SIGNING_KEY` of the release workflow; see docs/web/UPDATES.md.
+// The matching private key is the GitHub secret `UPDATE_SIGNING_KEY` of the release workflow; see docs/presenter/RELEASING.md.
 pub const PUBLIC_KEY_HEX: &str = "40dfd50b33e43f7bc43f87b57e2beb32c0257d2067f2174813c7dc100dbe5e13";
 /// Debug builds only: replaces the manifest URL (an `https` URL or an `http` one on this machine), to try an update on this
 /// machine against a local server. A release build ignores it.

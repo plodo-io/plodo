@@ -1,4 +1,4 @@
-# web-ci.yml: checks for the Vite + Cloudflare Worker app in web/ (docs/web/PLAN.md section 8.6).
+# web-ci.yml: checks for the Vite + Cloudflare Worker app in web/ (docs/web/ARCHITECTURE.md).
 name: web-ci
 
 on:

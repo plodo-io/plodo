@@ -44,7 +44,7 @@ const ITEM_PAD_X_REM: f32 = 1.0;
 ///
 /// - `key`: key of the whole component; the trigger is `{key}-trigger`, the list `{key}-list`, option `i` is `{key}-opt{i}`.
 /// - `name`: the accessible name of the trigger (plan 9.7: "Celebration screen").
-/// - `labels`: one text per display, for example "Primary (2560x1440)".
+/// - `labels`: one text per display, for example "Built-in Retina Display".
 /// - `chosen`: the index shown, or `None` to show `strings::SCREEN_PLACEHOLDER`.
 /// - `chevron`: the arrow, ready made (`icon::select_arrow`, secondary colour, `SELECT_ARROW_BOX` square).
 /// - `open`: whether the app state says the list is open.

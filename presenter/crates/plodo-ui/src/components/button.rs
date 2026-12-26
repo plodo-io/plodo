@@ -1,5 +1,5 @@
 //! Buttons: the pill button (start / end session), the outlined secondary button and the plain square button.
-//! Bulma 0.7.5 values of plan section 9.3 and `06-visual-style.md` section 6.1.
+//! Bulma 0.7.5 values of plan section 9.3.
 
 use rune::{El, Tx, el, row, text};
 
@@ -36,8 +36,8 @@ const RING_EM: f32 = 0.125;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PillVariant {
     /// Large, `success` fill ("Start session").
-    Success,
-    /// Normal size, `secondary` fill ("End session").
+    Primary,
+    /// Normal size, accent fill.
     Secondary,
 }
 
@@ -120,7 +120,7 @@ pub fn pill_button<S: 'static>(
     on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let (role, fill) = match variant {
-        PillVariant::Success => (Role::ButtonLarge, T.colors.success),
+        PillVariant::Primary => (Role::ButtonLarge, T.colors.secondary),
         PillVariant::Secondary => (Role::Body, T.colors.secondary),
     };
     let font_px = fonts::style(role).size;
@@ -130,7 +130,7 @@ pub fn pill_button<S: 'static>(
         // A tinted fill under a white label: the dark appearance lifts the brand colours as text and icons, which would
         // leave white on pale blue, so the fill is its own darker blue there.
         let fill = match (variant, crate::theme::dark()) {
-            (PillVariant::Secondary, true) => rune::Color::srgba_u8(58, 92, 220, 255),
+            (_, true) => rune::Color::srgba_u8(58, 92, 220, 255),
             _ => fill.color(),
         };
         (fill, rune::Color::WHITE)
@@ -291,7 +291,7 @@ mod tests {
             .gap(10.0)
             .child(pill_button(
                 "start",
-                PillVariant::Success,
+                PillVariant::Primary,
                 "Start session",
                 Some(stand_in(14.0, 14.0)),
                 true,
@@ -307,7 +307,7 @@ mod tests {
             ))
             .child(pill_button(
                 "off",
-                PillVariant::Success,
+                PillVariant::Primary,
                 "Start session",
                 None,
                 false,

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Copied, Intent, Route, State, apply};
+use plodo_core::app::{Copied, DisplayInfo, Intent, Route, State, apply};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -184,7 +184,7 @@ fn poses_state_dependent_parts() {
         let rt = runtime(three, size);
         assert!(!info(&rt, "setup-start").unwrap().disabled);
         let first = info(&rt, "setup-emoji0").unwrap();
-        assert_eq!(first.accessible_name.as_deref(), Some("Smile"));
+        assert_eq!(first.accessible_name.as_deref(), Some("Like"));
         assert_eq!(first.help.as_deref(), Some(st::SLOT_REMOVE_TOOLTIP));
         let fourth = info(&rt, "setup-emoji3").unwrap();
         assert!(fourth.disabled, "three is the most");
@@ -192,12 +192,20 @@ fn poses_state_dependent_parts() {
 
         let rt = runtime(session_live(), size);
         assert!(shows(&rt, "Connected"));
+        assert!(shows(&rt, st::SESSION_WAITING));
         assert!(!shows(&rt, st::VOTES_MAY_BE_MISSING));
+        assert!(!has(&rt, "session-card0"), "no lanes before a reaction");
+
+        let mut voted = session_live();
+        let emoji = voted.session().unwrap().options[0].emoji.clone();
+        apply(&mut voted, Intent::Session(Event::Vote { emoji }));
+        let rt = runtime(voted, size);
+        assert!(!shows(&rt, st::SESSION_WAITING));
         let card = info(&rt, "session-card0").unwrap();
         assert_eq!(card.role, "group");
         assert_eq!(
             card.accessible_name.as_deref(),
-            Some("Smile: rate 0 per minute, total 0")
+            Some("Like: rate 1 per minute, total 1")
         );
 
         let rt = runtime(session_reconnecting(), size);
@@ -351,8 +359,8 @@ fn keyboard_reaches_every_control_of_the_session_in_visual_order() {
         "session-group-copy",
         "session-group-qr",
         "session-group-open",
-        "session-select-trigger",
         "session-switch",
+        "session-select-trigger",
         "session-end",
     ];
     let mut last = None;
@@ -460,5 +468,80 @@ fn pin_button_shows_and_toggles_the_switch() {
         rt.frame(1.0 / 60.0);
         click(&mut rt, "pin");
         assert_eq!(rt.state.pinned, on);
+    }
+}
+
+#[test]
+fn the_screen_list_at_the_bottom_of_the_session_stays_in_the_window() {
+    let mut voted = session_live();
+    let emoji = voted.session().unwrap().options[0].emoji.clone();
+    for _ in 0..3 {
+        apply(
+            &mut voted,
+            Intent::Session(Event::Vote {
+                emoji: emoji.clone(),
+            }),
+        );
+    }
+    for (name, mut state) in [("waiting", session_live()), ("live", voted)] {
+        let displays = (0..4)
+            .map(|i| DisplayInfo {
+                name: format!("D{i}"),
+                title: Some(format!("A screen with a long name {i}")),
+                position: (i * 1000, 0),
+                size: (1000, 800),
+                scale: 1.0,
+                primary: i == 0,
+            })
+            .collect();
+        apply(&mut state, Intent::DisplaysChanged(displays));
+        let size = SIZES[0];
+        let mut rt = runtime(state, size);
+        click(&mut rt, "session-select-trigger");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        for i in 0..4 {
+            let Some(o) = info(&rt, &format!("session-select-opt{i}")) else {
+                panic!(
+                    "{name}: no option {i}; trigger {:?}, list {:?}",
+                    info(&rt, "session-select-trigger").map(|e| e.rect),
+                    info(&rt, "session-select-list").map(|e| e.rect)
+                );
+            };
+            let [x, y, w, h] = o.rect;
+            assert!(
+                x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1,
+                "{name}: option {i} is outside the window: {:?} in {size:?}",
+                o.rect
+            );
+        }
+        // Whether the list is open is this thread's view state: close it for the next pose.
+        click(&mut rt, "session-select-trigger");
+    }
+}
+
+#[test]
+fn large_totals_are_shortened_and_the_lanes_stay_in_the_window() {
+    let mut s = session_live();
+    let emoji = s.session().unwrap().options[0].emoji.clone();
+    for _ in 0..1_234_567 {
+        apply(
+            &mut s,
+            Intent::Session(Event::Vote {
+                emoji: emoji.clone(),
+            }),
+        );
+    }
+    for size in SIZES {
+        let rt = runtime(s.clone(), size);
+        assert!(shows(&rt, "1.23M"));
+        for key in ["session-card0", "session-total0", "session-pace"] {
+            let [x, _, w, _] = info(&rt, key).unwrap().rect;
+            assert!(x >= 0.0 && x + w <= size.0, "{key}: {x} + {w} in {size:?}");
+        }
+        // The total ends where the card's padding begins: the bars have taken the rest.
+        let [cx, _, cw, _] = info(&rt, "session-card0").unwrap().rect;
+        let [tx, _, tw, _] = info(&rt, "session-total0").unwrap().rect;
+        assert!(tx + tw <= cx + cw + 0.5);
     }
 }

@@ -57,6 +57,11 @@ pub fn grouped(key: &str, rows: Vec<El>) -> El {
     c
 }
 
+/// A plain card with a little padding, for content that is not a list of rows.
+pub fn card(key: &str) -> El {
+    grouped(key, Vec::new()).px(rem(0.9)).py(rem(0.6))
+}
+
 /// A row that holds one block of content (a paragraph) with the list's padding.
 pub fn list_block(child: El) -> El {
     col().w_full().px(rem(1.0)).py(rem(0.75)).child(child)

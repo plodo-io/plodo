@@ -31,10 +31,13 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 # "Stay on top" sets the window level, which Rune cannot do above the floating one. Both crates are Rune's own.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSPanel", "NSResponder", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSPanel", "NSResponder", "NSScreen", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSGeometry", "NSString", "objc2-core-foundation"] }
 
 [target.'cfg(windows)'.dependencies]
 rune-update = { workspace = true, features = ["win-install"] }
+# A monitor's real name needs Win32 calls, which the workspace's ban on unsafe code keeps out of our own crates.
+display-info = "0.5"
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0"

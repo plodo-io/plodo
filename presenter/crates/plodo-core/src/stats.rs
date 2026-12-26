@@ -141,6 +141,12 @@ impl RateHistory {
         self.samples.back().map_or(0, |s| s.rate)
     }
 
+    /// Votes in the minute before the last one; `None` without a sample that old.
+    pub fn previous_rate(&self) -> Option<u64> {
+        let last = self.samples.back()?;
+        self.at_or_before(last.t - RATE_WINDOW).map(|s| s.rate)
+    }
+
     /// Direction of the rate over the last 5 s.
     pub fn trend(&self) -> Trend {
         let Some(last) = self.samples.back() else {

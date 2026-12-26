@@ -12,9 +12,12 @@ use plodo_core::layout::{Layout, glow_rgb};
 use plodo_core::motion::{Flight, RANDOMS, flight_pose, glow_opacity};
 use plodo_core::particles::{DEFAULT_CAP, Rng};
 use rune::tok::TextStyle;
-use rune::{Color, Cx, El, Live, Tx, el, text};
+use rune::{Cx, El, Live, Pixels, SurfaceFit, Tx, el, text};
 
 use crate::components::emoji::{emoji_pixels, native as native_emoji};
+use glow::Side;
+
+mod glow;
 
 /// Edge of a particle element in points: the largest flight is 1.3 times this (the 144 px Twemoji bitmap is drawn at this size).
 pub const SPRITE_PT: f32 = 34.0;
@@ -34,24 +37,28 @@ struct Sprite {
     still: bool,
 }
 
-/// The edge glow of one reaction: a soft radial wash in the emoji's colour, centred on the screen edge where it entered.
+/// The edge glow of one reaction: a band of light on the screen edge where it entered (see `glow`).
 struct Glow {
     key: String,
     t_spawn: f64,
-    /// Centre of the wash: a point of the screen edge.
+    /// Centre of the band: a point of the screen edge.
     at: (f32, f32),
+    side: Side,
     rgb: (u8, u8, u8),
+    band: Pixels,
     opacity: Live<f32>,
 }
 
 /// Most glows alive at once: a burst of votes must not turn the edge into a solid band.
 const MAX_GLOWS: usize = 12;
-/// Peak strength of one glow (share of opacity at its centre). Kept low: the slide comes first.
-const GLOW_PEAK: f32 = 0.20;
-
-/// Radius of a glow in points for a surface of `size`.
-fn glow_radius(size: (f32, f32)) -> f32 {
-    (size.0.min(size.1) * 0.16).clamp(110.0, 220.0)
+/// Length along the edge and depth of a reaction's band in points for a surface of `size`: about the room the emoji
+/// takes as it comes in, not the whole edge.
+fn glow_extent(size: (f32, f32)) -> (f32, f32) {
+    let short = size.0.min(size.1);
+    (
+        (short * 0.24).clamp(150.0, 280.0),
+        (short * 0.24).clamp(170.0, 300.0),
+    )
 }
 
 /// Seconds a reduced-motion emoji lives (fade in to half, fade out to the end).
@@ -163,11 +170,18 @@ impl Celebration {
         };
         if self.glow && !still {
             let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
+            let at = (ex, ey);
+            let side = Side::of(at, self.size);
+            let rgb = glow_rgb(id);
+            // Flows from the colour that was there into its own, so neighbours run together.
+            let before = self.glows.last().map_or(rgb, |g| g.rgb);
             self.glows.push(Glow {
                 key: format!("glow-{}", self.next_id),
                 t_spawn: t,
-                at: (ex, ey),
-                rgb: glow_rgb(id),
+                at,
+                side,
+                rgb,
+                band: glow::band(&[before, rgb, rgb], side, glow::RIM, glow::BLOOM),
                 opacity: Live::new(0.0),
             });
             let over = self.glows.len().saturating_sub(MAX_GLOWS);
@@ -250,25 +264,22 @@ pub fn view(c: &Celebration, cx: &mut Cx<Celebration>) -> El {
     c.builds.set(c.builds.get() + 1);
     c.reduced.set(cx.is_reduced_motion());
     let mut root = el().w_full().h_full().inert().a11y_hidden();
-    let r = glow_radius(c.size);
+    let (w, h) = c.size;
+    let (length, depth) = glow_extent(c.size);
     for g in &c.glows {
-        let (cr, cg, cb) = g.rgb;
-        let strong = Color::srgba_u8(cr, cg, cb, (255.0 * GLOW_PEAK) as u8);
+        let (size, at) = match g.side {
+            Side::Top => ((length, depth), (g.at.0 - length / 2.0, 0.0)),
+            Side::Bottom => ((length, depth), (g.at.0 - length / 2.0, h - depth)),
+            Side::Left => ((depth, length), (0.0, g.at.1 - length / 2.0)),
+            Side::Right => ((depth, length), (w - depth, g.at.1 - length / 2.0)),
+        };
         root = root.child(
             el().key(g.key.as_str())
-                .size(2.0 * r, 2.0 * r)
-                .pin(Some(g.at.0 - r), Some(g.at.1 - r), None, None)
+                .size(size.0, size.1)
+                .pin(Some(at.0), Some(at.1), None, None)
                 .inert()
                 .a11y_hidden()
-                .radial_gradient(
-                    [0.5, 0.5],
-                    r,
-                    [
-                        (0.0, strong),
-                        (0.45, Color::srgba_u8(cr, cg, cb, (127.0 * GLOW_PEAK) as u8)),
-                        (1.0, Color::srgba_u8(cr, cg, cb, 0)),
-                    ],
-                )
+                .pixels_fit(&g.band, SurfaceFit::Stretch)
                 .live_opacity(&g.opacity),
         );
     }

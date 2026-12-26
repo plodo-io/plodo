@@ -17,6 +17,7 @@ use crate::layout::Layout;
 use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine};
 use crate::session::Session;
 use crate::stats::RateHistory;
+use crate::timeline::Timeline;
 pub use display::{DisplayInfo, DisplayKey};
 pub use overlay::{Capability, OverlayReport, OverlayStatus};
 
@@ -86,6 +87,17 @@ pub enum Copied {
     Code,
     /// The picture of the join QR code.
     Qr,
+    /// The recap of a talk.
+    Recap,
+}
+
+/// What is left of a talk that has ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recap {
+    /// The reactions of the session and how often each came.
+    pub options: Vec<(String, u64)>,
+    /// When they came.
+    pub timeline: Timeline,
 }
 
 /// The state of the main window.
@@ -99,6 +111,16 @@ pub struct State {
     pub machine: SessionMachine,
     /// One rate history per option of the session, same order (B21).
     pub histories: Vec<RateHistory>,
+    /// When the reactions of the running session came.
+    pub timeline: Timeline,
+    /// The talk that just ended, until it is dismissed.
+    pub recap: Option<Recap>,
+    /// The site the audience joins on: the backend's, which is not the production one in a QA or local build.
+    pub site: String,
+    /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
+    talk_origin: Option<f64>,
+    /// The sample clock's time of the first sample of these histories: after a restart, later than the talk's start.
+    live_since: Option<f64>,
     /// Show the celebration.
     pub celebrate: bool,
     /// Whether the main window stays on top of other windows.
@@ -137,6 +159,11 @@ impl State {
             setup: SetupDraft::default(),
             machine: SessionMachine::new(),
             histories: Vec::new(),
+            timeline: Timeline::default(),
+            recap: None,
+            site: strings::SITE_URL.to_string(),
+            talk_origin: None,
+            live_since: None,
             celebrate: false,
             pinned: false,
             layout: Layout::default(),
@@ -149,6 +176,35 @@ impl State {
             chosen: None,
             clock: 0.0,
         }
+    }
+
+    /// Reactions in the last minute, and in the minute before it once two whole minutes have been watched.
+    pub fn pace(&self) -> (u64, Option<u64>) {
+        let last = self.histories.iter().map(RateHistory::rate).sum();
+        let watched = self.live_since.map_or(0.0, |t| self.clock - t);
+        let before = (watched >= 120.0).then(|| {
+            self.histories
+                .iter()
+                .filter_map(RateHistory::previous_rate)
+                .sum()
+        });
+        (last, before)
+    }
+
+    /// The join page of the running session.
+    pub fn join_url(&self) -> Option<String> {
+        self.machine
+            .session()
+            .map(|s| format!("{}/#/start/{}", self.site, s.id))
+    }
+
+    /// The site as people type it: no scheme and no `www.`.
+    pub fn site_name(&self) -> &str {
+        let host = self
+            .site
+            .split_once("://")
+            .map_or(self.site.as_str(), |(_, h)| h);
+        host.strip_prefix("www.").unwrap_or(host)
     }
 
     /// What the notice says was copied, with a number that changes on every copy.
@@ -232,6 +288,10 @@ pub enum Intent {
     CopyExpired,
     /// Open the join page.
     OpenJoinPage,
+    /// Copy the recap of the talk as text.
+    CopyRecap,
+    /// Leave the recap for a new session.
+    CloseRecap,
     /// The celebration switch.
     SetCelebrate(bool),
     /// Keep the main window on top, or not.
@@ -283,6 +343,8 @@ pub struct Restored {
     pub display: Option<DisplayKey>,
     /// Saved session and its token.
     pub session: Option<(Session, String)>,
+    /// The saved talk of that session.
+    pub talk: Option<crate::persist::SavedTalk>,
     /// Unix seconds, for the token check (M3).
     pub now: i64,
     /// Seconds on the sample clock, where the rate histories start.
@@ -381,15 +443,22 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::Copied(what) => state.note_copy(what),
         Intent::CopyExpired => state.copied = None,
         Intent::CopyJoinQr => {
-            if let Some(s) = state.machine.session() {
-                fx.push(AppEffect::CopyJoinQr(strings::join_url(&s.id)));
+            if let Some(url) = state.join_url() {
+                fx.push(AppEffect::CopyJoinQr(url));
             }
         }
         Intent::OpenJoinPage => {
-            if let Some(s) = state.machine.session() {
-                fx.push(AppEffect::OpenUrl(strings::join_url(&s.id)));
+            if let Some(url) = state.join_url() {
+                fx.push(AppEffect::OpenUrl(url));
             }
         }
+        Intent::CopyRecap => {
+            if let Some(text) = state.recap.as_ref().map(recap_text) {
+                fx.push(AppEffect::CopyText(text));
+                state.note_copy(Copied::Recap);
+            }
+        }
+        Intent::CloseRecap => state.recap = None,
         Intent::SetCelebrate(on) => {
             state.celebrate = on;
             if !on {
@@ -458,6 +527,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             // clock never steps back (after a scene is posed, say).
             if t.is_finite() && t >= state.clock {
                 state.clock = t;
+                if state.machine.session().is_some() {
+                    let origin = *state.talk_origin.get_or_insert(t);
+                    state.live_since.get_or_insert(t);
+                    state.timeline.advance((t - origin).max(0.0) as u64);
+                }
                 // B21: whatever the route is.
                 let counts = state
                     .machine
@@ -477,6 +551,16 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
 fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
     let had = state.machine.session().is_some();
     let before: Vec<u64> = counts(state);
+    let ending: Vec<(String, u64)> = state
+        .machine
+        .session()
+        .map(|s| {
+            s.options
+                .iter()
+                .map(|o| (o.emoji.clone(), o.count))
+                .collect()
+        })
+        .unwrap_or_default();
     let effects = machine::step(&mut state.machine, event);
     for e in effects {
         match e {
@@ -496,6 +580,10 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
     let has = state.machine.session().is_some();
     match (had, has) {
         (false, true) => {
+            state.timeline = Timeline::default();
+            state.talk_origin = None;
+            state.live_since = None;
+            state.recap = None;
             state.histories = counts(state).iter().map(|_| RateHistory::new()).collect();
             state.setup = SetupDraft::default();
             if state.route == Route::Setup {
@@ -504,6 +592,14 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         }
         (true, false) => {
             state.histories.clear();
+            let timeline = std::mem::take(&mut state.timeline);
+            state.talk_origin = None;
+            // A talk nobody reacted to has nothing to tell.
+            let reacted = ending.iter().any(|(_, n)| *n > 0);
+            state.recap = reacted.then_some(Recap {
+                options: ending,
+                timeline,
+            });
             // OPEN: the old app rebuilt the configurator on navigation, so the draft is empty
             // after a session; the same here.
             state.setup = SetupDraft::default();
@@ -521,11 +617,35 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
                     {
                         h.on_vote(state.clock, *a);
                     }
+                    for _ in *b..*a {
+                        state.timeline.record(i, after.len());
+                    }
                 }
             }
         }
         (false, false) => {}
     }
+}
+
+/// The recap as text, to paste into notes or a message.
+fn recap_text(r: &Recap) -> String {
+    let total: u64 = r.options.iter().map(|(_, n)| n).sum();
+    let mut out = format!(
+        "plodo: {total} reactions in {}\n",
+        crate::timeline::clock(r.timeline.elapsed)
+    );
+    for (i, (emoji, n)) in r.options.iter().enumerate() {
+        out.push_str(&format!("{emoji} {n}"));
+        if let Some(m) = r.timeline.moment(Some(i)) {
+            out.push_str(&format!(
+                ", biggest burst {} at {}",
+                m.count,
+                crate::timeline::clock(m.at)
+            ));
+        }
+        out.push('\n');
+    }
+    out
 }
 
 fn counts(state: &State) -> Vec<u64> {
@@ -573,6 +693,17 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
             now: r.now,
         };
         run_machine(state, event, fx);
+        // The talk goes on from where it was saved, the time in between included.
+        if let (Some(talk), Some(s)) = (r.talk, state.machine.session())
+            && talk.session_id == s.id
+        {
+            let away = u64::try_from(r.now.saturating_sub(talk.saved_at)).unwrap_or(0);
+            state.timeline = talk.timeline;
+            state
+                .timeline
+                .advance(state.timeline.elapsed.saturating_add(away));
+            state.talk_origin = Some(state.clock - state.timeline.elapsed as f64);
+        }
         // A restored count is not a burst of votes: the rate starts at 0.
         if let Some(s) = state.machine.session() {
             state.histories = s

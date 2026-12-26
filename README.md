@@ -15,8 +15,9 @@ screen on top of the slides, and the presenter's window keeps a running count fo
 Nobody needs an account, and the audience needs no app.
 
 <p align="center">
-  <img src="web/src/client/assets/app-setup.png" width="300" alt="The presenter app, setting up a session" />
-  <img src="web/src/client/assets/app-session.png" width="300" alt="The presenter app during a session" />
+  <img src="web/src/client/assets/app-setup.png" width="260" alt="The presenter app, setting up a session" />
+  <img src="web/src/client/assets/app-session.png" width="260" alt="The presenter app during a talk: each reaction over the whole talk" />
+  <img src="web/src/client/assets/app-recap.png" width="260" alt="The presenter app after a talk: totals and the biggest bursts" />
 </p>
 
 ## Get the presenter app
@@ -24,7 +25,6 @@ Nobody needs an account, and the audience needs no app.
 The download buttons on [plodo.io](https://www.plodo.io) link to the latest release under
 [Releases](https://github.com/plodo-io/plodo/releases): a `.dmg` for macOS (Apple silicon) and a `-setup.exe` for
 Windows. The app updates itself from the same releases (tray menu, *Check for updates*); `docs/presenter/RELEASING.md` explains how.
-The first release of the Rust presenter has not been published yet; until it is, build it from `presenter/` (see below).
 
 **macOS asks you to confirm the first start.** The app is not signed with an Apple Developer ID yet. Open it from Applications, click Done on
 the warning, then System Settings, Privacy & Security, *Open Anyway* (or, once, `xattr -dr com.apple.quarantine /Applications/plodo.app`).
@@ -36,7 +36,7 @@ Windows may show SmartScreen: *More info*, *Run anyway*. Updates the app fetches
 | --- | --- |
 | [`presenter/`](presenter) | The presenter app, written in Rust. It runs on macOS and Windows; Linux is best effort. It draws the floating emoji in a click-through overlay above other apps. |
 | [`web/`](web) | The website, the audience page and the API in one Vite app that runs as a Cloudflare Worker. Each session is one Durable Object. |
-| [`docs/`](docs) | Architecture, security and release notes ([web](docs/web), [presenter](docs/presenter)); the history of the rewrite is in [docs/migration](docs/migration). |
+| [`docs/`](docs) | Architecture, security and release notes ([web](docs/web), [presenter](docs/presenter)). |
 | [`artwork/`](artwork) | Logos, icons and screenshots. |
 
 The presenter app and the website talk over a small REST and server-sent-events API, which the `web/` Worker serves. The earlier .NET API, Vue 2 client and Electron presenter are no longer in the tree; they are in the git
@@ -71,7 +71,7 @@ cd web && npm run typecheck && npm test && npm run test:client
 cd presenter && cargo xtask ci
 ```
 
-`presenter/CLAUDE.md` and `docs/migration/HANDOVER.md` describe the presenter's layout and what has and has not been tested.
+`presenter/CLAUDE.md` describes the presenter's layout; `docs/presenter/STATUS.md` says what is open and what has not been tested.
 
 ## Environments and releases
 

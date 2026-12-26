@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 plodo-core.workspace = true
+qrcode = { version = "0.15", default-features = false }
 rune.workspace = true
 
 [lints]

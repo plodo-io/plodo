@@ -2,7 +2,7 @@
 //!
 //! Every state change goes through the `Dispatch` function the app passes in; a screen never calls
 //! `plodo_core::app::apply`, never touches the clipboard and never opens a URL itself, except plain external links
-//! (PayPal, the site, GitHub), which use Rune's link element.
+//! (GitHub Sponsors, the site, GitHub), which use Rune's link element.
 
 use std::cell::Cell;
 
@@ -11,7 +11,6 @@ use rune::tok::TextStyle;
 use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Transition, Tx, col, el, row, text};
 
 use crate::components::button::outlined_button;
-use crate::components::emoji::emoji_inline;
 use crate::components::footer::{self, footer};
 use crate::components::glass;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
@@ -21,6 +20,7 @@ use crate::components::tabs::{self, Tab, tab_bar};
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
 
+pub mod recap;
 pub mod session;
 pub mod settings;
 pub mod setup;
@@ -39,8 +39,6 @@ pub const NOTICE_DISMISS: &str = "Dismiss";
 const ICON_PX: f32 = rem(1.0);
 /// Width of the logo in the footer.
 const LOGO_PX: f32 = 50.0;
-/// Space between the two items of a Bulma `level` side (`$level-item-spacing`).
-const LEVEL_GAP: f32 = rem(0.5);
 
 thread_local! {
     /// Key of the display select whose list is open, if any.
@@ -74,19 +72,6 @@ pub(crate) fn body(t: impl Into<String>) -> El {
     text(t.into())
         .font(fonts::style(Role::Body))
         .color(T.colors.text.color())
-}
-
-/// The left side of a `level`: a small icon and a label.
-pub(crate) fn level_label(icon_el: El, label: &str, colour: Color, bold: bool) -> El {
-    let mut style = fonts::style(Role::Body);
-    if bold {
-        style.weight = 700.0;
-    }
-    row()
-        .items_center()
-        .gap(LEVEL_GAP)
-        .child(icon_el)
-        .child(text(label.to_string()).font(style).color(colour))
 }
 
 /// A press handler that sends `intent` to `dispatch`.
@@ -135,8 +120,6 @@ pub(crate) enum Seg<'a> {
     Words(&'a str),
     /// A link: key, text and target.
     Link(&'a str, &'a str, &'a str),
-    /// An emoji that stands inside the text.
-    Emoji(&'a str),
 }
 
 /// A paragraph as a wrapping row of words, links and emoji, `style` and `colour` for the words, `link_colour` for the
@@ -180,10 +163,6 @@ pub(crate) fn flow(
                     .focusable(true)
                     .press_on_return()
                     .focus_ring(LINK_RING_EM * style.size, 0.0, T.colors.focus_ring.color()),
-            ),
-            Seg::Emoji(e) => units.push(
-                emoji_inline(e, style.size * 1.1)
-                    .unwrap_or_else(|| text(e.to_string()).font(style).color(colour)),
             ),
         }
     }
@@ -252,6 +231,7 @@ fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
     let words = match what {
         Copied::Code => strings::COPIED_CODE,
         Copied::Qr => strings::COPIED_QR,
+        Copied::Recap => strings::COPIED_RECAP,
     };
     row()
         .key("copied-layer")
@@ -336,7 +316,6 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     {
         set_select_open(None);
     }
-    let id = s.session().map(|x| x.id.clone());
     let reduced = cx.system_reduced_transparency();
     glass::set_reduced(reduced);
     crate::components::glint::set_reduced(cx.is_reduced_motion());
@@ -352,7 +331,10 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         active,
         icon(Icons::Bullhorn, ICON_PX, T.colors.secondary.color()),
         icon(Icons::Cog, ICON_PX, T.colors.secondary.color()),
-        id.as_deref(),
+        // The session screen shows the code itself; on Settings it stays in reach in the tabs.
+        s.session()
+            .filter(|_| s.route == Route::Settings)
+            .map(|x| x.id.as_str()),
         reduced,
         move |st: &mut State, tx: &mut Tx| {
             set_select_open(None);
@@ -365,7 +347,10 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     );
     LIFTED.with(|l| l.borrow_mut().clear());
     let screen = match s.route {
-        Route::Setup => setup::view(s, cx, dispatch),
+        Route::Setup => match &s.recap {
+            Some(r) => recap::view(r, cx, dispatch),
+            None => setup::view(s, cx, dispatch),
+        },
         Route::Session => session::view(s, cx, dispatch),
         Route::Settings => settings::view(s, cx, dispatch),
     };

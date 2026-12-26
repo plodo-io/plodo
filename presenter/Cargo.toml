@@ -38,6 +38,6 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
-# dependencies without debug info: keeps target/ small (PROGRESS.md D9)
+# dependencies without debug info: keeps target/ small
 [profile.dev.package."*"]
 debug = false

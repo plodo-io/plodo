@@ -172,12 +172,22 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
     }
 }
 
+/// The state at launch, joining on the site of the backend this build talks to.
+fn new_state() -> State {
+    let mut s = State::new();
+    if let Ok(endpoints) = plodo_api::config::Endpoints::from_env() {
+        s.site = endpoints.site().to_string();
+    }
+    s
+}
+
 /// The display list of the app model from Rune's.
 fn display_infos(displays: &[Display]) -> Vec<DisplayInfo> {
     displays
         .iter()
         .map(|d| DisplayInfo {
             name: d.name.clone().unwrap_or_default(),
+            title: crate::screen_names::of(d.name.as_deref(), d.position),
             position: d.position,
             size: d.size,
             scale: d.scale,
@@ -271,7 +281,7 @@ pub fn build_app() -> App<State> {
         fonts: plodo_ui::fonts::FONTS,
         families: plodo_ui::fonts::FAMILIES,
         poll: Some(poll),
-        ..AppSpec::new(view::APP_NAME, CONTENT, State::new, view::view)
+        ..AppSpec::new(view::APP_NAME, CONTENT, new_state, view::view)
     })
     .keep_running() // closing the window does not quit (tray app)
     .window_options(

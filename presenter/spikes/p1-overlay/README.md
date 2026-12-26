@@ -1,7 +1,7 @@
 # p1-overlay: P1 spike (celebration overlay window)
 
 A control window plus one transparent, click-through, topmost, full-screen overlay with six squares
-(A-D corners, E centre, F off-centre, 72 pt each). Pass rules: `docs/migration/gate-runbook.md`, section P1.
+(A-D corners, E centre, F off-centre, 72 pt each). Pass rules: the checklist below.
 
 ## Build (macOS and Windows)
     cd presenter/spikes
