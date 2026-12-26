@@ -89,7 +89,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             link_row(
                 "settings-link-support",
                 st::SETUP_FOOTER_SUPPORT_LINK,
-                st::SETUP_FOOTER_SUPPORT_URL,
+                st::SETTINGS_SPONSOR_URL,
             ),
             link_row(
                 "settings-link-licenses",

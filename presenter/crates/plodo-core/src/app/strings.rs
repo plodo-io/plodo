@@ -18,6 +18,8 @@ pub const SETUP_START: &str = "Start session";
 pub const SETUP_FOOTER_SUPPORT_LINK: &str = "Support plodo";
 /// Target of the support link.
 pub const SETUP_FOOTER_SUPPORT_URL: &str = "https://paypal.me/larslb";
+/// Target of "Support plodo" in Settings.
+pub const SETTINGS_SPONSOR_URL: &str = "https://github.com/sponsors/larsbaunwall";
 /// Text of the site link.
 pub const SETUP_FOOTER_SITE_LINK: &str = "plodo.io";
 /// Target of the site link.
