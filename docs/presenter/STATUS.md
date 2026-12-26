@@ -50,8 +50,8 @@ With the app:
   hairline (2026-12-26) were looked at in headless renders on macOS only (light and dark). Windows and Linux: look at the
   `screens-<os>` artifacts of `presenter-ci`. Not seen at all: the real window on macOS in dark, where the system's popover
   material lies under a navy veil (`components/glass.rs`); it may come out greyer than the renders.
-  The exact colour values were chosen without the owner (the table in `../../CLAUDE.md`); the owner set the base, Medium Blue
-  `#0000cd`, and asked for a darker blue in dark.
+  The owner set the base, Medium Blue `#0000cd`, and approved the darker navy from renders (2026-12-26); the other values in the
+  table in `../../CLAUDE.md` were chosen without the owner.
 - The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
   always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
 
