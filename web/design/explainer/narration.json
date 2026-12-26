@@ -1,0 +1,17 @@
+{
+  "voice": "af_heart",
+  "speed": 1.0,
+  "lines": [
+    { "id": "01", "at": 0.9, "text": "Giving a talk? It's hard to know how it's landing." },
+    { "id": "02", "at": 4.9, "text": "plodo lets your audience show you, live, right on your slides." },
+    { "id": "03", "at": 9.7, "text": "Start a session in the presenter app. Pick up to three emoji, and press start." },
+    { "id": "04", "at": 15.1, "text": "You get a short code. Put it on a slide." },
+    { "id": "05", "at": 18.7, "text": "Your audience opens plodo.io on their phones and types it in. No app, no account.", "say": "Your audience opens plodo dot I O on their phones and types it in. No app, no account." },
+    { "id": "06", "at": 25.1, "text": "Then they just tap." },
+    { "id": "07", "at": 28.9, "text": "Every tap floats up over your slides as an emoji, while you keep talking." },
+    { "id": "08", "at": 34.3, "text": "It floats above Keynote or PowerPoint, and your slides keep the focus." },
+    { "id": "09", "at": 41.5, "text": "The app keeps count, so you can see which moments landed." },
+    { "id": "10", "at": 46.9, "text": "And afterwards, you get a recap of the whole talk." },
+    { "id": "11", "at": 51.7, "text": "plodo is free and open source, for Mac and Windows. Try it at plodo.io.", "say": "plodo is free and open source, for Mac and Windows. Try it at plodo dot I O." }
+  ]
+}

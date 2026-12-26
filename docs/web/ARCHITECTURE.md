@@ -5,6 +5,11 @@ Worker (`src/worker`) through `@cloudflare/vite-plugin` (pinned to 1.x). The Wor
 everything else is a static asset with single-page-app fallback. One Durable Object class, `SessionObject` (SQLite-backed), one
 instance per session code.
 
+One kind of static file goes through the Worker: `/media/*` (the explainer video, `web/public/media/`). Static assets answer a
+`Range` request with the whole file, and Safari does not play a video without byte ranges, so `src/worker/media.ts` fetches the
+asset and returns the bytes asked for as a `206`. It reads the whole file (a few MB) into memory for each range request, and each
+one is a Worker invocation; keep the files under `/media/` small. The video's source is `web/design/explainer/`.
+
 Two hostnames per environment, the same Worker on both: `www.plodo.io` and `api.plodo.io` (QA: `www-qa.plodo.io`, `api-qa.plodo.io`).
 The client calls the API on its own origin (`/cfg.json`: `/v1`), so there is no CORS for the site; the presenter uses the `api` host.
 
