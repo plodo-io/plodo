@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..", "..");
 const assets = join(repo, "web", "src", "client", "assets");
 const FPS = 30;
-const POSTER_AT = 58; // seconds: the end card (logo, tagline, the emoji), which sits above the place of the player's controls
+const POSTER_AT = 0; // seconds: the title card, which is also the video's first frame
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".ttf": "font/ttf", ".js": "text/javascript" };
 // The page reads the logo, the fonts and the slide from their places in the repository, so the repository is what is served.

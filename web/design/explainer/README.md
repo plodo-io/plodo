@@ -1,6 +1,6 @@
 # The one-minute explainer video
 
-The video in the "How it works" section of the website (`src/client/components/ExplainerVideo.vue`). It is 60 seconds, 1920 x 1080,
+The video in the "How it works" section of the website (`src/client/components/ExplainerVideo.vue`). It is 62.4 seconds (a title card of one bar, 2.4 s, then the film's minute), 1920 x 1080,
 30 frames a second, H.264 with AAC sound: a narrator over quiet music. It also works without sound: short captions are part of
 the picture, and the narrator's words are a captions track (`public/media/explainer.en.vtt`) and are written out under the video.
 
@@ -55,7 +55,8 @@ venv/bin/python <repo>/web/design/explainer/narrate.py <that folder>
 ```
 
 It prints each line's length and phonemes. Keep a line shorter than the gap to the next one, and move the `at` of a line with the
-picture (`T`, `CAMERA` and the captions' `data-in` in `explainer.html`). The voice is `af_heart` at speed 1. It says "plodo" as
+picture (`T`, `CAMERA` and the captions' `data-in` in `explainer.html`; those are on the film's own clock, which starts `LEAD` = 2.4 s
+after the video does, while `at` counts from the video's start). The voice is `af_heart` at speed 1. It says "plodo" as
 PLOH-doh (`plˈoʊdoʊ`): that pronunciation is an assumption, nobody has confirmed it. Nothing is sent to a service: the voice runs
 on your machine. The text under the video on the site repeats the lines; a test (`test/client/explainer-video.test.ts`) fails if
 they differ.
@@ -111,7 +112,7 @@ they differ.
 ## Wording
 
 The captions in the picture use the website's own sentences where there is one (`src/client/views/Start.vue`). These were written
-for the film: "You're giving a talk.", "But what does the room think?", "No app. No account.", "Then they tap an emoji",
+for the film: "Explained in one minute" (the title card, which is also the poster), "You're giving a talk.", "But what does the room think?", "No app. No account.", "Then they tap an emoji",
 "The app counts the reactions as you go", "And afterwards, a recap of your talk" and "For macOS and Windows." The narration
 (`narration.json`) was written for the film as a whole. The text under the video on the site (`ExplainerVideo.vue`) says the same
 in prose and repeats the narration: change them together.

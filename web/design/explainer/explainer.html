@@ -84,6 +84,9 @@
   .pill { display: inline-block; padding: 26px 64px; border-radius: 999px; font: 700 54px/1 var(--display); color: #fff;
     background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); box-shadow: 0 18px 44px -16px rgba(46, 49, 146, .8), inset 0 2px 0 rgba(255, 255, 255, .35); }
   .row { font-size: 72px; letter-spacing: 22px; }
+  #title { position: absolute; left: 0; top: 330px; width: 1920px; text-align: center; transform-origin: 960px 200px; }
+  #title img { height: 190px; }
+  #title p { margin: 44px 0 0; font: 600 72px/1.1 var(--display); letter-spacing: -0.01em; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -140,6 +143,12 @@
   <div class="capt" data-in="41.3" data-out="46.3"><div><h2>The app counts the reactions as you go</h2></div></div>
   <div class="capt" data-in="46.7" data-out="50.6"><div><h2>And afterwards, a recap of your talk</h2></div></div>
 
+  <!-- the title: there from the very first frame (it is the poster too), then it lifts away as the desktop comes up -->
+  <div id="title">
+    <img src="../../src/client/assets/logo.svg" alt="plodo" />
+    <p>Explained in one minute</p>
+  </div>
+
   <!-- the end -->
   <div class="center" data-in="51.4" data-out="99" data-rise="40" style="top: 150px"><img src="../../src/client/assets/logo.svg" alt="plodo" style="height: 104px" /></div>
   <div class="center big" data-in="51.8" data-out="99" data-rise="40" style="top: 322px">Your audience reacts<br /><span class="grad">right on your slides</span></div>
@@ -150,7 +159,8 @@
 
 <script>
 "use strict";
-const DURATION = 60;
+const LEAD = 2.4; // the title card: one bar of the music before the film's own clock starts (all times below are the film's)
+const DURATION = 60 + LEAD;
 const BEAT = 0.6; // music.mjs: 100 beats a minute
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -187,7 +197,8 @@ const T = {
 // ---- the camera: what it looks at (world x, y) and how close (zoom), from moment to moment ---------------------
 // "move" eases in and out; "drift" is a slow, even push, so the picture never stands still.
 const CAMERA = [
-  [0.0, 800, 500, 0.78],
+  [0.0, 800, 500, 0.7],
+  [1.8, 804, 499, 0.795, "move"], // the desktop comes up from under the title
   [7.4, 818, 494, 0.84, "drift"],
   [9.6, 1393, 372, 1.2, "move"], // the app's window
   [14.6, 1393, 366, 1.25, "drift"],
@@ -448,8 +459,14 @@ function ending(t) {
 }
 
 /** Draws the frame of second `t`. */
-window.seek = (t) => {
-  t = clamp(t, 0, DURATION);
+window.seek = (clock) => {
+  clock = clamp(clock, 0, DURATION);
+  // The title holds for two seconds, drifting a little, then lifts and fades while the desktop comes up behind it.
+  const out = (clock - 2.0) / 0.9;
+  $("title").style.opacity = 1 - smooth(out);
+  $("title").style.visibility = out >= 1 ? "hidden" : "visible";
+  $("title").style.transform = `translateY(${-70 * easeIn(out)}px) scale(${1 + 0.012 * clock + 0.06 * easeIn(out)})`;
+  const t = Math.max(0, clock - LEAD);
   camera(t);
   appWindow(t);
   phone(t);
