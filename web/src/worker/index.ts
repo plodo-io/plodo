@@ -216,7 +216,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   return env.ASSETS.fetch(request);
 }
 
-export default {
+/** QA must stay out of search engines: all of it, not only the pages that carry the robots meta tag. */
+function hideFromRobots(res: Response): Response {
+  const hidden = new Response(res.body, res);
+  hidden.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return hidden;
+}
+
+const app = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const isApi = url.pathname.startsWith("/v1/") || url.pathname === "/session-stream" || url.pathname === "/health";
@@ -234,6 +241,16 @@ export default {
     if (!res.headers.has("cache-control")) res.headers.set("cache-control", "no-store");
     res.headers.set("X-Content-Type-Options", "nosniff");
     return res;
+  },
+} satisfies ExportedHandler<Env>;
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (!env.NOINDEX) return app.fetch(request, env, ctx);
+    if (new URL(request.url).pathname === "/robots.txt") {
+      return hideFromRobots(new Response("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain; charset=utf-8" } }));
+    }
+    return hideFromRobots(await app.fetch(request, env, ctx));
   },
 } satisfies ExportedHandler<Env>;
 

@@ -73,6 +73,8 @@ Set a billing alert in Cloudflare. The expected cost at the expected load is the
   A web deploy is not a GitHub release and creates no tag; the build reports its commit as its version.
 - The QA build bakes in the QA origin and `noindex`; the production build the production origin. CI fails a build that carries the other
   environment's host. Details of both workflows: `.github/workflows/web-deploy.yml`.
+- QA is kept out of search engines: `NOINDEX` (set for `staging` only) makes the Worker, which runs first for every QA request, add
+  `X-Robots-Tag: noindex, nofollow` to every response and serve a `robots.txt` that disallows everything. The QA smoke test checks it.
 - Each environment is built and deployed by separate jobs: the build has no secrets, the deploy installs without install scripts and alone gets
   the Cloudflare token, and no job can write to the repository.
 - The presenter app has its own release workflow: `docs/presenter/RELEASING.md`.
