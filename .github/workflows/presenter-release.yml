@@ -404,10 +404,26 @@ jobs:
         with:
           name: store-msix
           path: ${{ runner.temp }}/msix
-      - uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
-          version: v0.4.5 # the msstore CLI itself
+          dotnet-version: 9.0.x # what msstore asks for
+      - name: Get the Microsoft Store Developer CLI
+        # Fetched here rather than with Microsoft's setup action: the repository allows only listed actions, and this pins the
+        # program itself by its checksum.
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        shell: pwsh
+        env:
+          MSSTORE_URL: https://github.com/microsoft/msstore-cli/releases/download/v0.4.5/MSStoreCLI-win-x64.zip
+          MSSTORE_SHA256: a47aac4fc8e48ea7a46d9ac6e99988a881000eb9750ecdc9632b90cd05389060
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$env:RUNNER_TEMP\msstore.zip"
+          Invoke-WebRequest -Uri $env:MSSTORE_URL -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:MSSTORE_SHA256) { throw "msstore: checksum $hash" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\msstore"
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\msstore"
       - name: Submit to the Store
         if: ${{ steps.creds.outputs.ready == 'true' }}
         shell: pwsh
