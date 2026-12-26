@@ -7,7 +7,8 @@ import { writeFileSync } from "node:fs";
 const RATE = 48000;
 const BEAT = 0.6;
 const BAR = 4 * BEAT;
-export const DURATION = 60;
+const LEAD = BAR; // one bar under the title card, before the film (explainer.html has the same)
+export const DURATION = 60 + LEAD;
 
 const hz = (midi) => 440 * 2 ** ((midi - 69) / 12);
 // C add9, A minor 7, F major 7, G sus: one bar each. Root (bass), the pad's notes, the notes the arpeggio walks over.
@@ -55,9 +56,9 @@ export function music() {
   const noise = rng(11);
   for (let bar = 0; bar < bars; bar++) {
     const t0 = bar * BAR;
-    const last = t0 >= 57.6; // the closing chord: C, held
-    const chord = last ? CHORDS[0] : CHORDS[bar % 4];
-    const part = section(t0);
+    const last = t0 - LEAD >= 57.6; // the closing chord: C, held
+    const chord = last ? CHORDS[0] : CHORDS[(bar + 3) % 4]; // the bar under the title is the G that leads into the first C
+    const part = section(t0 - LEAD);
 
     // Pad: each note a sine with a little second harmonic, slow in, slow out, slightly spread.
     const padLen = last ? DURATION - t0 : BAR + 0.5;
