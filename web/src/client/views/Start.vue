@@ -39,8 +39,9 @@
       <div class="container">
         <h2 class="section-title">A heart from the third row</h2>
         <p class="section-lede">
-          Someone taps a heart. It pops up at the edge of your slide, sways upward like a bubble and fades, and the edge glows in its
-          colour. A good line sends up a swarm. They stay at the edge, clear of your content. Go on, send one.
+          Someone taps a heart. It pops up at the edge of your slide, sways upward like a bubble and fades. A good line sends up a
+          swarm. They stay at the edge, clear of your content. Switch on edge glow and the edge lights up in each emoji's colour. Go
+          on, send one.
         </p>
         <ReactionDemo />
       </div>
