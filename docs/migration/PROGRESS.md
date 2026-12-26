@@ -983,5 +983,6 @@ not fit every reaction, so the recap shows each reaction's biggest burst instead
 getting involved were cut to links.
 
 Verified: `cargo xtask ci`; headless renders of every window scene, light and dark; the rendered QR codes decode to the
-join link. NOT verified: a real talk in the running app by eye, scanning with a phone, the open screen list at its new
-lower place, the system font on Windows and Linux.
+join link; a test opens the screen list at its new place and finds every entry inside the window. The system font is
+San Francisco on macOS (found as "System Font"; `system-ui` does not resolve in Rune). NOT verified: a real talk in the
+running app by eye, scanning with a phone, the font on Windows (meant: Segoe UI) and Linux.

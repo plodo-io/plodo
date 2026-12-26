@@ -824,14 +824,14 @@ fn an_ended_talk_leaves_a_recap_until_it_is_dismissed() {
     assert_eq!(recap.options[0].1, 3);
     assert_eq!(
         recap.timeline.moment(Some(0)).map(|m| (m.at, m.count)),
-        Some((50, 3))
+        Some((70, 3))
     );
     let fx = apply(&mut s, Intent::CopyRecap);
     let [AppEffect::CopyText(text)] = &fx[..] else {
         panic!("{fx:?}")
     };
     assert!(text.starts_with("plodo: 3 reactions in 1:15\n"), "{text}");
-    assert!(text.contains("biggest burst 3 at 0:50"), "{text}");
+    assert!(text.contains("biggest burst 3 at 1:10"), "{text}");
     apply(&mut s, Intent::CloseRecap);
     assert!(s.recap.is_none());
 }
@@ -887,4 +887,25 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
         other.timeline.elapsed, 0,
         "another session's talk is not taken"
     );
+}
+
+#[test]
+fn a_steady_room_is_neither_more_nor_less_than_the_minute_before() {
+    for offset in [0.0, 1.0, 3.5, 7.0] {
+        let mut s = running();
+        for half in 0..600_u32 {
+            let t = f64::from(half) / 2.0 + offset;
+            apply(&mut s, Intent::Sample { t });
+            if half % 10 == 3 {
+                vote(&mut s, 0);
+            }
+            if half >= 260 {
+                assert_eq!(
+                    s.pace(),
+                    (12, Some(12)),
+                    "offset {offset}, half second {half}"
+                );
+            }
+        }
+    }
 }

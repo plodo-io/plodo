@@ -65,9 +65,7 @@ pub enum Role {
 }
 
 /// The system's own font, for body text (the visual identity keeps Quicksand for headings).
-const UI: Family = Family::Named(
-    "system-ui, -apple-system, .AppleSystemUIFont, Helvetica Neue, Segoe UI, Cantarell",
-);
+const UI: Family = Family::Named("System Font, Segoe UI, Cantarell, Helvetica Neue");
 
 /// The text style for `role`. Colour is not part of a style; read it from `theme::T`.
 pub const fn style(role: Role) -> TextStyle {

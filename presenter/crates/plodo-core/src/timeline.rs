@@ -75,41 +75,24 @@ impl Timeline {
             .collect()
     }
 
-    /// Reactions in the last minute, and in the minute before it (`None` until the talk is two minutes old).
-    pub fn last_minutes(&self) -> (u32, Option<u32>) {
-        let end = self.elapsed / BUCKET_S + 1;
-        let minute = 60 / BUCKET_S;
-        let last = self.sum(end.saturating_sub(minute), end, None);
-        let before = (self.elapsed >= 120).then(|| {
-            self.sum(
-                end.saturating_sub(2 * minute),
-                end.saturating_sub(minute),
-                None,
-            )
-        });
-        (last, before)
-    }
-
     /// The busiest thirty seconds of `option`, or of all of them together; `None` below [`MOMENT_MIN`].
     pub fn moment(&self, option: Option<usize>) -> Option<Moment> {
         let mut best: Option<Moment> = None;
-        // Every window that holds a reaction starts at most two buckets before one.
-        for &b in self.buckets.keys() {
-            for from in b.saturating_sub(MOMENT - 1)..=b {
-                let count = self.sum(from, from + MOMENT, option);
-                if count >= MOMENT_MIN && best.is_none_or(|m| count > m.count) {
-                    let options = self.buckets[&b].len();
-                    let top = option.unwrap_or_else(|| {
-                        (0..options)
-                            .max_by_key(|&o| self.sum(from, from + MOMENT, Some(o)))
-                            .unwrap_or(0)
-                    });
-                    best = Some(Moment {
-                        at: from * BUCKET_S,
-                        count,
-                        option: top,
-                    });
-                }
+        // The best window can always start at its first reaction, so only those starts are tried.
+        for (&from, counts) in &self.buckets {
+            let theirs = option.map_or(1, |o| counts.get(o).copied().unwrap_or(0));
+            let count = self.sum(from, from + MOMENT, option);
+            if theirs > 0 && count >= MOMENT_MIN && best.is_none_or(|m| count > m.count) {
+                let top = option.unwrap_or_else(|| {
+                    (0..counts.len())
+                        .max_by_key(|&o| self.sum(from, from + MOMENT, Some(o)))
+                        .unwrap_or(0)
+                });
+                best = Some(Moment {
+                    at: from * BUCKET_S,
+                    count,
+                    option: top,
+                });
             }
         }
         best
@@ -149,16 +132,6 @@ mod tests {
     }
 
     #[test]
-    fn the_last_minute_is_compared_once_there_is_one_before_it() {
-        let mut t = Timeline::default();
-        at(&mut t, 40, 0, 4);
-        assert_eq!(t.last_minutes(), (4, None));
-        at(&mut t, 70, 0, 1);
-        at(&mut t, 125, 1, 6);
-        assert_eq!(t.last_minutes(), (7, Some(4)));
-    }
-
-    #[test]
     fn the_biggest_moment_needs_enough_reactions() {
         let mut t = Timeline::default();
         at(&mut t, 5, 0, 2);
@@ -166,9 +139,9 @@ mod tests {
         at(&mut t, 100, 0, 2);
         at(&mut t, 115, 1, 3);
         let m = t.moment(None).expect("a moment");
-        assert_eq!((m.at, m.count, m.option), (90, 5, 1));
+        assert_eq!((m.at, m.count, m.option), (100, 5, 1));
         assert_eq!(t.moment(Some(0)), None, "two are not a moment");
-        assert_eq!(clock(m.at), "1:30");
+        assert_eq!(clock(m.at), "1:40");
     }
 
     #[test]

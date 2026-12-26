@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Copied, Intent, Route, State, apply};
+use plodo_core::app::{Copied, DisplayInfo, Intent, Route, State, apply};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -468,5 +468,54 @@ fn pin_button_shows_and_toggles_the_switch() {
         rt.frame(1.0 / 60.0);
         click(&mut rt, "pin");
         assert_eq!(rt.state.pinned, on);
+    }
+}
+
+#[test]
+fn the_screen_list_at_the_bottom_of_the_session_stays_in_the_window() {
+    let mut voted = session_live();
+    let emoji = voted.session().unwrap().options[0].emoji.clone();
+    for _ in 0..3 {
+        apply(
+            &mut voted,
+            Intent::Session(Event::Vote {
+                emoji: emoji.clone(),
+            }),
+        );
+    }
+    for (name, mut state) in [("waiting", session_live()), ("live", voted)] {
+        let displays = (0..4)
+            .map(|i| DisplayInfo {
+                name: format!("D{i}"),
+                title: Some(format!("A screen with a long name {i}")),
+                position: (i * 1000, 0),
+                size: (1000, 800),
+                scale: 1.0,
+                primary: i == 0,
+            })
+            .collect();
+        apply(&mut state, Intent::DisplaysChanged(displays));
+        let size = SIZES[0];
+        let mut rt = runtime(state, size);
+        click(&mut rt, "session-select-trigger");
+        rt.settle_all();
+        rt.frame(1.0 / 60.0);
+        for i in 0..4 {
+            let Some(o) = info(&rt, &format!("session-select-opt{i}")) else {
+                panic!(
+                    "{name}: no option {i}; trigger {:?}, list {:?}",
+                    info(&rt, "session-select-trigger").map(|e| e.rect),
+                    info(&rt, "session-select-list").map(|e| e.rect)
+                );
+            };
+            let [x, y, w, h] = o.rect;
+            assert!(
+                x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1,
+                "{name}: option {i} is outside the window: {:?} in {size:?}",
+                o.rect
+            );
+        }
+        // Whether the list is open is this thread's view state: close it for the next pose.
+        click(&mut rt, "session-select-trigger");
     }
 }

@@ -6,7 +6,7 @@ use plodo_core::app::{Intent, OverlayStatus, State};
 use plodo_core::emoji;
 use plodo_core::machine::Pill;
 use plodo_core::stats::RateHistory;
-use plodo_core::timeline::{Timeline, clock};
+use plodo_core::timeline::clock;
 use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
 
 use super::{Dispatch, display_select, go};
@@ -220,8 +220,8 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
 }
 
 /// The pace: reactions in the last minute, and how that compares.
-fn hero(t: &Timeline) -> El {
-    let (last, before) = t.last_minutes();
+fn hero(s: &State) -> El {
+    let (last, before) = s.pace();
     let words = if last == 1 {
         st::SESSION_PACE_ONE
     } else {
@@ -425,7 +425,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         );
         c = c
             .child(strip(s, &session.id, &url, dispatch))
-            .child(hero(t))
+            .child(hero(s))
             .child(lanes);
         if let Some(m) = t.moment(None) {
             let emoji_id = ids.get(m.option).cloned().unwrap_or_default();

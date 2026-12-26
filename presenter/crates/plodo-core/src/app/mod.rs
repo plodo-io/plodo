@@ -119,6 +119,8 @@ pub struct State {
     pub site: String,
     /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
     talk_origin: Option<f64>,
+    /// The sample clock's time of the first sample of these histories: after a restart, later than the talk's start.
+    live_since: Option<f64>,
     /// Show the celebration.
     pub celebrate: bool,
     /// Whether the main window stays on top of other windows.
@@ -161,6 +163,7 @@ impl State {
             recap: None,
             site: strings::SITE_URL.to_string(),
             talk_origin: None,
+            live_since: None,
             celebrate: false,
             pinned: false,
             layout: Layout::default(),
@@ -173,6 +176,19 @@ impl State {
             chosen: None,
             clock: 0.0,
         }
+    }
+
+    /// Reactions in the last minute, and in the minute before it once two whole minutes have been watched.
+    pub fn pace(&self) -> (u64, Option<u64>) {
+        let last = self.histories.iter().map(RateHistory::rate).sum();
+        let watched = self.live_since.map_or(0.0, |t| self.clock - t);
+        let before = (watched >= 120.0).then(|| {
+            self.histories
+                .iter()
+                .filter_map(RateHistory::previous_rate)
+                .sum()
+        });
+        (last, before)
     }
 
     /// The join page of the running session.
@@ -513,6 +529,7 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 state.clock = t;
                 if state.machine.session().is_some() {
                     let origin = *state.talk_origin.get_or_insert(t);
+                    state.live_since.get_or_insert(t);
                     state.timeline.advance((t - origin).max(0.0) as u64);
                 }
                 // B21: whatever the route is.
@@ -565,6 +582,7 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         (false, true) => {
             state.timeline = Timeline::default();
             state.talk_origin = None;
+            state.live_since = None;
             state.recap = None;
             state.histories = counts(state).iter().map(|_| RateHistory::new()).collect();
             state.setup = SetupDraft::default();

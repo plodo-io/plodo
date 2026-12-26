@@ -653,6 +653,30 @@ mod tests {
     }
 
     #[test]
+    fn the_talk_is_saved_and_read_back_with_the_other_settings() {
+        let dir = TempDir::new("talk");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let mut timeline = plodo_core::timeline::Timeline::default();
+        timeline.advance(95);
+        timeline.record(0, 1);
+        let talk = SavedTalk {
+            session_id: "sess-1".into(),
+            saved_at: 7,
+            timeline,
+        };
+        {
+            let s = saver(&dir, store.clone(), Duration::ZERO);
+            s.submit_prefs(true, false, Some(display()), Layout::default(), false);
+            s.submit_talk(Some((session(1), jwt(4_102_444_800))), Some(talk.clone()));
+            s.flush();
+        }
+        let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
+        assert!(got.celebrate, "the settings survive beside it");
+        assert_eq!(got.talk, Some(talk));
+        assert!(got.session.is_some());
+    }
+
+    #[test]
     fn f8_celebrate_and_display_round_trip() {
         let dir = TempDir::new("f8");
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
