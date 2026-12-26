@@ -73,14 +73,14 @@ impl Layout {
 /// any other emoji.
 pub fn glow_rgb(emoji: &str) -> (u8, u8, u8) {
     match strip_vs16(emoji).as_str() {
-        "\u{1F600}" => (255, 196, 40), // smile: yellow
-        "\u{1F621}" => (240, 80, 40),  // pouting: red-orange
-        "\u{2764}" => (240, 40, 70),   // love: red
         "\u{1F44D}" => (255, 190, 50), // like: yellow
+        "\u{2764}" => (240, 40, 70),   // love: red
+        "\u{1F44F}" => (255, 160, 60), // applause: warm orange
+        "\u{1F389}" => (255, 90, 110), // celebrate: coral red
+        "\u{1F602}" => (255, 205, 40), // funny: yellow
+        "\u{1F92F}" => (255, 115, 45), // mind blown: orange
+        "\u{1F914}" => (40, 190, 215), // thinking: cyan
         "\u{1F44E}" => (255, 170, 50), // dislike: amber
-        "\u{2615}" => (255, 135, 40),  // coffee: warm orange
-        "\u{1F4A9}" => (255, 112, 70), // poo: coral (brown glows like dirt)
-        "\u{1F985}" => (40, 200, 235), // eagle: sky blue
         _ => (90, 140, 255),
     }
 }
@@ -130,7 +130,7 @@ mod tests {
             seen.insert(glow_rgb(e.id));
         }
         assert!(seen.len() >= 5, "the colours differ: {seen:?}");
-        assert_eq!(glow_rgb("\u{1F389}"), (90, 140, 255));
+        assert_eq!(glow_rgb("\u{1F680}"), (90, 140, 255));
         assert_eq!(
             glow_rgb("\u{2764}"),
             glow_rgb("\u{2764}\u{FE0F}"),

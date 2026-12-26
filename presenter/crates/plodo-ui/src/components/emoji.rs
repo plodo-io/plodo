@@ -1,35 +1,22 @@
-//! Twemoji for the eight palette emoji (bundled PNG, decoded once) and the two that only appear inside text (SVG).
+//! Twemoji for the eight palette emoji (bundled PNG, decoded once).
 
 use std::sync::OnceLock;
 
-use plodo_core::emoji::{PALETTE, VS16};
+use plodo_core::emoji::PALETTE;
 use rune::tok::TextStyle;
-use rune::{El, Icon, Image, ImageCache, Pixels, el, icon, text};
+use rune::{El, Image, ImageCache, Pixels, el, text};
 
 /// The eight palette bitmaps (144 px), in `PALETTE` order.
 static PNGS: [&[u8]; 8] = [
-    include_bytes!("../../../../assets/twemoji/png144/1f600.png"),
-    include_bytes!("../../../../assets/twemoji/png144/1f621.png"),
-    include_bytes!("../../../../assets/twemoji/png144/2764.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f44d.png"),
+    include_bytes!("../../../../assets/twemoji/png144/2764.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f44f.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f389.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f602.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f92f.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f914.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f44e.png"),
-    include_bytes!("../../../../assets/twemoji/png144/2615.png"),
-    include_bytes!("../../../../assets/twemoji/png144/1f4a9.png"),
-    include_bytes!("../../../../assets/twemoji/png144/1f985.png"),
 ];
-
-/// The two emoji that appear inside text and have no PNG (Settings "get involved" paragraph): muscle, star.
-static MUSCLE: Icon = Icon::svg(
-    "twemoji-1f4aa",
-    include_str!("../../../../assets/twemoji/svg/1f4aa.svg"),
-);
-static STAR: Icon = Icon::svg(
-    "twemoji-2b50",
-    include_str!("../../../../assets/twemoji/svg/2b50.svg"),
-);
-/// The heart in text has no U+FE0F; it uses the palette bitmap, so it needs no SVG entry.
-const MUSCLE_ID: &str = "\u{1F4AA}";
-const STAR_ID: &str = "\u{2B50}";
 
 /// Decoded bitmaps, made once. The `ImageCache` is kept alive next to the images it decoded.
 struct Decoded {
@@ -103,24 +90,6 @@ pub fn emoji_pixels(id: &str) -> Option<&'static Pixels> {
     index_of(id).map(|i| decoded().images[i].pixels())
 }
 
-/// An emoji that appears inside text, as the character(s) the text holds (U+FE0F is ignored), `size_px` square.
-/// Covers the eight palette emoji (bitmap) and muscle and star (SVG); `None` for anything else.
-pub fn emoji_inline(text: &str, size_px: f32) -> Option<El> {
-    let bare: String = text.chars().filter(|c| *c != VS16).collect();
-    if let Some(i) = PALETTE
-        .iter()
-        .position(|e| e.id.chars().filter(|c| *c != VS16).eq(bare.chars()))
-    {
-        return emoji(PALETTE[i].id, size_px);
-    }
-    let (svg, name) = match bare.as_str() {
-        MUSCLE_ID => (&MUSCLE, "Muscle"),
-        STAR_ID => (&STAR, "Star"),
-        _ => return None,
-    };
-    Some(icon(svg, size_px).role("img").label(name))
-}
-
 #[cfg(test)]
 mod tests {
     use rune::{Env, Runtime, col};
@@ -166,26 +135,5 @@ mod tests {
         assert!(emoji("\u{1F680}", 30.0).is_none());
         assert!(emoji("", 30.0).is_none());
         assert!(emoji_pixels("x").is_none());
-    }
-
-    #[test]
-    fn emoji_inline_covers_text_emoji_with_and_without_fe0f() {
-        for text in [
-            "\u{1F4AA}",
-            "\u{2B50}",
-            "\u{2764}",
-            "\u{2764}\u{FE0F}",
-            "\u{1F600}",
-        ] {
-            let rt = laid_out(move || emoji_inline(text, 16.0).unwrap().key("e"));
-            let r = rt
-                .elements()
-                .into_iter()
-                .find(|x| x.key.as_deref() == Some("e"))
-                .expect("laid out")
-                .rect;
-            assert_eq!((r[2], r[3]), (16.0, 16.0), "{text:?}");
-        }
-        assert!(emoji_inline("\u{1F680}", 16.0).is_none());
     }
 }

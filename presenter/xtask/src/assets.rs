@@ -53,7 +53,7 @@ const TEMPLATE_SIZES: [(u32, &str, &str, &str); 2] = [
 ];
 /// The palette emoji that get a PNG (the first eight Twemoji files).
 const PALETTE: [&str; 8] = [
-    "1f600", "1f621", "2764", "1f44d", "1f44e", "2615", "1f4a9", "1f985",
+    "1f44d", "2764", "1f44f", "1f389", "1f602", "1f92f", "1f914", "1f44e",
 ];
 
 /// One line of the manifest.

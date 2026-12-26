@@ -102,13 +102,13 @@ jobs:
       - name: Render the scenes to PNG (for review)
         # Not a test: the pictures are uploaded below so that a person can look at them. macOS and Linux only: on Windows the
         # pictures take minutes on the CPU painter and show nothing the others do not. Made even when a test above failed.
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        if: ${{ !cancelled() }}  # TEMPORARY: Windows too, revert before merge
         shell: bash
         run: |
           cargo build -p plodo-app --locked
           ci/render-scenes.sh "$RUNNER_TEMP/screens"
       - name: Upload the scene pictures
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        if: ${{ !cancelled() }}  # TEMPORARY: Windows too, revert before merge
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-${{ matrix.os }}

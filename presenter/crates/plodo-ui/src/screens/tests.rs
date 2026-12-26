@@ -184,7 +184,7 @@ fn poses_state_dependent_parts() {
         let rt = runtime(three, size);
         assert!(!info(&rt, "setup-start").unwrap().disabled);
         let first = info(&rt, "setup-emoji0").unwrap();
-        assert_eq!(first.accessible_name.as_deref(), Some("Smile"));
+        assert_eq!(first.accessible_name.as_deref(), Some("Like"));
         assert_eq!(first.help.as_deref(), Some(st::SLOT_REMOVE_TOOLTIP));
         let fourth = info(&rt, "setup-emoji3").unwrap();
         assert!(fourth.disabled, "three is the most");
@@ -205,7 +205,7 @@ fn poses_state_dependent_parts() {
         assert_eq!(card.role, "group");
         assert_eq!(
             card.accessible_name.as_deref(),
-            Some("Smile: rate 1 per minute, total 1")
+            Some("Like: rate 1 per minute, total 1")
         );
 
         let rt = runtime(session_reconnecting(), size);

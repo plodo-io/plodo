@@ -54,8 +54,8 @@ fn choose(s: &mut State, indices: &[usize]) {
     }
 }
 
-/// Heart, thumbs down, grinning face: the order of `start-session.png`.
-const SHOT_EMOJI: [usize; 3] = [2, 4, 0];
+/// Love, funny and applause.
+const SHOT_EMOJI: [usize; 3] = [1, 4, 2];
 
 fn setup_3(s: &mut State) {
     *s = State::new();
@@ -146,7 +146,7 @@ fn overlay_burst(s: &mut State) {
 }
 
 /// Emoji of the burst, in spawn order: the three of the session, then the rest of the palette.
-const BURST: [usize; 8] = [2, 4, 0, 3, 1, 5, 6, 7];
+const BURST: [usize; 8] = [1, 4, 2, 0, 3, 5, 6, 7];
 
 /// A named pose of the overlay: it changes the overlay state at clock 0.
 pub type OverlayScene = (&'static str, fn(&mut Celebration));
@@ -217,7 +217,7 @@ mod tests {
             .collect();
         assert_eq!(counts, talked);
         let ids: Vec<&str> = session.options.iter().map(|o| o.emoji.as_str()).collect();
-        assert_eq!(ids, [PALETTE[2].id, PALETTE[4].id, PALETTE[0].id]);
+        assert_eq!(ids, [PALETTE[1].id, PALETTE[4].id, PALETTE[2].id]);
         let rates: Vec<u64> = s.histories.iter().map(|h| h.rate()).collect();
         // The last minute is the last two half minutes of each.
         let last: Vec<u64> = TALK

@@ -54,6 +54,7 @@ thinkability ApS. `../docs/legal/` holds drafts that are not in effect; the term
 `../web/src/client/views/Terms.vue`.
 
 ## Rules the owner set (keep following them)
+- Everything must work on macOS, Windows and Linux. Check the CI renders of the other platforms, not only that tests pass.
 - Do not invent product wording or layout numbers without saying so.
 - Report honestly what is verified and what is not; record anything unverified in `PROGRESS.md`.
 - Work on branches and pull requests unless the owner says to work directly on master. Keep this file and `PROGRESS.md` current.

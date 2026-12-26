@@ -29,11 +29,27 @@ Rules:
 - Gradients run navy to blue to cyan (`#1b1464` / `#2e3192`, `#3f6fe0`, `#1fb4e6`) and are for the headline accent and the primary button only.
 - Logos come from `artwork/` (the web copies are `web/src/client/assets/logo*.svg`, the app's `presenter/assets/brand/`). Use the dark
   variant on dark backgrounds; the square logo for icons, the dmg, the installer and the QR badge.
-- Fonts: Quicksand for headings and big numbers, the system UI font for body text, mono for session codes. The app's primary
-  button is the accent blue.
+- Fonts: Quicksand for headings and big numbers, the system UI font for body text, mono for session codes. In the app the
+  system font is asked for by family name (`fonts.rs`): `system-ui` does not resolve in Rune; "System Font" is San Francisco.
+- Emoji: the operating system draws them on macOS and Windows; Twemoji is the Linux fallback (there may be no emoji font).
+  The eight reactions are what an audience says to a talk: 👍 ❤️ 👏 🎉 😂 🤯 🤔 👎.
 - Marketing screenshots show a real macOS (or Windows) desktop with PowerPoint or Keynote and the audience's emoji floating over it;
   the app shots are rendered from the real app (`ci/render-scenes.sh`, `--snap`), never mocked up by hand. The scene source is
   `web/design/presentation.html`.
+
+## Layout and components (presenter app; the website follows where it applies)
+- Think like an Apple designer: one idea per screen, generous space, the content is the decoration.
+- **Grouped cards** (`components/list.rs`): rounded, hairlines between rows. Settings are rows (label left, control right);
+  prose becomes a short link row or one footnote line.
+- **One primary button per screen**, accent blue. Secondary actions are tinted chips (`lightblue` fill, accent text) or plain
+  accent text. The action that ends something is quiet red text at the bottom, never a filled button.
+- **Controls live at the bottom**, under the content they act on. Status is a dot and words, not a coloured pill.
+- **The screen follows the moment**: before anyone reacts it is the invitation (large code and QR); during the talk the numbers
+  lead and the invitation shrinks to a strip; after it, a recap.
+- **Data**: the number is the hero. One blue: the peak at full strength, the other bars softened, nothing as a hairline stub.
+  Bars take the free width; totals share one column; large counts are shortened (`plodo_core::format::format_count`). A warning
+  must not move the numbers.
+- **QR codes** are dark on white with a quiet zone in light and dark alike.
 
 Where the tokens live: the site in `web/src/client/styles/plodo.css` (`:root` and the dark block), the app in
 `presenter/crates/plodo-ui/src/theme.rs` (light tokens, and `Rgba::in_dark` for the dark ones) plus the glass tints in

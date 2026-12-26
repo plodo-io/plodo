@@ -50,8 +50,15 @@ pub(crate) fn name_of(id: &str) -> &'static str {
 }
 
 pub(crate) fn picture(id: &str, size: f32) -> El {
+    // A session restored from an older version may hold a reaction that is no longer in the set: the system draws it.
     emoji(id, size)
-        .unwrap_or_else(|| el().size(size, size))
+        .unwrap_or_else(|| {
+            el().size(size, size).items_center().justify_center().child(
+                text(id.to_string())
+                    .font(fonts::style(Role::Title5))
+                    .nowrap(),
+            )
+        })
         .a11y_hidden()
 }
 

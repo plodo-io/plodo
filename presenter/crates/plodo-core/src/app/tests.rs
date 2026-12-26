@@ -83,7 +83,7 @@ fn app_setup_draft_rules() {
         &mut s,
         Intent::ChooseEmoji {
             slot: 1,
-            id: "\u{1F600}\u{FE0F}".into(),
+            id: "\u{1F44D}\u{FE0F}".into(),
         },
     );
     assert_eq!(s.setup.chosen_ids(), vec![id(3)]);
@@ -100,12 +100,12 @@ fn app_setup_draft_rules() {
     choose(&mut s, 1, 0);
     assert_eq!(s.setup.open_slot(), None);
     // ids in slot order, byte for byte (the heart keeps U+FE0F)
-    choose(&mut s, 2, 2);
-    assert_eq!(s.setup.chosen_ids(), vec![id(3), id(0), id(2)]);
+    choose(&mut s, 2, 1);
+    assert_eq!(s.setup.chosen_ids(), vec![id(3), id(0), id(1)]);
     assert_eq!(s.setup.chosen_ids()[2].chars().count(), 2);
     // pressing a chosen slot unselects it; pressing an empty one changes nothing
     apply(&mut s, Intent::PressSlot(1));
-    assert_eq!(s.setup.chosen_ids(), vec![id(3), id(2)]);
+    assert_eq!(s.setup.chosen_ids(), vec![id(3), id(1)]);
     // the later pick moved up, so the empty slot is the last one
     apply(&mut s, Intent::PressSlot(2));
     apply(&mut s, Intent::PressSlot(9));

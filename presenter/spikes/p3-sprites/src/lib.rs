@@ -80,14 +80,14 @@ pub const SPRITE_PT: f32 = 72.0;
 
 /// The eight palette bitmaps, embedded at compile time, in `PALETTE` order.
 static PNGS: [&[u8]; 8] = [
-    include_bytes!("../../../assets/twemoji/png144/1f600.png"),
-    include_bytes!("../../../assets/twemoji/png144/1f621.png"),
-    include_bytes!("../../../assets/twemoji/png144/2764.png"),
     include_bytes!("../../../assets/twemoji/png144/1f44d.png"),
+    include_bytes!("../../../assets/twemoji/png144/2764.png"),
+    include_bytes!("../../../assets/twemoji/png144/1f44f.png"),
+    include_bytes!("../../../assets/twemoji/png144/1f389.png"),
+    include_bytes!("../../../assets/twemoji/png144/1f602.png"),
+    include_bytes!("../../../assets/twemoji/png144/1f92f.png"),
+    include_bytes!("../../../assets/twemoji/png144/1f914.png"),
     include_bytes!("../../../assets/twemoji/png144/1f44e.png"),
-    include_bytes!("../../../assets/twemoji/png144/2615.png"),
-    include_bytes!("../../../assets/twemoji/png144/1f4a9.png"),
-    include_bytes!("../../../assets/twemoji/png144/1f985.png"),
 ];
 
 /// One live particle: the model plus the two live values its element is bound to.
