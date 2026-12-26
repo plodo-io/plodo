@@ -255,7 +255,7 @@ jobs:
         # domain can take a little longer than the page to start answering, so every check retries for up to a minute.
         run: |
           check() { for i in $(seq 1 12); do if eval "$1"; then return 0; fi; sleep 5; done; echo "failed: $2"; return 1; }
-          check "curl -sf -m 10 https://www.plodo.io/ | grep -q 'live reactions'" "www.plodo.io is not serving the new site"
+          check "curl -sf -m 10 https://www.plodo.io/ | grep -q '<title>plodo'" "www.plodo.io is not serving the new site"
           check "[ \"\$(curl -s -m 10 https://api.plodo.io/health)\" = Healthy ]" "api.plodo.io health"
           app_latest_ok() {
             # 200 with the download links, or 404 "No presenter release was found." before the first presenter release exists
