@@ -31,8 +31,7 @@ const ARROW_LIFT: f32 = (0.375 - 0.25) * rem(1.0);
 /// Right margin of the arrow element, from the padding edge (inside the 1 px border): the drawn element is
 /// `SELECT_ARROW_BOX` wide and centred on the arrow's centre.
 const ARROW_RIGHT: f32 = ARROW_CENTRE_FROM_RIGHT - 1.0 - SELECT_ARROW_BOX / 2.0;
-// OPEN: the placeholder colour is not in the theme (Bulma uses `$grey-light` for `::placeholder`, which is `colors.switch_off`).
-const PLACEHOLDER: crate::theme::Rgba = T.colors.switch_off;
+const PLACEHOLDER: crate::theme::Rgba = T.colors.placeholder;
 // OPEN: Rune at this rev has no hover-border setter; the hover border `#B5B5B5` (`T.control.hover_border`) is not drawn.
 // OPEN: the minimum width of the open list (the plan gives none for the select); same as the dropdown menu.
 const LIST_MIN_WIDTH_REM: f32 = 12.0;

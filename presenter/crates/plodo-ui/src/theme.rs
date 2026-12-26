@@ -86,6 +86,7 @@ impl Rgba {
             0x4A4A4A => 0xE5E8F5, // text
             0x363636 => 0xF5F6FC, // strong text
             0x7A7A7A => 0xA3AACB, // muted
+            0x6E6E73 => 0xA3AACB, // placeholder
             0x86868B => 0x9AA1C4, // footnote
             0xDBDBDB => 0x2A2A78, // border
             0xB5B5B5 => 0x3D3D8C, // switch off, hover border
@@ -162,6 +163,8 @@ pub struct Colors {
     pub muted: Rgba,
     /// Footnote text (equals `switch_off`).
     pub footnote: Rgba,
+    /// Placeholder of an empty input or select.
+    pub placeholder: Rgba,
     /// Focus ring: secondary at 25 %.
     pub focus_ring: Rgba,
     /// Switch focus glow: primary at 80 %.
@@ -287,6 +290,8 @@ const BORDER: Rgba = Rgba::rgb(0xDBDBDB);
 const GREY_LIGHT: Rgba = Rgba::rgb(0xB5B5B5);
 /// Footnotes over a translucent surface need more contrast than `GREY_LIGHT`.
 const FOOTNOTE: Rgba = Rgba::rgb(0x86868B);
+/// Placeholder text has to be read: 4.5 to 1 on a card (the grey of `GREY_LIGHT` is for borders and tracks).
+const PLACEHOLDER: Rgba = Rgba::rgb(0x6E6E73);
 const TEXT: Rgba = Rgba::rgb(0x4A4A4A);
 
 /// The one theme (light only).
@@ -310,6 +315,7 @@ pub const T: Theme = Theme {
         border: BORDER,
         muted: Rgba::rgb(0x7A7A7A),
         footnote: FOOTNOTE,
+        placeholder: PLACEHOLDER,
         focus_ring: Rgba::with_alpha(0, 0, 205, 0.25),
         switch_glow: Rgba::with_alpha(6, 6, 79, 0.8),
     },
