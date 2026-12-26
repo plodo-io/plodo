@@ -8,7 +8,7 @@ const ALONG: usize = 128;
 const DEPTH: usize = 96;
 
 /// Peak opacity of the rim and of the bloom, for one reaction's glow. The slide comes first.
-pub const RIM: f32 = 0.66;
+pub const RIM: f32 = 0.33;
 pub const BLOOM: f32 = 0.29;
 /// The side of the screen a band lies on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
