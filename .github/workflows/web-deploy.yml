@@ -2,7 +2,7 @@
 # Every push to master that touches web/ runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
 # once approved it deploys the same commit that QA just passed. The run's summary page says which commit and pull request that is, and
-# a newer run cancels an older one that still waits for approval. A web deploy is NOT a GitHub release and creates no tag: the releases of
+# a newer run cancels an older production job, whether it waits for approval or is already deploying. A web deploy is NOT a GitHub release and creates no tag: the releases of
 # this repository are the presenter app only (the Worker serves its downloads from the latest one, `/v1/app/latest`, which both smoke
 # tests check). The version a build reports is the commit it was built from.
 # Needs, in each of the environments `qa` and `production`, the secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit on the account,
@@ -200,7 +200,7 @@ jobs:
       url: https://www.plodo.io
     concurrency:
       group: web-deploy-production
-      # The newest commit is the one to ship: it replaces an older one that still waits for approval.
+      # The newest commit is the one to ship: it cancels an older one, waiting for approval or already deploying.
       cancel-in-progress: true
     defaults:
       run:

@@ -7,7 +7,8 @@
 #   2. macOS (Apple silicon) and Windows are built.
 #   3. `publish v<version>` waits for a reviewer's approval (GitHub environment `presenter-release`): "Review deployments" on the run
 #      page. Approved, it signs the update manifest and creates the GitHub release `v<version>`, which creates the tag.
-# Running it again while a release waits for approval cancels the older run: only the newest can be approved.
+# Running it again cancels the older run, whether it waits for approval or is already building or publishing, and even when the new
+# run then refuses (presenter-ci not finished).
 # Nobody tags anything. Nothing is released by merging.
 #
 # The release is the repository's "latest" one and has:
@@ -59,7 +60,7 @@ on:
 permissions:
   contents: read
 
-# One release at a time, and the newest wins: a second "Run workflow" replaces one that still waits for approval. Dry runs have
+# One release at a time, and the newest wins: a second "Run workflow" cancels the earlier run at whatever step it is. Dry runs have
 # their own group per branch.
 concurrency:
   group: presenter-release-${{ (github.event_name == 'pull_request' || inputs.dry_run) && github.ref || 'publish' }}
@@ -100,7 +101,7 @@ jobs:
           value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/plan.txt"; }
           version="$(value version)"; run="$(value run)"; publish="$(value publish)"
           # A dry run always builds and never publishes.
-          if [[ "$DRY_RUN" == true ]]; then run=true; publish=false; fi
+          if [[ "$DRY_RUN" == true ]]; then run=true; publish=false; version=0.0.0-test; fi
           # semver: 2.0.0, 2.1.0-beta.1
           grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$version" || { echo "not a version: $version"; exit 1; }
           {

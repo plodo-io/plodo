@@ -39,9 +39,9 @@ With the app:
   (2026-12-26), and with it the early build against Rune's `dev` branch.
 - The on-demand `presenter-release` (2026-12-26): its scripts were run locally against this repository and pull requests run the builds
   as a dry run; a real release started by hand has not been made yet.
-- The restored layout, edge glow and screen at start-up (fixed 2026-12-26: they were dropped when the settings were read before the
-  overlay's handler was registered). A debug run on macOS showed the commands arriving; how they look on screen at launch, above
-  all on a second monitor, has not been looked at.
+- The restored layout and edge glow at start-up (fixed 2026-12-26: they were dropped when the settings were read before the
+  overlay's handler was registered; the saved screen was re-sent by the screen list and was not lost). A debug run on macOS showed
+  the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
 - macOS signing with a Developer ID and notarization (no credentials).
 
