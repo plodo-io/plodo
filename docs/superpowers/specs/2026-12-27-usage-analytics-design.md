@@ -141,7 +141,7 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 | Static assets lose `ctx.access` | The stats Worker has no assets and no Vite plugin | Config test |
 | Script injected through a stored value | Every value escaped; no JavaScript; CSP `default-src 'none'` with the style's hash | Tests; tried locally |
 | Cached or framed page | `private, no-store`, `frame-ancestors 'none'`, `noindex`, HSTS | Tests |
-| SQL injection | Bound parameters only; ranges from a fixed list; the page runs one SELECT | Tests; review |
+| SQL injection | Bound parameters only; ranges from a fixed list; the page runs two constant SELECTs | Tests; review |
 | Cross-site request | GET only, nothing on the page changes anything | Test (405) |
 | Attacker text reaches totals | Reaction and option dims only from the fixed list or `other` | Tests |
 | Flood inflates cost | Junk that never connects writes nothing; a session flushes at most once a minute; zone rule | See below |
@@ -152,7 +152,7 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 | Address in logs | Stats Worker: invocation logs off; it logs no identity | Config test |
 
 **Accepted:**
-- D1 has no read-only binding that we found, so the page's Worker could write; its code does one SELECT and the daily job's writes.
+- D1 has no read-only binding that we found, so the page's Worker could write; its code does two constant SELECTs and the daily job's writes.
 - A compromised `plodo-web` could change the totals. They are anonymous and not money.
 - **Cost of a scripted flood (estimate from the plan, not measured):** the flood is bounded by request volume, not per address:
   sessions live up to 30 days and one address can keep many of them active. A fake session writes about 31 D1 rows at most to
