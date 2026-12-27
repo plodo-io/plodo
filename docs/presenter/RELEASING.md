@@ -56,13 +56,13 @@ One workflow, `presenter` (`.github/workflows/presenter.yml`), takes a change fr
 
 1. Open the run. Its summary names the version and the pull requests in it (`ci/release-summary.sh`). The signed files are its
    artifacts, to try first.
-2. *Review deployments*, tick what to publish, and approve: `presenter-release` (the GitHub release), and when switched on
-   `microsoft-store` and `mac-app-store`. They publish side by side, so one store can succeed while another fails.
+2. *Review deployments* and approve `presenter-release` (the GitHub release). When the stores are switched on, `microsoft-store` and
+   `mac-app-store` then ask together. They follow the GitHub release because it is what takes the version number.
 3. `publish` signs `latest.json`, writes `downloads.json` and creates the release `v<version>` as *latest*; that creates the tag at
    the commit that was built. The Worker's `/v1/app/latest` shows it within a minute (60 s cache), and the next check of an
    installed app finds it.
 
-A newer run that gets as far as asking for approval cancels older runs still waiting; an approved run is never cancelled. A run waits
+A newer run that gets as far as asking for approval cancels older runs whose GitHub release was not approved. A run waits
 30 days at most. If you approve an older run while a newer one is building, the newer one stops because its version number is taken:
 *Actions, presenter, Run workflow* on `master` builds it again. The same button rebuilds after 30 days.
 
@@ -79,7 +79,7 @@ Back the key file up and delete it from the disk. **If the private key is lost, 
 anybody can sign an update.**
 
 Dry run: *Actions, presenter, Run workflow* with *Dry run* ticked, on any branch, builds everything, macOS included, and uploads it
-as workflow artifacts; nothing is signed with real keys or published.
+as workflow artifacts; nothing is published. On `master` it signs with the real Windows and Apple keys when they are set up.
 
 ## Microsoft Store
 
@@ -147,7 +147,7 @@ where Smart App Control is off.
 
 ### Then: publishing from CI
 
-Off until `MS_STORE_PUBLISH` is `true`. Then job `Microsoft Store` is offered for approval beside the GitHub release, and submits the same version with the `msstore` CLI, replacing the packages in the submission.
+Off until `MS_STORE_PUBLISH` is `true`. Then job `Microsoft Store` waits for your approval after the GitHub release, and submits the same version with the `msstore` CLI, replacing the packages in the submission.
 
 1. Partner Center, *Account settings*: associate your Microsoft Entra tenant, then *User management*, add a Microsoft Entra
    application with the role **Manager**. Note its tenant ID and client ID and make a client secret (it expires; put the date in
@@ -210,7 +210,7 @@ joins the two architectures and refuses a binary with the updater or a private A
 
 ### Each release
 
-Job `Mac App Store` is offered for approval beside the GitHub release; approved, it signs the app and uploads it. The build number
+Job `Mac App Store` waits for your approval after the GitHub release; approved, it signs the app and uploads it. The build number
 is the release's version, so a version can be uploaded once. Submitting for review stays yours: in App Store Connect pick the
 build, check the listing ([`STORE-LISTING.md`](STORE-LISTING.md)) and submit. Try it through TestFlight first: it is the first
 place the app runs with Apple's signature and profile.

@@ -4,15 +4,16 @@
 #   A pull request that changes this workflow or the packaging also builds the Windows files as a rehearsal (nothing published).
 # MERGE TO MASTER: the same tests, and the release is built: one macOS job (release files, Mac App Store app, then the macOS tests)
 #   beside the Windows jobs, then signing. With nothing new in the app since the last release, only the tests run.
-# TO RELEASE: open that run, "Review deployments", tick what to publish (`presenter-release` = the GitHub release,
-#   `microsoft-store`, `mac-app-store`) and approve. What is published is what that run built. Nothing is released without it.
-#   - A newer run that gets as far as this cancels older runs still waiting for approval. An approved one is never cancelled.
+# TO RELEASE: open that run, "Review deployments", approve `presenter-release` (the GitHub release). Then the stores that are switched
+#   on (`microsoft-store`, `mac-app-store`) ask together. What is published is what that run built. Nothing is released without it.
+#   - A newer run that gets as far as this cancels older runs whose GitHub release was not approved.
 #   - A run waits 30 days at most. For a new build of master (also after another run has taken its version number):
 #     Actions, presenter, "Run workflow".
 # The version is the major.minor line of presenter/Cargo.toml plus the next patch number (presenter/ci/next-version.sh); it is
 # written to the run's summary with the pull requests in it. Nobody tags anything.
 #
-# Dry run (everything built, macOS included, nothing signed with real keys or published): "Run workflow" with "Dry run", any branch.
+# Dry run (everything built, macOS included, nothing published): "Run workflow" with "Dry run". On master it signs with the real
+# Windows and Apple keys when they are set up; on a branch it does not.
 #
 # The release is the repository's "latest" one and has:
 #   latest.json     the signed update manifest. The app reads it from `releases/latest/download/latest.json` (its own updater,
@@ -172,12 +173,12 @@ jobs:
             presenter/ci/release-summary.sh "$version" "$sha" >> "$GITHUB_STEP_SUMMARY"
             [[ "$publish" == true ]] || echo $'\n**Dry run or no signing key: nothing will be published.**' >> "$GITHUB_STEP_SUMMARY"
             if [[ "$publish" == true && "$MS_STORE_PUBLISH" == true ]]; then
-              echo $'\nMicrosoft Store: version '"$store_version"' is offered for approval beside the GitHub release.' >> "$GITHUB_STEP_SUMMARY"
+              echo $'\nMicrosoft Store: version '"$store_version"' will be offered for approval after the GitHub release.' >> "$GITHUB_STEP_SUMMARY"
             else
               echo $'\nMicrosoft Store: **skipped** (a dry run, or MS_STORE_PUBLISH is not `true`). The package is the artifact `store-msix`.' >> "$GITHUB_STEP_SUMMARY"
             fi
             if [[ "$publish" == true && "$MAC_STORE_PUBLISH" == true ]]; then
-              echo $'\nMac App Store: version '"$store_version"' is offered for approval beside the GitHub release.' >> "$GITHUB_STEP_SUMMARY"
+              echo $'\nMac App Store: version '"$store_version"' will be offered for approval after the GitHub release.' >> "$GITHUB_STEP_SUMMARY"
             else
               echo $'\nMac App Store: **skipped** (a dry run, or MAC_STORE_PUBLISH is not `true`). The app is the artifact `store-mac`.' >> "$GITHUB_STEP_SUMMARY"
             fi
@@ -220,6 +221,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: screens-ubuntu-24.04
           path: ${{ runner.temp }}/screens/
           if-no-files-found: warn
@@ -259,10 +261,10 @@ jobs:
     # One at a time on master, and a running one is not cancelled: its runner was waited for. Of the runs that wait behind it, only
     # the newest is kept.
     concurrency:
-      group: presenter-build-mac-${{ github.ref }}
+      group: presenter-build-mac-${{ github.ref }}-${{ inputs.dry_run && 'dry' || 'release' }}
       cancel-in-progress: false
     outputs:
-      store: ${{ steps.macstore.outcome }}
+      store: ${{ steps.storeupload.outcome }}
     defaults:
       run:
         shell: bash
@@ -304,6 +306,7 @@ jobs:
           ls -l "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: bundle-macos-arm64
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
@@ -341,9 +344,11 @@ jobs:
           echo "::warning::the Mac App Store app was not built; the GitHub release is not affected."
           echo "Mac App Store: **the app was not built** (see the macOS build)." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: storeupload
         if: ${{ steps.macstore.outcome == 'success' }}
         continue-on-error: true
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: store-mac
           path: ${{ runner.temp }}/macstore/out/
           if-no-files-found: error
@@ -374,6 +379,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: screens-macos-latest
           path: ${{ runner.temp }}/screens/
           if-no-files-found: warn
@@ -420,11 +426,13 @@ jobs:
         if: ${{ needs.plan.outputs.sign != 'none' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: rune-windows
           path: ~/.cargo/bin/rune.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: bundle-windows-x64
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
@@ -469,6 +477,7 @@ jobs:
           ./presenter/ci/sign-windows.ps1 -File "$env:RUNNER_TEMP\signed\plodo.exe" -Rehearsal:($env:REHEARSAL -eq 'true')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: signed-exe
           path: ${{ runner.temp }}/signed/plodo.exe
           if-no-files-found: error
@@ -509,6 +518,7 @@ jobs:
           ls -l "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: unsigned-setup
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
@@ -709,6 +719,7 @@ jobs:
           & "$bin\makeappx.exe" pack /d $stage /p "$env:RUNNER_TEMP\msix\plodo-$env:VERSION-x64.msix" /o
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: store-msix
           path: ${{ runner.temp }}/msix/
           if-no-files-found: error
@@ -727,6 +738,7 @@ jobs:
         run: cargo install --quiet --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true # a re-run of a failed job uploads it again
           name: rune-update-sign
           path: /home/runner/.cargo/bin/rune-update-sign
           if-no-files-found: error
@@ -757,13 +769,17 @@ jobs:
           refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")"
           [[ -z "$refs" || "$refs" == "$SHA" ]] || { echo "::error::$TAG was released from another commit. Run the workflow again."; exit 1; }
       - name: Cancel older runs that still wait for approval
-        # `waiting` is a run with nothing left but approvals: a run that is publishing is `in_progress` and is left alone.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run list --repo "$GITHUB_REPOSITORY" --workflow presenter.yml --branch master --status waiting --limit 20 \
             --json databaseId,number --jq ".[] | select(.number < $GITHUB_RUN_NUMBER) | .databaseId" |
-            while read -r id; do gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; done
+            while read -r id; do
+              # Only a run whose GitHub release is still unapproved. One that released and waits for a store keeps waiting.
+              unapproved="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '[.jobs[] | select((.name | startswith("publish ")) and .status == "waiting")] | length')"
+              if [[ "$unapproved" != 0 ]]; then gh run cancel "$id" --repo "$GITHUB_REPOSITORY" || true; fi
+            done
 
   publish:
     name: publish v${{ needs.plan.outputs.version }}
@@ -832,31 +848,20 @@ jobs:
 
   store:
     name: Microsoft Store
-    needs: [plan, msix, ready]
+    needs: [plan, msix, publish]
     # Off until the owner has submitted the app by hand once (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
     if: >-
-      ${{ !cancelled() && needs.ready.result == 'success' && needs.msix.result == 'success' && vars.MS_STORE_PUBLISH == 'true' }}
+      ${{ !cancelled() && needs.publish.result == 'success' && needs.msix.result == 'success' && vars.MS_STORE_PUBLISH == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
     # The Partner Center credentials live here and nowhere else. No checkout, and no cargo or npm code runs in this job.
     environment:
       name: microsoft-store
-    permissions:
-      contents: read
+    permissions: {}
     env:
       STORE_PRODUCT_ID: 9NFRDGCV70TZ
     steps:
-      - name: Is the version number still free?
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.plan.outputs.version }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        shell: bash
-        run: |
-          # A release tag points at the commit it was built from: the same commit may go on (a store after the GitHub release).
-          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")"
-          [[ -z "$refs" || "$refs" == "$SHA" ]] || { echo "::error::$TAG was released from another commit. Run the workflow again."; exit 1; }
       - name: Are the credentials there?
         id: creds
         shell: bash
@@ -916,11 +921,11 @@ jobs:
 
   mac-store:
     name: Mac App Store
-    needs: [plan, build-mac, ready]
+    needs: [plan, build-mac, publish]
     # Off until the owner has the certificates, the profile and the App Store Connect record (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
     if: >-
-      ${{ !cancelled() && needs.ready.result == 'success' && needs.build-mac.outputs.store == 'success' && vars.MAC_STORE_PUBLISH == 'true' }}
+      ${{ !cancelled() && needs.publish.result == 'success' && needs.build-mac.outputs.store == 'success' && vars.MAC_STORE_PUBLISH == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     cache-mode: none
@@ -935,16 +940,6 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Is the version number still free?
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: v${{ needs.plan.outputs.version }}
-          SHA: ${{ needs.plan.outputs.sha }}
-        shell: bash
-        run: |
-          # A release tag points at the commit it was built from: the same commit may go on (a store after the GitHub release).
-          refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")"
-          [[ -z "$refs" || "$refs" == "$SHA" ]] || { echo "::error::$TAG was released from another commit. Run the workflow again."; exit 1; }
       - name: Are the credentials there?
         id: creds
         env:
