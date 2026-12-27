@@ -10,7 +10,8 @@ kept with its own time; totals are queries over events.
 Legislation is the only limit; plodo's earlier own rules do not bind. **Collect as much as possible without consent now; add more
 with consent later** (issue #110, a separate plan).
 
-- This plan adds **no new request, header, cookie or storage** in the app or the site. It records what already reaches our server.
+- This plan adds **no new header, cookie or storage** in the app or the site. It records what already reaches our server, with one
+  addition: download buttons pass through our server (`/go/*`) on their way to the file, so that clicks can be counted.
 - **Legal position (a judgement, not legal advice):** ePrivacy article 5(3) and the Danish guidance (statistics need consent),
   read strictly, reach server-side statistics too: most for page loads, country, device and referrer, which are read from request
   details for statistics. Basis: GDPR legitimate interest (article 6(1)(f)). The owner accepts this grey area.
@@ -34,11 +35,11 @@ Every event carries `$geoip_disable` and, for sessions, `session` (a random anal
 | `presenter_disconnected`, `session_reconnected` | | session object |
 | `join` | `participant`, `country`, `device`, `os`, `browser`, `language` | session object |
 | `reaction` | `participant`, `emoji` (listed or `other`) | session object |
-| `session_ended` | `reason` (`host`, `expired`), `duration_seconds` since start; only for started sessions | session object |
+| `session_ended` | `reason` (`host`, `expired`), `duration_seconds` since start, `reactions_dropped`; only for started sessions | session object |
 | `page_load` (`/`) | `country`, `device`, `os`, `browser`, `language`, `referrer_host`, `utm_source`, `utm_medium`, `utm_campaign` | Worker |
 | `download_click` | `target` (`macos`, `windows`), `country`, `device`, `os`, `referrer_host` | Worker |
 | `video_played` | `country`, `device` | Worker |
-| `latest_requested` | `from` (`app`: it has started; `site`), `app_version`, `country` | Worker |
+| `latest_requested` | `from` (`app`: an install that cannot update itself asked for a version; `site`: the download buttons loaded), `app_version`, `country` | Worker |
 | `download_total` | `asset`, `version`, `total` so far | collector, from GitHub |
 | `cloudflare_day` | `metric`, `host`, `status`, `count` | collector |
 
@@ -47,8 +48,8 @@ PostHog's "unique users" means sessions (or single requests), not people.
 
 ## Parts
 - **`plodo-web`:** builds the events. The session object holds them **in memory** and sends a batch every 10 seconds or 200 events;
-  a deploy or crash can lose up to 10 seconds. Failed batches are retried, the buffer is capped, and nothing delays or breaks the
-  service. Without the `POSTHOG_TOKEN` secret nothing is sent (QA, tests).
+  a deploy or crash can lose up to 10 seconds. One send runs at a time; a failed batch is retried after a growing delay and dropped after three attempts;
+  the buffer is capped; at most 20,000 reactions are recorded per session; nothing delays or breaks the service. Without the `POSTHOG_TOKEN` secret nothing is sent (QA, tests).
 - **The site is hash-routed**, so the server sees only `/`: join, privacy and marketing loads cannot be told apart. Compare with
   `join`. There are no visitors or visits.
 - **Download buttons** go through `/go/macos` and `/go/windows`, which redirect to the file. Clicks on GitHub's own pages are not seen.
@@ -61,7 +62,7 @@ Cloudflare monitors, Bot Fight Mode off, Network Error Logging off: `2026-12-27-
 App Privacy answers (now also Coarse Location) and store description change **before** collection starts.
 
 ## Limits
-A scripted flood can use up the month's events (collection stops, the service does not). No comparison beyond retention. Data
+A scripted flood can use up the month's events (collection stops, the service does not; the account has no card or a billing limit of 0, else it is charged). Running app installs are best read from the `update_check` download total: a normal build checks GitHub, not us. No comparison beyond retention. Data
 leaves Cloudflare. `video_played` is approximate. Bots are included, marked `device: bot` where recognised.
 
 ## Not in this plan

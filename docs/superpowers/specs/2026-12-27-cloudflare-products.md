@@ -69,8 +69,8 @@ each preview before saving. Start at `> 2`: traffic is small, and an outage seen
    `SELECT COUNT(*) AS value FROM events.workersInvocations WHERE accountTag = '<id>' AND scriptName = 'plodo-web' AND status NOT IN ('success', 'clientDisconnected', 'responseStreamDisconnected')`
 2. **Server errors**, `> 2`:
    `SELECT COUNT(*) AS value FROM events.httpRequests WHERE accountTag = '<id>' AND clientRequestHttpHost IN ('www.plodo.io', 'api.plodo.io') AND edgeResponseStatus >= 500`
-3. **Stats job failed**, `> 2`: Manual mode (the query has its own 2-hour range), execution interval 15 minutes, repeat notification
-   24 h. The range is longer than the interval, so the three nightly tries always fall in one window.
+3. **Collector failed**, `> 0`: Manual mode (the query has its own 2-hour range), execution interval 15 minutes, repeat notification
+   24 h. The range is longer than the interval, so a nightly try cannot fall between two checks.
    `SELECT COUNT(*) AS value FROM events.workersInvocations WHERE accountTag = '<id>' AND scriptName = 'plodo-collector' AND timestamp >= NOW() - INTERVAL '2' HOUR AND status != 'success'`
 
 They fire on failing requests. None notices a site that nobody is reaching, or a job that never starts; the page's "last successful run" shows the latter.
