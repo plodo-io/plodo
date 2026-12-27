@@ -89,6 +89,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             CREDITS_LICENSES,
             CREDITS_LICENSES_URL,
         ),
+        link_row(
+            "settings-link-privacy",
+            st::SETTINGS_PRIVACY_LINK,
+            st::SETTINGS_PRIVACY_URL,
+        ),
     ];
     if s.support_link {
         rows.insert(

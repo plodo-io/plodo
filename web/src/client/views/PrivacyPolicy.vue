@@ -22,13 +22,13 @@
               <p>We set no tracking cookies. The site may keep a marker in your browser's session storage so that it reloads only once after an update. The site loads a font from Google Fonts, so your browser sends your IP address to Google when it fetches it.</p>
 
               <h2>In the presenter app</h2>
-              <p>Settings are saved on your computer, and the key to your running session in your system's keychain or credential store. To look for and download updates the app contacts GitHub, which then sees your IP address.</p>
+              <p>Settings are saved on your computer, and the key to your running session in your system's keychain or credential store. To look for and download updates, the app downloaded from plodo.io or GitHub contacts GitHub, which then sees your IP address. Versions installed from an app store are updated by the store and do not.</p>
 
               <h2>Why, and your rights</h2>
               <p>We process this data to provide the service you ask for and to keep it secure (GDPR article 6(1)(b) and (f)). Cloudflare, Google and GitHub may process data outside the EU under their own safeguards. You may ask for access, correction or deletion, and you may complain to the Danish Data Protection Agency (Datatilsynet).</p>
 
               <h2>Contact</h2>
-              <p>Open an issue on <a href="https://github.com/plodo-io/plodo/issues">GitHub</a>. Issues are public, so do not include personal information.</p>
+              <p>Email <a href="mailto:hello@thinkability.dk">hello@thinkability.dk</a>. Bugs and ideas are also welcome as <a href="https://github.com/plodo-io/plodo/issues">issues on GitHub</a>, which are public.</p>
 
               <p><a href="/third-party-licenses.txt" target="_blank">Third-party licences</a></p>
             </div>

@@ -22,6 +22,7 @@
           <a href="#/terms">Terms</a>
           <a href="https://github.com/plodo-io/plodo">Source on GitHub</a>
           <a href="https://github.com/plodo-io/plodo/issues">Send feedback</a>
+          <a href="mailto:hello@thinkability.dk">Contact</a>
         </nav>
         <p class="colophon">
           Built in

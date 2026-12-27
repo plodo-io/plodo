@@ -64,6 +64,10 @@ pub const SETTINGS_SCREEN_LABEL: &str = "Celebration screen";
 pub const SETTINGS_ISSUE_BUTTON: &str = "Report a bug or idea";
 /// Target of the issue button.
 pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/new";
+/// The row about data: Apple asks for the privacy policy to be reachable from inside the app.
+pub const SETTINGS_PRIVACY_LINK: &str = "Privacy policy";
+/// Target of [`SETTINGS_PRIVACY_LINK`].
+pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/#/privacy";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.

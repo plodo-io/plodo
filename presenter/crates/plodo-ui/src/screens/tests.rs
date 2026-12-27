@@ -428,6 +428,7 @@ fn screens_links_take_focus_and_open() {
             "settings-link-licenses",
             crate::screens::settings::CREDITS_LICENSES_URL,
         ),
+        ("settings-link-privacy", st::SETTINGS_PRIVACY_URL),
     ] {
         let mut state = State::new();
         apply(&mut state, Intent::GoTab(Route::Settings));
