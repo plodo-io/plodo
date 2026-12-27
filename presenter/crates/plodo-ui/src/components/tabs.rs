@@ -34,6 +34,9 @@ pub const BAR_TOP: f32 = 8.0;
 /// Space between the capsule and a segment.
 const SEGMENT_INSET: f32 = 3.0;
 
+/// Fill of the selected segment in dark appearance (the light one is white).
+pub(crate) const SELECTED_DARK: (u8, u8, u8, u8) = (42, 42, 150, 255);
+
 /// One segment of the control: icon, label and the optional tag; the selected one is a white pill.
 fn tab<S: 'static>(
     key: String,
@@ -71,7 +74,7 @@ fn tab<S: 'static>(
         .child(label);
     if selected {
         r = r
-            .fill(glass::ink((255, 255, 255, 235), (99, 99, 104, 255)))
+            .fill(glass::ink((255, 255, 255, 235), SELECTED_DARK))
             .box_shadow(Shadow {
                 x: 0.0,
                 y: 1.0,

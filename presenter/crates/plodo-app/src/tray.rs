@@ -66,11 +66,11 @@ fn action(id: &'static str, label: impl Into<String>, enabled: bool) -> MenuItem
     }
 }
 
-/// The tray menu for an update state: Toggle plodo; the update item; the disabled version item;
-/// a separator; Quit.
+/// The tray menu: Toggle plodo; the update item for an update state (`None` in a store build, which has none); the
+/// disabled version item; a separator; Quit.
 #[must_use]
-pub fn menu_items(update: &UpdateMenuState, version: &str) -> Vec<MenuItem> {
-    let update_item = match update {
+pub fn menu_items(update: Option<&UpdateMenuState>, version: &str) -> Vec<MenuItem> {
+    let update_item = update.map(|state| match state {
         UpdateMenuState::Idle | UpdateMenuState::UpToDate => {
             action(ID_UPDATE, "Check for updates", true)
         }
@@ -82,14 +82,15 @@ pub fn menu_items(update: &UpdateMenuState, version: &str) -> Vec<MenuItem> {
         UpdateMenuState::Downloading(None) => action(ID_UPDATE, "Downloading update...", false),
         UpdateMenuState::Ready(v) => action(ID_UPDATE, format!("Restart to update to v{v}"), true),
         UpdateMenuState::Failed => action(ID_UPDATE, "Update failed - check again", true),
-    };
-    vec![
-        action(ID_TOGGLE, "Toggle plodo", true),
-        update_item,
+    });
+    let mut items = vec![action(ID_TOGGLE, "Toggle plodo", true)];
+    items.extend(update_item);
+    items.extend([
         action(ID_VERSION, format!("plodo v{version}"), false),
         MenuItem::Separator,
         action(ID_QUIT, "Quit", true),
-    ]
+    ]);
+    items
 }
 
 /// The tray icon: on macOS the black template image (1x and 2x; the menu bar tints it for light and dark),
@@ -230,7 +231,7 @@ mod tests {
 
     #[test]
     fn menu_converts_to_rune_items() {
-        let model = menu_items(&UpdateMenuState::Idle, "2.0.0");
+        let model = menu_items(Some(&UpdateMenuState::Idle), "2.0.0");
         let rune = to_rune(&model);
         assert_eq!(rune.len(), model.len());
         assert!(matches!(rune[3], TrayItem::Separator));
@@ -314,11 +315,24 @@ mod tests {
             (UpdateMenuState::Failed, "Update failed - check again", true),
         ];
         for (state, label, enabled) in cases {
-            let items = menu_items(&state, "2.0.0");
+            let items = menu_items(Some(&state), "2.0.0");
             assert_eq!(items[1], action(ID_UPDATE, label, enabled), "{state:?}");
             // The version item is always there and never pickable.
             assert_eq!(items[2], action(ID_VERSION, "plodo v2.0.0", false));
         }
+    }
+
+    #[test]
+    fn a_menu_without_an_updater_has_no_update_item() {
+        assert_eq!(
+            menu_items(None, "2.0.0"),
+            [
+                action(ID_TOGGLE, "Toggle plodo", true),
+                action(ID_VERSION, "plodo v2.0.0", false),
+                MenuItem::Separator,
+                action(ID_QUIT, "Quit", true),
+            ]
+        );
     }
 
     #[test]

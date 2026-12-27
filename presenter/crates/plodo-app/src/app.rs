@@ -1,5 +1,7 @@
 //! The app: `run()` follows plan 4.2: the one update and installer entry call,
 //! single instance, then the app (window, tray, hide-to-tray).
+//!
+//! Without the feature `self-update` (a store build) there is no updater: no entry call, no installer step, no tray item.
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -13,6 +15,7 @@ use rune::{
     App, AppHandle, AppSpec, CloseResponse, Display, Tray, TrayEvent, TraySpec, Tx, WakeKey,
     WindowOptions,
 };
+#[cfg(feature = "self-update")]
 use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 
 use crate::effects::dispatch;
@@ -49,8 +52,10 @@ static APP: OnceLock<AppHandle<State>> = OnceLock::new();
 /// The live tray, once `start_tray` made it (never in a headless run).
 static TRAY: OnceLock<Arc<Mutex<Option<Tray>>>> = OnceLock::new();
 
-/// What the tray item `tray::ID_UPDATE` runs; none until the update task sets one.
+#[cfg(feature = "self-update")]
 type UpdateAction = Arc<dyn Fn() + Send + Sync>;
+/// What the tray item `tray::ID_UPDATE` runs; none until the update task sets one.
+#[cfg(feature = "self-update")]
 static UPDATE_ACTION: Mutex<Option<UpdateAction>> = Mutex::new(None);
 
 /// Set once the quit path has written what is pending.
@@ -67,11 +72,13 @@ thread_local! {
 }
 
 /// Sets what the tray item `tray::ID_UPDATE` runs. Callable from any thread, at any time.
+#[cfg(feature = "self-update")]
 pub fn set_tray_update_action(action: Box<dyn Fn() + Send + Sync>) {
     *UPDATE_ACTION.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::from(action));
 }
 
 /// Runs the action of `slot`, if one is set. The lock is not held while it runs.
+#[cfg(feature = "self-update")]
 fn run_update_action(slot: &Mutex<Option<UpdateAction>>) {
     let action = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(action) = action {
@@ -81,6 +88,7 @@ fn run_update_action(slot: &Mutex<Option<UpdateAction>>) {
 
 /// Replaces the menu of the tray. Callable from any thread; does nothing before the tray exists
 /// and in a headless run.
+#[cfg(feature = "self-update")]
 pub fn set_tray_menu(items: &[tray::MenuItem]) {
     let Some(slot) = TRAY.get() else { return };
     if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -361,6 +369,12 @@ fn toggle_window(
     }
 }
 
+/// The tray menu before anything is known.
+fn startup_menu() -> Vec<tray::MenuItem> {
+    let update = cfg!(feature = "self-update").then_some(UpdateMenuState::Idle);
+    tray::menu_items(update.as_ref(), env!("CARGO_PKG_VERSION"))
+}
+
 /// Creates the tray; `None` (reported on stderr) when the OS offers none.
 fn start_tray(app: &AppHandle<State>, ready: &Arc<AtomicBool>) -> Option<Arc<Mutex<Option<Tray>>>> {
     let icon = match crate::tray::icon(TRAY_ICON_PNG) {
@@ -370,7 +384,7 @@ fn start_tray(app: &AppHandle<State>, ready: &Arc<AtomicBool>) -> Option<Arc<Mut
             return None;
         }
     };
-    let menu = tray::menu_items(&UpdateMenuState::Idle, env!("CARGO_PKG_VERSION"));
+    let menu = startup_menu();
     let spec = TraySpec::new(APP_ID, view::APP_NAME, icon)
         .tooltip(view::APP_NAME)
         .menu(tray::to_rune(&menu));
@@ -387,6 +401,7 @@ fn start_tray(app: &AppHandle<State>, ready: &Arc<AtomicBool>) -> Option<Arc<Mut
         TrayEvent::Activate { token } => toggle_window(&app, &ready, rect_of(), token),
         TrayEvent::Menu(id) => match id.as_str() {
             tray::ID_TOGGLE => toggle_window(&app, &ready, rect_of(), None),
+            #[cfg(feature = "self-update")]
             tray::ID_UPDATE => run_update_action(&UPDATE_ACTION),
             tray::ID_QUIT => quit(&app),
             _ => {}
@@ -419,10 +434,11 @@ pub struct Install {
 type Installer = (&'static str, fn(&Install));
 
 /// The order `run` calls them in.
-const INSTALLERS: [Installer; 6] = [
+const INSTALLERS: &[Installer] = &[
     ("log", log::install),
     ("persist", crate::persist::install),
     ("net", crate::net::install),
+    #[cfg(feature = "self-update")]
     ("update", crate::update::install),
     ("overlay_wire", crate::overlay_wire::install),
     // Last: what it reads goes to the handlers the steps above register.
@@ -436,12 +452,10 @@ fn install_in_order(ctx: &Install, steps: &[Installer]) {
     }
 }
 
-/// Runs the app: the entry point of the `plodo` binary.
-pub fn run() {
-    log::init_early();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    // 1. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2). On
-    //    Windows the host config carries the product (R5-3); it needs rune-update's `win-install`.
+/// Answers the arguments of the installer and of the updater's apply and supervisor processes; those end here. On Windows
+/// the host config carries the product (R5-3); it needs rune-update's `win-install`.
+#[cfg(feature = "self-update")]
+fn run_self_update_entry() {
     let host = ApplyHostConfig::new(data_dir);
     #[cfg(windows)]
     let host = host.with_windows(|| rune_update::windows::supervisor::SupervisorConfig {
@@ -449,6 +463,15 @@ pub fn run() {
         ..Default::default()
     });
     run_if_asked_with(host);
+}
+
+/// Runs the app: the entry point of the `plodo` binary.
+pub fn run() {
+    log::init_early();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // 1. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2).
+    #[cfg(feature = "self-update")]
+    run_self_update_entry();
     // `--list-scenes` is answered here, one name per line (Rune's own answer is JSON).
     if args.iter().any(|a| a == "--list-scenes") {
         print!("{}", scenes::list());
@@ -472,7 +495,7 @@ pub fn run() {
             data_dir: data_dir(),
             headless: tooling,
         },
-        &INSTALLERS,
+        INSTALLERS,
     );
     crate::overlay_wire::attach(&mut app);
     let on_ready_flag = ready.clone();
@@ -523,6 +546,18 @@ mod tests {
     fn app_restores_only_after_every_handler_is_registered() {
         let names: Vec<_> = INSTALLERS.iter().map(|(name, _)| *name).collect();
         assert_eq!(names.last(), Some(&"restore"), "{names:?}");
+    }
+
+    /// A store build (`--no-default-features`) has nothing of the self-updater: the store updates the app.
+    #[test]
+    fn app_updates_itself_only_with_the_feature() {
+        let own = cfg!(feature = "self-update");
+        let installed = INSTALLERS.iter().any(|(name, _)| *name == "update");
+        assert_eq!(installed, own, "the update installer");
+        let item = startup_menu()
+            .iter()
+            .any(|i| matches!(i, tray::MenuItem::Action { id, .. } if *id == tray::ID_UPDATE));
+        assert_eq!(item, own, "the update item of the tray");
     }
 
     #[test]

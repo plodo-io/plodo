@@ -7,7 +7,9 @@ static PINNED: AtomicBool = AtomicBool::new(false);
 /// How many dialogs are open: a pinned window would hide them.
 static HELD: AtomicUsize = AtomicUsize::new(0);
 
-/// Takes a pinned window down while a dialog is open (`true`), and puts it back when the dialog closes.
+/// Takes a pinned window down while a dialog is open (`true`), and puts it back when the dialog closes. The only dialogs
+/// are the updater's.
+#[cfg(any(test, feature = "self-update"))]
 pub fn hold(open: bool) {
     if open {
         HELD.fetch_add(1, Ordering::AcqRel);

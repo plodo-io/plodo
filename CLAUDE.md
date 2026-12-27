@@ -20,10 +20,10 @@ The site and the presenter app look like one product, in light and in dark (owne
 | Panels | white glass, hairline `rgba(0,0,160,.1)` (site), white (app) | `rgba(255,255,255,.06)` glass (site), `#10104e` (app) |
 | Headings | `#06064f` (site; the app's `primary`), `#363636` (app text) | `#ffffff` (site), `#f5f6fc` (app) |
 | Body text | `#3d4663` (site), `#4a4a4a` (app) | `#cfd6f5` (site), `#e5e8f5` (app) |
-| Muted text | `#5a6480` (site), `#7a7a7a` (app) | `#9aa3cf` (site), `#a3aacb` (app) |
+| Muted text | `#5a6480` (site), `#7a7a7a` (app; placeholders `#6e6e73`) | `#9aa3cf` (site), `#a3aacb` (app) |
 | Accent (links, ids, accent words) | `#0000cd` (site; the app's `secondary`) | `#c3d3ff` (site and app, both tokens) |
 | Primary button | `#0000cd`, white text | white, text `#02022a` (site); `#3737d6`, white text (app) |
-| Selected / hover tint (app) | `#e6efff` / `#d0defb` | `#1c1c7a` / `#2a2a96` |
+| Selected / hover tint (app) | `#e6efff` / `#d0defb`; selected tab white | `#1c1c7a` / `#2a2a96`; selected tab `#2a2a96` |
 | Hairlines | `rgba(0,0,120,.1)` (site), `#dbdbdb` (app) | `rgba(255,255,255,.12)` (site), `#2a2a78` (app) |
 | Good / bad | `#14b86b` / `#e5365f` (app: status dot `#22d56d`, words `#0c8a50` / `#d12a52`) | `#35d98a` / `#ff6b8b` |
 

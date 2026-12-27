@@ -20,6 +20,17 @@ base="https://github.com/$repo/releases/download/$tag/"
 # Payloads and installers, flat in OUT_DIR. File names carry the platform, so they cannot collide.
 find "$bundles" -type f \( -name '*.zip' -o -name '*.dmg' -o -name '*-setup.exe' -o -name '*setup*.exe' \) -exec cp {} "$out"/ \;
 
+# A receipt's size and hash go into the manifest as they are. Signing a file after bundling changes both, so they are checked here:
+# the app would refuse an update whose hash is not the file's.
+while IFS= read -r receipt; do
+  while IFS=$'\t' read -r path bytes sha; do
+    file="$out/${path##*[\\/]}"
+    [[ -f "$file" ]] || continue # a folder (the .app), or nothing that is released
+    [[ "$(wc -c < "$file" | tr -d ' ')" == "$bytes" && "$( (sha256sum "$file" 2>/dev/null || shasum -a 256 "$file") | cut -d' ' -f1)" == "$sha" ]] \
+      || { echo "$receipt does not match ${file##*/}: its size or sha256 is stale" >&2; exit 1; }
+  done < <(jq -r '.artifacts[] | select(.sha256 != null and .bytes > 0) | [.path, (.bytes | tostring), .sha256] | @tsv' "$receipt" | tr -d '\r')
+done < <(find "$bundles" -type f -name '*.bundle.json' | sort)
+
 # The signed manifest, over every receipt. Sequence: seconds since 1970, so each release is higher than the one before.
 args=()
 while IFS= read -r receipt; do args+=(--from-bundle "$receipt@$base"); done < <(find "$bundles" -type f -name '*.bundle.json' | sort)

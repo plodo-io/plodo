@@ -55,18 +55,51 @@ With the app:
 - The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
   always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
 
+## Microsoft Store (built 2026-12-27, nothing submitted)
+
+**Parked (2026-12-27, owner):** the company's Microsoft partner profile is waiting for compliance verification. When it is
+approved: the manual first submission with the CI-built package, try it, make the product available, then the Entra app, the
+environment `microsoft-store` and `MS_STORE_PUBLISH`, and after that the website's download links. The Mac App Store comes after.
+
+Setup and the order of steps: `RELEASING.md`. Unverified:
+
+- The package has not been installed on any Windows machine: start, tray, overlay, clipboard, the saved session and settings
+  under the Store's file redirection, the logos on the Start menu and taskbar.
+- Partner Center has not seen it: the identity, the reserved name `plodo`, certification, `runFullTrust`, and whether the retired
+  product can be made available again.
+- The upgrade from the old Electron package. History has the appx settings that match the listing (commit `0baf5a2`, branch
+  `cookie-consent`, version 1.0.1: identity name `thinkabilityApS.plodo`, the same Publisher; with no `applicationId`,
+  electron-builder 22 uses the identity name, so the Application Id was `thinkabilityApS.plodo` too). The config on `master`
+  before the rewrite signed with the company's certificate instead. Not determined: which build the listing actually has, its
+  version (ours must be higher) and architectures: look at the old submission in Partner Center. The old package also
+  registered the `plodo://` scheme, which this app does not handle.
+- The CI submission (`msstore`) has never run: no credentials.
+
+Chosen without the owner: Windows 10 2004 (build 19041, as Rune's own MSIX template) as the lowest version, x64 only, language `en-us`, the tile description, the logos'
+margins, the listing text in `STORE-LISTING.md`. The Store version keeps the "Support plodo" link to GitHub Sponsors; whether
+certification accepts it is not known (and Apple's rules are stricter, so look again for the Mac App Store).
+
+## Windows signing (built 2026-12-27, no Azure account yet)
+
+**Parked:** Azure identity validation is pending; next steps in issue #102. Setup: `RELEASING.md`, "Signing the Windows downloads". A dry run rehearses the order of the steps with a self-signed
+certificate. Cannot be verified before the Azure account, identity validation and variables exist: the federated login (its
+subject in particular), the role, Microsoft's plug-in signing with `signtool`, the timestamp, the certificate's publisher name,
+and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed
+version to a signed one (the updater's publisher check is off by default, so it should pass).
+
 ## Open owner decisions (do not decide for them)
 
-- Apple Developer ID and Windows code-signing certificates. Today macOS is ad hoc signed and Windows unsigned.
+- Apple Developer ID. Today macOS is ad hoc signed. Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
-- Store listings (Mac App Store, Microsoft Store). `../legal/EULA.md` is a draft for them.
+- Store listings. Microsoft Store: see below. Mac App Store: not built. `../legal/EULA.md` is a draft for them.
 - Twemoji and Font Awesome attribution sentences differ from the upstream LICENSE files: keep ours or take theirs.
 - Release protection: the branch and tag rulesets are active and `presenter-release` needs a reviewer; immutable releases are off.
   Whether the old electron-builder `GH_TOKEN` was revoked is not known.
 - A mirror of the Rune repository and a `cargo vendor` snapshot per release (bus factor of the UI library). Neither exists.
 - Legal: a lawyer's review of `CLA.md`, `BRAND.md`, `docs/legal/` and the privacy policy; a private contact address for the
-  privacy policy; a written assignment of the code from Lars Baunwall to thinkability ApS; the company's CVR number, address
-  and contact email for the terms and privacy pages.
+  privacy policy; the company's CVR number, address and contact email for the terms and privacy pages.
+  (The assignment of the code to thinkability ApS is done: the owner states that all rights are signed over to the company,
+  which publishes the app, 2026-12-27.)
 
 ## Waiting for the owner's approval (invented wording and numbers)
 
@@ -102,6 +135,8 @@ With the app:
 - Edge glow and layouts, the session screen: tuned by headless renders, not by eye on a projector.
 - `presenter/spikes/` no longer loads as a Cargo workspace: `p4-update` depends on the removed crate `plodo-legacy`. `cargo xtask
   pins` still checks its Rune rev. Its evidence folders are the record of the macOS results above.
+- Until 2026-12-27 the released Windows `plodo.exe` was a console program (seen in the v2.0.x zip), so starting it opened a
+  console window too. Release builds are now windowed; not looked at on a Windows machine.
 - Old Electron installs: the hand-over code (`plodo-legacy`) is gone from the tree.
 - The dropdown component (`components/dropdown.rs`) is no longer used by any screen; its focus ring helpers still are.
 - Linux: best effort, no installer, no self-update.

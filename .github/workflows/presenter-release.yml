@@ -4,9 +4,12 @@
 #   1. `plan` checks that presenter-ci passed on this code, picks the version (presenter/ci/next-version.sh: the major.minor line of
 #      presenter/Cargo.toml plus the next patch number) and writes the version and the pull requests to the run's summary page.
 #      With nothing new in the app it stops there.
-#   2. macOS (Apple silicon) and Windows are built.
+#   2. macOS (Apple silicon) and Windows are built. With Windows signing set up, plodo.exe and then the setup are signed
+#      (jobs `sign plodo.exe`, `package`, `sign setup`); see docs/presenter/RELEASING.md.
 #   3. `publish v<version>` waits for a reviewer's approval (GitHub environment `presenter-release`): "Review deployments" on the run
 #      page. Approved, it signs the update manifest and creates the GitHub release `v<version>`, which creates the tag.
+#   4. Only with the repository variable MS_STORE_PUBLISH set to `true`: `Microsoft Store` waits for a second approval (environment
+#      `microsoft-store`) and submits the package of job `msix` to the Store.
 # Running it again cancels the older run, whether it waits for approval or is already building or publishing, and even when the new
 # run then refuses (presenter-ci not finished).
 # Nobody tags anything. Nothing is released by merging.
@@ -18,6 +21,10 @@
 #                   app's fallback (it opens the download page).
 #   *.zip           the update payloads, *.dmg and *-setup.exe the installers.
 # While PUBLIC_KEY_HEX in update.rs is empty the builds still run (a broken release shows up early) but nothing is published.
+# Microsoft Store: job `msix` builds the store variant of the app (no self-updater) as an unsigned MSIX, in dry runs too (artifact
+# `store-msix`; the Store signs it). It is not part of the GitHub release, and `publish` does not wait for it. Setup:
+# docs/presenter/RELEASING.md.
+#
 # Dry run (builds uploaded as workflow artifacts, nothing signed or published): tick "Dry run" when running it, or open a pull
 # request that changes this workflow or its scripts.
 #
@@ -31,8 +38,11 @@
 # Signing. With the secrets APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_SIGN_IDENTITY ("Developer ID Application: Name (TEAMID)"),
 # APPLE_NOTARY_KEY_P8_BASE64, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID in the repository, the macOS app and dmg are signed with the
 # Developer ID and notarized, and Gatekeeper opens them without a warning. Without them the app is signed ad hoc and the first start must be
-# confirmed by hand (the dmg has a note that says how; docs/presenter/RELEASING.md). Windows builds are not signed (no certificate yet):
-# SmartScreen warns on the setup. Updates are fetched by the app itself and show neither.
+# confirmed by hand (the dmg has a note that says how; docs/presenter/RELEASING.md).
+# Windows builds are signed with Azure Artifact Signing once the repository variables AZURE_SIGNING_TENANT_ID, _CLIENT_ID, _ENDPOINT,
+# _ACCOUNT and _PROFILE are set (on master only; no secret, GitHub OIDC in the environment `windows-signing`). Without them they are
+# unsigned and Windows warns or, with Smart App Control, blocks the setup. A dry run without them rehearses the same steps with a
+# throwaway certificate (artifact `rehearsal-windows-x64`). Updates are fetched by the app itself and show no warning.
 name: presenter-release
 run-name: >-
   ${{ github.event_name == 'pull_request' && format('Dry run: PR #{0} {1}', github.event.number, github.event.pull_request.title)
@@ -55,7 +65,9 @@ on:
       - 'presenter/ci/make-dmg.sh'
       - 'presenter/ci/next-version.sh'
       - 'presenter/ci/release-summary.sh'
+      - 'presenter/ci/sign-windows.ps1'
       - 'presenter/packaging/**'
+      - 'presenter/xtask/src/msix.rs'
 
 permissions:
   contents: read
@@ -81,6 +93,8 @@ jobs:
       publish: ${{ steps.v.outputs.publish }}
       rune_rev: ${{ steps.v.outputs.rune_rev }}
       sha: ${{ steps.v.outputs.sha }}
+      store_version: ${{ steps.v.outputs.store_version }}
+      sign: ${{ steps.v.outputs.sign }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -90,6 +104,9 @@ jobs:
         env:
           DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
           GH_TOKEN: ${{ github.token }}
+          MS_STORE_PUBLISH: ${{ vars.MS_STORE_PUBLISH }}
+          SIGNING_VARS: >-
+            ${{ vars.AZURE_SIGNING_TENANT_ID }},${{ vars.AZURE_SIGNING_CLIENT_ID }},${{ vars.AZURE_SIGNING_ENDPOINT }},${{ vars.AZURE_SIGNING_ACCOUNT }},${{ vars.AZURE_SIGNING_PROFILE }}
         run: |
           sha="$(git rev-parse HEAD)"
           if [[ "$DRY_RUN" != true ]]; then
@@ -100,19 +117,41 @@ jobs:
           cat "$RUNNER_TEMP/plan.txt"
           value() { sed -n "s/^$1=//p" "$RUNNER_TEMP/plan.txt"; }
           version="$(value version)"; run="$(value run)"; publish="$(value publish)"
+          # The Store package has the next release's number, in a dry run too: it can be uploaded to Partner Center by hand.
+          store_version="$version"
           # A dry run always builds and never publishes.
           if [[ "$DRY_RUN" == true ]]; then run=true; publish=false; version=0.0.0-test; fi
           # semver: 2.0.0, 2.1.0-beta.1
           grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "$version" || { echo "not a version: $version"; exit 1; }
+          # Windows signing: `azure` with all five variables (master only, as the environment allows), else a rehearsal in a dry run.
+          IFS=, read -r -a signing <<< "$SIGNING_VARS,end"
+          set_vars=0; for v in "${signing[@]:0:5}"; do [[ -z "$v" ]] || set_vars=$((set_vars + 1)); done
+          if [[ "$set_vars" != 0 && "$set_vars" != 5 ]]; then
+            echo "::error::Windows signing is half set up: $set_vars of the 5 AZURE_SIGNING_* variables are set."; exit 1
+          fi
+          if [[ "$set_vars" == 5 && "$GITHUB_REF" == refs/heads/master ]]; then sign=azure
+          elif [[ "$DRY_RUN" == true ]]; then sign=rehearsal
+          else sign=none; fi
           {
-            echo "run=$run"; echo "publish=$publish"; echo "version=$version"; echo "sha=$sha"
+            echo "sign=$sign"
+            echo "run=$run"; echo "publish=$publish"; echo "version=$version"; echo "sha=$sha"; echo "store_version=$store_version"
             echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)"
           } >> "$GITHUB_OUTPUT"
+          case "$sign" in
+            azure) echo $'\nWindows files: signed with Azure Artifact Signing.' ;;
+            rehearsal) echo $'\nWindows files: **not signed** (rehearsal with a throwaway certificate).' ;;
+            none) echo $'\nWindows files: **not signed**, the AZURE_SIGNING_* variables are not set.' ;;
+          esac >> "$GITHUB_STEP_SUMMARY"
           if [[ "$run" != true ]]; then
             echo "## Nothing to release"$'\n\n'"$(value reason)" >> "$GITHUB_STEP_SUMMARY"
           else
             presenter/ci/release-summary.sh "$version" "$sha" >> "$GITHUB_STEP_SUMMARY"
             [[ "$publish" == true ]] || echo $'\n**Dry run or no signing key: nothing will be published.**' >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$publish" == true && "$MS_STORE_PUBLISH" == true ]]; then
+              echo $'\nMicrosoft Store: version '"$store_version"' will be submitted after a second approval.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo $'\nMicrosoft Store: **skipped** (a dry run, or MS_STORE_PUBLISH is not `true`). The package is the artifact `store-msix`.' >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
   build:
@@ -211,10 +250,245 @@ jobs:
           ci/make-dmg.sh "$RUNNER_TEMP/out/plodo.app" "$RUNNER_TEMP/out/plodo-macos-${{ matrix.arch }}.dmg" "${{ matrix.icon }}"
           rm -rf "$RUNNER_TEMP/out/plodo.app"
           ls -l "$RUNNER_TEMP/out"
+      - name: Hand rune to the packaging job (Windows, when signing)
+        if: ${{ runner.os == 'Windows' && needs.plan.outputs.sign != 'none' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rune-windows
+          path: ~/.cargo/bin/rune.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-${{ matrix.name }}
           path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+
+  # Windows signing, in two passes, because the setup carries plodo.exe inside it: sign the program, pack it, sign the setup. The two
+  # jobs that sign can mint the GitHub token Azure trusts, so no cargo, npm or rune code runs in them: only the repository's own
+  # script (presenter/ci/sign-windows.ps1), signtool and Microsoft's plug-in. No approval of their own: the environment is limited
+  # to master, and nothing is released without the approval of `publish`.
+  sign-exe:
+    name: sign plodo.exe
+    needs: [plan, build]
+    if: ${{ needs.plan.outputs.sign != 'none' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: ${{ needs.plan.outputs.sign == 'azure' && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGNING_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+      SIGNING_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+      SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+      SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+      SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+      REHEARSAL: ${{ needs.plan.outputs.sign == 'rehearsal' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: presenter/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-windows-x64
+          path: ${{ runner.temp }}/bundle
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x # what the signing plug-in asks for
+      - name: Sign
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive "$env:RUNNER_TEMP\bundle\*.zip" "$env:RUNNER_TEMP\unpacked"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\unpacked" -Recurse -Filter plodo.exe
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\signed" | Out-Null
+          Copy-Item $exe.FullName "$env:RUNNER_TEMP\signed\plodo.exe"
+          ./presenter/ci/sign-windows.ps1 -File "$env:RUNNER_TEMP\signed\plodo.exe" -Rehearsal:($env:REHEARSAL -eq 'true')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-exe
+          path: ${{ runner.temp }}/signed/plodo.exe
+          if-no-files-found: error
+
+  package-signed:
+    name: package the signed plodo.exe
+    needs: [plan, sign-exe]
+    if: ${{ !cancelled() && needs.sign-exe.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    cache-mode: none
+    defaults:
+      run:
+        shell: bash
+        working-directory: presenter
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-exe
+          path: ${{ runner.temp }}/signed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rune-windows
+          path: ${{ runner.temp }}/rune
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Zip and setup from the signed plodo.exe
+        run: |
+          "$RUNNER_TEMP/rune/rune.exe" bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --version "$VERSION" \
+            --bin-path "$RUNNER_TEMP/signed/plodo.exe" --name plodo --id io.plodo.presenter --icon packaging/plodo.ico \
+            --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
+            --format win-zip,win-setup --out-dir "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-setup
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+
+  sign-setup:
+    name: sign setup
+    needs: [plan, package-signed]
+    if: ${{ !cancelled() && needs.package-signed.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    environment: ${{ needs.plan.outputs.sign == 'azure' && 'windows-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGNING_TENANT_ID: ${{ vars.AZURE_SIGNING_TENANT_ID }}
+      SIGNING_CLIENT_ID: ${{ vars.AZURE_SIGNING_CLIENT_ID }}
+      SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+      SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+      SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+      REHEARSAL: ${{ needs.plan.outputs.sign == 'rehearsal' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: presenter/ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-setup
+          path: ${{ runner.temp }}/out
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - name: Sign, and bring the receipt up to date
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem "$env:RUNNER_TEMP\out\*-setup.exe"
+          ./presenter/ci/sign-windows.ps1 -File $setup.FullName -Rehearsal:($env:REHEARSAL -eq 'true')
+          # The signature changed the file: the receipt's size and hash go into the update manifest.
+          $path = (Get-ChildItem "$env:RUNNER_TEMP\out\*.bundle.json").FullName
+          $receipt = Get-Content $path -Raw | ConvertFrom-Json
+          $entry = @($receipt.artifacts | Where-Object format -eq 'win-setup')
+          if ($entry.Count -ne 1) { throw 'the receipt has no single win-setup entry' }
+          $entry[0].bytes = (Get-Item $setup.FullName).Length
+          $entry[0].sha256 = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
+          $entry[0].blake3 = $null
+          $receipt.signed = $true
+          $receipt | ConvertTo-Json -Depth 8 | Set-Content $path
+          Get-Content $path
+      - name: Install it and look at what arrived (rehearsal)
+        if: ${{ needs.plan.outputs.sign == 'rehearsal' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem "$env:RUNNER_TEMP\out\*-setup.exe"
+          $root = "$env:RUNNER_TEMP\installed"
+          $run = Start-Process $setup.FullName -ArgumentList '--quiet', '--no-launch', '--root', $root -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "setup exited with $($run.ExitCode)" }
+          $exe = @(Get-ChildItem $root -Recurse -Filter plodo.exe)
+          if (-not $exe) { throw 'setup installed no plodo.exe' }
+          foreach ($e in $exe) {
+            $signature = Get-AuthenticodeSignature $e.FullName
+            "$($e.FullName): $($signature.SignerCertificate.Subject)"
+            if (-not $signature.SignerCertificate) { throw "$($e.FullName) is not signed" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # The signed files take the place of the unsigned ones for `publish`; a rehearsal stays apart.
+          name: ${{ needs.plan.outputs.sign == 'azure' && 'bundle-windows-x64' || 'rehearsal-windows-x64' }}
+          path: ${{ runner.temp }}/out/
+          overwrite: true
+          if-no-files-found: error
+
+  msix:
+    # The Microsoft Store package. A job of its own, which `publish` does not need: trouble here never holds back a release.
+    needs: plan
+    if: ${{ needs.plan.outputs.run == 'true' }}
+    name: store package ${{ needs.plan.outputs.store_version }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    cache-mode: none
+    defaults:
+      run:
+        shell: bash
+        working-directory: presenter
+    env:
+      VERSION: ${{ needs.plan.outputs.store_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # the run's own commit, the one `plan` looked at
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Install rune
+        env:
+          RUSTFLAGS: --cap-lints=allow
+        run: |
+          toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+          cargo "+$toolchain" install --quiet --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-cli --locked
+      - name: Set the version
+        run: |
+          awk -v v="$VERSION" '!d && /^version = /{print "version = \"" v "\""; d=1; next} {print}' Cargo.toml > Cargo.toml.new
+          mv Cargo.toml.new Cargo.toml
+          grep -m1 '^version = ' Cargo.toml
+      - name: Build the store variant (no self-updater)
+        run: |
+          rune bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --no-default-features --version "$VERSION" \
+            --name plodo --id io.plodo.presenter --icon packaging/plodo.ico \
+            --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
+            --format win-dir --out-dir "$RUNNER_TEMP/store"
+      - name: Lay out the package
+        run: cargo xtask msix --version "$VERSION" --app "$RUNNER_TEMP/store/plodo-windows-x86_64" --out "$RUNNER_TEMP/stage"
+      - name: Check the executable
+        run: |
+          exe="$RUNNER_TEMP/stage/plodo.exe"
+          # 2 is a Windows program; 3 would open a console window next to the tray icon.
+          python -c 'import struct,sys; b=open(sys.argv[1],"rb").read(); o=struct.unpack_from("<I",b,60)[0]; s=struct.unpack_from("<H",b,o+92)[0]; sys.exit(0 if s==2 else "PE subsystem %d, not 2" % s)' "$exe"
+          # Nothing of the self-updater: the Store updates the app.
+          for s in latest.json apply-update releases/latest/download v1/app/latest; do
+            if grep -aq -- "$s" "$exe"; then echo "the store build contains '$s'"; exit 1; fi
+          done
+      - name: Pack the MSIX (unsigned; the Store signs it)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $kit = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $kit) { throw 'no Windows SDK with makeappx' }
+          $bin = $kit.DirectoryName
+          $stage = "$env:RUNNER_TEMP\stage"
+          $config = "$env:RUNNER_TEMP\priconfig.xml"
+          # resources.pri makes Windows find the logos by size (the taskbar ones).
+          & "$bin\makepri.exe" createconfig /cf $config /dq en-US /o
+          & "$bin\makepri.exe" new /pr $stage /cf $config /mn "$stage\AppxManifest.xml" /of "$stage\resources.pri" /o
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\msix" | Out-Null
+          & "$bin\makeappx.exe" pack /d $stage /p "$env:RUNNER_TEMP\msix\plodo-$env:VERSION-x64.msix" /o
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-msix
+          path: ${{ runner.temp }}/msix/
           if-no-files-found: error
 
   signer:
@@ -237,8 +511,11 @@ jobs:
 
   publish:
     name: publish v${{ needs.plan.outputs.version }}
-    needs: [plan, build, signer]
-    if: ${{ needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' }}
+    needs: [plan, build, signer, sign-setup]
+    # `sign-setup` is skipped without signing, hence the explicit results: with signing set up, a failed signature stops the release.
+    if: >-
+      ${{ !cancelled() && needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' && needs.build.result == 'success'
+      && needs.signer.result == 'success' && (needs.sign-setup.result == 'success' || needs.plan.outputs.sign == 'none') }}
     runs-on: ubuntu-24.04
     cache-mode: none
     # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
@@ -254,6 +531,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: bundle-*
           path: ${{ runner.temp }}/bundles
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -281,3 +559,76 @@ jobs:
           # at the commit that was tested.
           gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest --generate-notes --title "plodo $TAG" \
             --notes "**macOS:** the app is not signed with an Apple Developer ID yet. On the first start click Done on the warning, then System Settings, Privacy & Security, Open Anyway. **Windows:** SmartScreen may warn: More info, Run anyway. Updates the app fetches itself ask for nothing."
+
+  store:
+    name: Microsoft Store ${{ needs.plan.outputs.store_version }}
+    needs: [plan, msix, publish]
+    # Off until the owner has submitted the app by hand once (docs/presenter/RELEASING.md).
+    # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' && needs.msix.result == 'success' && vars.MS_STORE_PUBLISH == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    # The Partner Center credentials live here and nowhere else. No checkout, and no cargo or npm code runs in this job.
+    environment:
+      name: microsoft-store
+    permissions: {}
+    env:
+      STORE_PRODUCT_ID: 9NFRDGCV70TZ
+    steps:
+      - name: Are the credentials there?
+        id: creds
+        shell: bash
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER: ${{ secrets.SELLER_ID }}
+        run: |
+          if [[ -n "$TENANT" && -n "$CLIENT" && -n "$SECRET" && -n "$SELLER" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Microsoft Store step skipped: the secrets of the environment microsoft-store are not all set."
+            echo "Microsoft Store: **skipped**, the secrets of the environment \`microsoft-store\` are not all set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        with:
+          name: store-msix
+          path: ${{ runner.temp }}/msix
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        with:
+          dotnet-version: 9.0.x # what msstore asks for
+      - name: Get the Microsoft Store Developer CLI
+        # Fetched here rather than with Microsoft's setup action: the repository allows only listed actions, and this pins the
+        # program itself by its checksum.
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        shell: pwsh
+        env:
+          MSSTORE_URL: https://github.com/microsoft/msstore-cli/releases/download/v0.4.5/MSStoreCLI-win-x64.zip
+          MSSTORE_SHA256: a47aac4fc8e48ea7a46d9ac6e99988a881000eb9750ecdc9632b90cd05389060
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = "$env:RUNNER_TEMP\msstore.zip"
+          Invoke-WebRequest -Uri $env:MSSTORE_URL -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne $env:MSSTORE_SHA256) { throw "msstore: checksum $hash" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\msstore"
+          Add-Content $env:GITHUB_PATH "$env:RUNNER_TEMP\msstore"
+      - name: Submit to the Store
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        shell: pwsh
+        env:
+          TENANT: ${{ secrets.AZURE_AD_TENANT_ID }}
+          CLIENT: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER: ${{ secrets.SELLER_ID }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          msstore reconfigure --tenantId $env:TENANT --sellerId $env:SELLER --clientId $env:CLIENT --clientSecret $env:SECRET
+          $msix = (Get-ChildItem "$env:RUNNER_TEMP\msix\*.msix" | Select-Object -First 1).FullName
+          if (-not $msix) { throw 'no .msix to submit' }
+          # --replacePackages: packages of the old Electron app must not stay in the submission.
+          msstore publish $msix --appId $env:STORE_PRODUCT_ID --replacePackages

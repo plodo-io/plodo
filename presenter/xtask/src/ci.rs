@@ -1,8 +1,8 @@
 //! `cargo xtask ci`: the local equivalent of the Ubuntu job (plan section 12).
 //!
 //! Steps, in order, stopping at the first failure with its exit code:
-//! fmt check, clippy (`-D warnings`), tests, the Rune check, `cargo deny check licenses`, and that
-//! `THIRD_PARTY_LICENSES.txt` is up to date.
+//! fmt check, clippy (`-D warnings`), tests, the same for the store build of the app (no self-updater, and nothing of it
+//! linked), the Rune check, `cargo deny check licenses`, and that `THIRD_PARTY_LICENSES.txt` is up to date.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -126,6 +126,54 @@ pub fn members_from_metadata(meta: &Value) -> Result<Vec<MemberDeps>, String> {
     Ok(members)
 }
 
+/// What a store build must not link, given its `cargo tree --prefix none` output (empty means pass).
+pub fn store_violations(tree: &str) -> Vec<String> {
+    if !tree.lines().any(|l| l.starts_with("plodo-app ")) {
+        return vec!["no dependency tree of plodo-app to look at".to_string()];
+    }
+    tree.lines()
+        .filter(|l| l.starts_with("rune-update "))
+        .map(|_| "the store build of plodo-app links rune-update".to_string())
+        .collect()
+}
+
+/// The store build (`--no-default-features`): no updater in the dependency tree of any platform, clippy and tests.
+fn store_build() -> Result<(), i32> {
+    const APP: [&str; 3] = ["-p", "plodo-app", "--no-default-features"];
+    println!("==> store: cargo tree, no updater");
+    let tree = Command::new(cargo_bin())
+        .args([
+            "tree", "--target", "all", "-e", "normal", "--prefix", "none",
+        ])
+        .args(APP)
+        .current_dir(workspace_root())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    let problems = store_violations(&tree);
+    if let Some(problem) = problems.first() {
+        eprintln!("xtask: store check: {problem}");
+        return Err(1);
+    }
+    let [p, name, no_default] = APP;
+    run_step(
+        "store clippy",
+        &[
+            "clippy",
+            p,
+            name,
+            no_default,
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    run_step("store test", &["test", p, name, no_default])
+}
+
 fn rune_check() -> Result<(), i32> {
     println!("==> rune: members from cargo metadata, normal dependency trees");
     let output = Command::new(cargo_bin())
@@ -200,6 +248,7 @@ fn ci() -> Result<(), i32> {
         ],
     )?;
     run_step("test", &["test", "--workspace"])?;
+    store_build()?;
     rune_check()?;
     run_step("pins", &["xtask", "pins"])?;
     deny_check()?;
@@ -208,7 +257,7 @@ fn ci() -> Result<(), i32> {
         0 => {}
         code => return Err(code),
     }
-    println!("xtask: ci passed (fmt, clippy, test, rune, pins, deny, notices)");
+    println!("xtask: ci passed (fmt, clippy, test, store, rune, pins, deny, notices)");
     Ok(())
 }
 
@@ -247,6 +296,18 @@ mod tests {
     fn api_must_not_depend_on_mock() {
         assert_eq!(rune_violations(&[m("plodo-api", &["plodo-mock"])]).len(), 1);
         assert!(rune_violations(&[m("plodo-mock", &["plodo-mock"])]).is_empty());
+    }
+
+    #[test]
+    fn a_store_build_links_no_updater() {
+        assert!(
+            store_violations("plodo-app v2.0.0 (/x)\nrune v0.0.1\nrune-update-free v1\n")
+                .is_empty()
+        );
+        let v = store_violations("plodo-app v2.0.0\nrune-update v0.0.1 (https://x)\n");
+        assert_eq!(v.len(), 1);
+        assert!(v[0].contains("rune-update"));
+        assert_eq!(store_violations("").len(), 1, "no tree, no proof");
     }
 
     #[test]

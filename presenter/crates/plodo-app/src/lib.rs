@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+#[cfg(feature = "self-update")]
 mod dialog;
 pub mod effects;
 pub mod log;
@@ -14,9 +15,10 @@ pub mod qr;
 pub mod scenes;
 mod screen_names;
 pub mod tray;
+#[cfg(feature = "self-update")]
 pub mod update;
 pub mod view;
-#[cfg(windows)]
+#[cfg(all(windows, feature = "self-update"))]
 pub mod win;
 
 pub use app::{CONTENT, Install, build_app, run};
