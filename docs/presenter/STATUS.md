@@ -104,7 +104,11 @@ subject in particular), the role, Microsoft's plug-in signing with `signtool`, t
 and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed
 version to a signed one (the updater's publisher check is off by default, so it should pass).
 
-## Mac App Store (built 2026-12-27, nothing uploaded)
+## Mac App Store (2.0.10 uploaded and tried in TestFlight 2026-12-27, nothing submitted)
+
+Preparing the submission (2026-12-27): the listing text, keywords and URLs are entered; the app got a privacy policy link; the site got a contact address. Still open: the overlay over a full-screen slideshow from
+the store build, the rejection message of the old submission, the App Privacy answers, EU trader status, and the developer name
+shown as "Champagne Moments" (Apple has to change it).
 
 Setup: `RELEASING.md`. The owner's list is in the issue "Mac App Store: next steps".
 
@@ -118,14 +122,15 @@ starts on Apple silicon and, for the Intel half, under Rosetta (start only).
 
 Not verified:
 
-- Anything with Apple's signature: the certificates, the profile, the keychain under it, the upload (`altool` flags included),
-  App Store Connect's checks of the package, TestFlight and review.
+- Review by Apple. The CI upload job (`altool` flags included) has not run: the 2.0.10 upload was signed on a developer Mac
+  and sent through the App Store Connect API.
 - **The overlay over a full-screen slideshow or another full-screen Space from the sandboxed build**: asked for, not done
   (the Mac was in use).
 - The menu bar icon's menu and Quit; copying the QR code (the clipboard was left alone); that the browser really opened for a
   link (the app reported no failure).
 - The Intel half on an Intel Mac.
-- Whether App Review accepts a menu bar app that opens nothing at launch, and the overlay.
+- Whether App Review accepts the menu bar app and the overlay. The window does open at launch: seen 2026-12-27 from a temporary
+  app bundle of the store variant (not sandboxed, ad hoc signed).
 
 Chosen without the owner: Intel as well as Apple silicon (Apple allows Apple silicon alone only for an app that never ran on
 Intel; the old Electron app most likely did: its config named no architecture), macOS 13, no "Support plodo" link, the AGPL `LICENSE.txt` left in the bundle, the listing and
