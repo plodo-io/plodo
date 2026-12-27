@@ -85,8 +85,11 @@ plodo is free and open source. It has no accounts and no ads, and reactions are 
 Contact: hello@thinkability.dk
 ```
 
-Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. The *App Privacy* questions
-are answered from the privacy policy, by the owner.
+Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. 
+**App Privacy, as the owner published it (2026-12-27).** Four data types, each *linked to the user's identity* and used for *App
+Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data. This is wider than
+what the service does today (request logs, 7 days), and leaves room for usage totals. The privacy policy does not mention
+analytics yet: update it when usage totals ship.
 
 ### Notes for App Review
 
