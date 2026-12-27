@@ -16,9 +16,9 @@ where marked *seen*, against the account.
 | Alerts → Monitors (beta) | Email when errors rise; no code | Three monitors, below |
 | Workers secrets | `OWNER_EMAIL`, `ACCESS_AUD`, `GITHUB_TOKEN` | `wrangler secret put`; nothing is shared, so no Secrets Store |
 | Per-Worker API tokens | Narrow the deploy tokens | See the design |
-| Workers Issues (open beta, free during it) | Groups the stats Worker's exceptions and failed runs | `observability.issues.enabled` on `plodo-stats` |
+| Workers Issues (open beta, free during it) | Groups the stats Worker's exceptions and failed runs | `observability.issues.enabled` on `plodo-collector` |
 | Alerts → Platform notifications, budget alert | Money | Dashboard |
-| Observability: Workers Logs (in use) | Looking into a fault, 7 days | Keep on for `plodo-web`; invocation logs off for `plodo-stats` |
+| Observability: Workers Logs (in use) | Looking into a fault, 7 days | Keep on for `plodo-web`; invocation logs off for `plodo-collector` |
 | WAF rate limiting | One rule on session creation | Zone |
 | Turn **off** Network Error Logging | `www.plodo.io` sends `report-to`/`nel` headers (*seen*), so visitors' browsers report network failures to Cloudflare. We use none of it and the privacy policy does not name it | One zone toggle |
 | Zone HTTP, Worker, D1 and Access dashboards | Detail beyond the page | Nothing to set up |
@@ -71,7 +71,7 @@ each preview before saving. Start at `> 2`: traffic is small, and an outage seen
    `SELECT COUNT(*) AS value FROM events.httpRequests WHERE accountTag = '<id>' AND clientRequestHttpHost IN ('www.plodo.io', 'api.plodo.io') AND edgeResponseStatus >= 500`
 3. **Stats job failed**, `> 2`: Manual mode (the query has its own 2-hour range), execution interval 15 minutes, repeat notification
    24 h. The range is longer than the interval, so the three nightly tries always fall in one window.
-   `SELECT COUNT(*) AS value FROM events.workersInvocations WHERE accountTag = '<id>' AND scriptName = 'plodo-stats' AND timestamp >= NOW() - INTERVAL '2' HOUR AND status != 'success'`
+   `SELECT COUNT(*) AS value FROM events.workersInvocations WHERE accountTag = '<id>' AND scriptName = 'plodo-collector' AND timestamp >= NOW() - INTERVAL '2' HOUR AND status != 'success'`
 
 They fire on failing requests. None notices a site that nobody is reaching, or a job that never starts; the page's "last successful run" shows the latter.
 
