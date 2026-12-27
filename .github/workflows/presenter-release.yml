@@ -198,8 +198,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
-          persist-credentials: false
+          persist-credentials: false # the run's own commit, the one `plan` looked at
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - name: Install rune
