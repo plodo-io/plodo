@@ -1037,7 +1037,7 @@ fn tour_skip_and_replay_leave_to_the_running_session() {
         &mut s,
         Intent::Session(Event::CreateOk {
             session_id: "ZIT-JH7".into(),
-            token: "e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig".into(),
+            token: live_token(),
         }),
     );
     apply(&mut s, Intent::GoTab(Route::Settings));
