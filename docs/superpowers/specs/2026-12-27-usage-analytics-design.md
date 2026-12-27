@@ -113,7 +113,7 @@ Reading the numbers, to be repeated in `ANALYTICS.md`:
 | CI access | Per-Worker API tokens | |
 | Sign-in | Access on the Worker (free up to 50 users) | Nothing of our own: no passwords, sessions or token checks to write |
 | Daily job | Cron Trigger | |
-| Flood protection | One zone rate limiting rule, budget alert | Provisioned, no code |
+| Flood protection | One zone rate limiting rule, budget alert | Provisioned, no code. Bot Fight Mode stays off: it injects a script and can block the app |
 | Backups | D1 Time Travel; a deleted database can be restored for 7 days | |
 
 Everything runs on Cloudflare. Download figures are read from GitHub's API, where the releases are.

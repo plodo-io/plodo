@@ -11,7 +11,10 @@ where marked *seen*, against the account.
 | Cron Triggers | Daily downloads and metric copy | `stats/wrangler.json` |
 | Access | Sign-in to the stats page | Reusable one-address policy |
 | Analytics SQL binding | Copy web, Worker and object figures (*seen*) | `"analytics"` in the stats Worker only |
-| Alerts → Monitors | Email when errors rise; no code | Two monitors, below |
+| Alerts → Monitors (beta) | Email when errors rise; no code | Three monitors, below |
+| Workers secrets | `OWNER_EMAIL`, `ACCESS_AUD`, `GITHUB_TOKEN` | `wrangler secret put`; nothing is shared, so no Secrets Store |
+| Per-Worker API tokens | Narrow the deploy tokens | See the design |
+| Workers Issues (open beta, free during it) | Groups the stats Worker's exceptions and failed runs | `observability.issues.enabled` on `plodo-stats` |
 | Alerts → Platform notifications, budget alert | Money | Dashboard |
 | Observability: Workers Logs (in use) | Looking into a fault, 7 days | Keep on for `plodo-web`; invocation logs off for `plodo-stats` |
 | WAF rate limiting | One rule on session creation | Zone |
@@ -20,6 +23,7 @@ where marked *seen*, against the account.
 ## Optional, the owner decides
 | Product | What it would give | Cost of saying yes |
 |---|---|---|
+| Workers Issues on `plodo-web` too | The same for the public service | Occurrences keep request details 7 days, which can include URLs with session codes (the policy's 7 days for request logs). Never add session ids as attributes or connect outside automations |
 | Email Service | A weekly summary by email. Sending to a verified address of the account is free | A sending domain or routing on plodo.io, a binding, a small piece of code |
 | Turn **off** Network Error Logging | `www.plodo.io` sends `report-to`/`nel` headers (*seen*), so visitors' browsers report network failures to Cloudflare. We use none of it and the privacy policy does not name it | One zone toggle |
 
@@ -34,6 +38,9 @@ where marked *seen*, against the account.
 | Basin (Pipelines, Catalog, SQL), R2 | Event lake with no viewer; far more than daily totals need |
 | Queues, Workflows | One small daily job; repeats are harmless |
 | KV, Vectorize, Workers AI, Hyperdrive, Containers | No matching need |
+| **Bot Fight Mode: keep off** | It turns on JavaScript Detections, which cannot be disabled and inject a script into visitors' pages (outside the red line), and it may challenge the presenter app's API calls with no exception possible. `SECURITY.md` and `STATUS.md` advise turning it on: remove that |
+| GraphQL Analytics API | Needs an API token; the SQL binding does not |
+| Workers Builds | The GitHub workflow already has the approval gate and smoke tests |
 | Health Checks | Not on a Free zone (Pro and up) |
 | Turnstile | For abuse of forms; there is no form. Revisit for ratings |
 | Flagship | Feature rollout, not measurement |
@@ -53,15 +60,20 @@ where marked *seen*, against the account.
 **What this means for safety:** the binding reads the whole account, including other sites' figures and these logs. Only the stats
 Worker has it, its queries are constants, and a test refuses `logs.` and `rum` in any query.
 
-## Monitors (owner, after release; the dashboard validates the SQL on save)
-1. **Worker errors**, over 15 minutes, `> 10`:
+## Monitors (owner, after release)
+Set **evaluation window 15 minutes and execution interval 15 minutes** (the default interval can be one minute), and check the
+preview before saving. Start at `> 2`: traffic is small, and an outage seen by five people must not stay silent.
+1. **Worker errors**, `> 2`:
    `SELECT COUNT(*) AS value FROM events.workersInvocations WHERE accountTag = '<id>' AND scriptName = 'plodo-web' AND status NOT IN ('success', 'clientDisconnected', 'responseStreamDisconnected')`
-2. **Server errors**, over 15 minutes, `> 10`:
+2. **Server errors**, `> 2`:
    `SELECT COUNT(*) AS value FROM events.httpRequests WHERE accountTag = '<id>' AND clientRequestHttpHost IN ('www.plodo.io', 'api.plodo.io') AND edgeResponseStatus >= 500`
+3. **Stats job failed**, `> 2` over one hour (window and interval 60 minutes): all three nightly tries failing sends mail; one that
+   heals does not.
+   `SELECT COUNT(*) AS value FROM events.workersInvocations WHERE accountTag = '<id>' AND scriptName = 'plodo-stats' AND status != 'success'`
 
-They fire on failing requests. Neither notices a site that nobody is reaching.
+They fire on failing requests. None notices a site that nobody is reaching, or a job that never starts; the page's "last successful run" shows the latter.
 
-Sources: [datasets](https://developers.cloudflare.com/analytics/sql-api/datasets/), [monitors](https://developers.cloudflare.com/notifications/monitors/),
+Sources: [Workers Issues](https://developers.cloudflare.com/workers/observability/issues/), [Bot Fight Mode](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/), [datasets](https://developers.cloudflare.com/analytics/sql-api/datasets/), [monitors](https://developers.cloudflare.com/notifications/monitors/),
 [notifications](https://developers.cloudflare.com/notifications/notification-available/), [email pricing](https://developers.cloudflare.com/email-service/platform/pricing/),
 [health checks](https://developers.cloudflare.com/health-checks/), [NEL](https://developers.cloudflare.com/network-error-logging/),
 [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/), [observability pricing](https://developers.cloudflare.com/observability/pricing/).
