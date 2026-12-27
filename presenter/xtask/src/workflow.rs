@@ -1,0 +1,227 @@
+//! Tests of `.github/workflows/presenter.yml` and `ci/plan.sh`: what would otherwise first show when a run on master goes wrong
+//! or a release is approved.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn repository() -> PathBuf {
+    crate::ci::workspace_root().join("..")
+}
+
+/// The jobs of the workflow: name to the text under it.
+fn jobs() -> BTreeMap<String, String> {
+    let text = fs::read_to_string(repository().join(".github/workflows/presenter.yml")).unwrap();
+    let mut jobs = BTreeMap::new();
+    let mut name = None;
+    for line in text.split_once("\njobs:\n").unwrap().1.lines() {
+        match line.strip_prefix("  ").and_then(|l| l.strip_suffix(':')) {
+            Some(job) if !job.starts_with([' ', '#']) => name = Some(job.to_string()),
+            _ => {
+                if let Some(name) = &name {
+                    let body: &mut String = jobs.entry(name.clone()).or_default();
+                    body.push_str(line);
+                    body.push('\n');
+                }
+            }
+        }
+    }
+    jobs
+}
+
+fn needs(job: &str) -> Vec<&str> {
+    let line = job.lines().find_map(|l| l.strip_prefix("    needs: "));
+    line.unwrap_or_default()
+        .trim_matches(['[', ']'])
+        .split(", ")
+        .collect()
+}
+
+#[test]
+fn macos_jobs_never_run_on_a_pull_request() {
+    for (name, job) in jobs() {
+        if job.contains("runs-on: macos") {
+            // `mac` is false and `mac_sign` is off master on a pull request (see the plan test); the store follows a release.
+            assert!(
+                [
+                    "needs.plan.outputs.mac ==",
+                    "needs.plan.outputs.mac_sign ==",
+                    "needs.publish.result"
+                ]
+                .iter()
+                .any(|gate| job.contains(gate)),
+                "{name} has no gate that keeps it off pull requests"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_release_waits_for_every_build_test_and_signature() {
+    let jobs = jobs();
+    let ready = needs(&jobs["ready"]);
+    for job in [
+        "lint",
+        "ubuntu",
+        "windows",
+        "build-mac",
+        "build-windows",
+        "signer",
+        "sign-setup",
+        "sign-mac",
+    ] {
+        assert!(ready.contains(&job), "ready does not wait for {job}");
+    }
+    assert!(needs(&jobs["publish"]).contains(&"ready"));
+    // The GitHub release takes the version number, so nothing is published before it.
+    for store in ["store", "mac-store"] {
+        assert!(needs(&jobs[store]).contains(&"publish"), "{store}");
+    }
+}
+
+#[test]
+fn signing_certificates_are_not_in_a_job_that_builds() {
+    let jobs = jobs();
+    for name in ["sign-exe", "sign-setup", "sign-mac", "mac-store", "store"] {
+        for tool in ["cargo ", "rune bundle", "build-mac.sh"] {
+            let runs = jobs[name]
+                .lines()
+                .filter(|l| !l.trim_start().starts_with('#'));
+            assert!(
+                runs.into_iter().all(|l| !l.contains(tool)),
+                "{name} runs {tool}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_rerun_of_a_failed_job_can_upload_again() {
+    for (name, job) in jobs() {
+        assert_eq!(
+            job.matches("uses: actions/upload-artifact@").count(),
+            job.matches("overwrite: true").count(),
+            "{name}: an upload without overwrite"
+        );
+    }
+}
+
+/// A small repository with a release, then a commit that changes `path`; `plan.sh` is run on it as `event` would.
+fn plan(event: &str, dry_run: bool, git_ref: &str, path: &str) -> Option<BTreeMap<String, String>> {
+    let dir = std::env::temp_dir()
+        .join(format!("plodo-plan-{}", std::process::id()))
+        .join(format!(
+            "{event}-{dry_run}-{}",
+            format!("{git_ref}-{path}").replace('/', "_")
+        ));
+    let _ = fs::remove_dir_all(&dir);
+    let write = |file: &str, content: &str| {
+        let file = dir.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    };
+    for script in ["plan.sh", "next-version.sh", "release-summary.sh"] {
+        let to = dir.join("presenter/ci").join(script);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(crate::ci::workspace_root().join("ci").join(script), to).unwrap();
+    }
+    write(
+        "presenter/Cargo.toml",
+        "version = \"2.0.0-dev.0\"\nrune = { rev = \"abc123\" }\n",
+    );
+    let key = format!("const PUBLIC_KEY_HEX: &str = \"{}\";\n", "a".repeat(64));
+    write("presenter/crates/plodo-app/src/update.rs", &key);
+    let git = |args: &[&str]| git(&dir, args);
+    git(&["init", "-q", "-b", "master"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "released"]);
+    git(&["tag", "v2.0.4"]);
+    write(path, "changed\n");
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "change"]);
+
+    let ran = Command::new("bash")
+        .arg("presenter/ci/plan.sh")
+        .current_dir(&dir)
+        .env("EVENT", event)
+        .env("DRY_RUN", dry_run.to_string())
+        .env("GITHUB_REF", git_ref)
+        .env("GITHUB_OUTPUT", dir.join(".out"))
+        .env("GITHUB_STEP_SUMMARY", dir.join(".summary"))
+        .env("RUNNER_TEMP", &dir)
+        .env("SIGNING_VARS", ",,,,")
+        .env("MAC_SIGNING", "true")
+        .env("MS_STORE_PUBLISH", "")
+        .env("MAC_STORE_PUBLISH", "")
+        .output()
+        .unwrap();
+    let outputs = ran.status.success().then(|| {
+        let text = fs::read_to_string(dir.join(".out")).unwrap();
+        text.lines()
+            .filter_map(|l| l.split_once('='))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    });
+    let _ = fs::remove_dir_all(&dir);
+    outputs
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let done = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(done.success(), "git {args:?}");
+}
+
+fn assert_plan(plan: &BTreeMap<String, String>, expected: &[(&str, &str)]) {
+    for (key, value) in expected {
+        assert_eq!(plan[*key], *value, "{key} in {plan:?}");
+    }
+}
+
+#[test]
+fn plan_of_a_merge_builds_and_offers_the_next_version() {
+    let got = plan("push", false, "refs/heads/master", "presenter/x.rs").unwrap();
+    let expected = [
+        ("test", "true"),
+        ("run", "true"),
+        ("mac", "true"),
+        ("publish", "true"),
+    ];
+    assert_plan(&got, &expected);
+    assert_plan(&got, &[("version", "2.0.5"), ("mac_sign", "true")]);
+    let docs = plan("push", false, "refs/heads/master", "presenter/x.md").unwrap();
+    assert_plan(&docs, &[("run", "false"), ("mac", "false")]);
+}
+
+#[test]
+fn plan_releases_only_from_master() {
+    assert!(plan("workflow_dispatch", false, "refs/heads/x", "presenter/x.rs").is_none());
+    let dry = plan("workflow_dispatch", true, "refs/heads/x", "presenter/x.rs").unwrap();
+    let expected = [("publish", "false"), ("mac", "true"), ("mac_sign", "false")];
+    assert_plan(&dry, &expected);
+}
+
+#[test]
+fn plan_of_a_pull_request_takes_no_macos_and_publishes_nothing() {
+    let pr = |path| plan("pull_request", true, "refs/pull/1/merge", path).unwrap();
+    let off = [
+        ("mac", "false"),
+        ("mac_sign", "false"),
+        ("publish", "false"),
+    ];
+    for (path, test, run) in [
+        ("web/x.ts", "false", "false"),
+        ("presenter/x.rs", "true", "false"),
+        ("presenter/packaging/x", "true", "true"),
+    ] {
+        let got = pr(path);
+        assert_plan(&got, &off);
+        assert_plan(&got, &[("test", test), ("run", run)]);
+    }
+}
