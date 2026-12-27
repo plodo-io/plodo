@@ -86,6 +86,8 @@ Reading the numbers, to be repeated in `ANALYTICS.md`:
 - **D1 is written as things happen; Analytics Engine gets yesterday's totals once a day from D1.** So Analytics Engine holds daily
   totals only, with no per-event timestamps that could be matched to request logs. The charts are therefore one day behind; today's
   numbers are in the D1 console.
+- Each chart point has its own Analytics Engine index, because points sharing an index are sampled (measured 2026-12-27: 90
+  points came back as 10, total 954 instead of 717; with own indexes all 90, total 717).
 - One dimension per record: nothing combines size, duration, hour and options.
 - D1 is created in the `eu` jurisdiction and kept without a time limit (totals only). We claim no location for Analytics Engine.
 - QA and production have their own database and dataset.
