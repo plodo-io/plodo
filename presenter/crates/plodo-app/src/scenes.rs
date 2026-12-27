@@ -319,4 +319,19 @@ mod tests {
         assert_eq!(make().len(), BURST.len());
         assert_eq!(OVERLAY_SCENES[0].0, "overlay-burst");
     }
+
+    #[test]
+    fn every_overlay_scene_puts_its_reactions_on_the_surface() {
+        for (name, scene) in OVERLAY_SCENES {
+            let mut c = Celebration::new((1280.0, 720.0), 1);
+            scene(&mut c);
+            let want = match *name {
+                "overlay-store-full-width" => 26,
+                "overlay-store-bottom-right" => 7,
+                "overlay-store-all-sides" => 24,
+                _ => BURST.len(),
+            };
+            assert_eq!(c.len(), want, "scene {name}");
+        }
+    }
 }

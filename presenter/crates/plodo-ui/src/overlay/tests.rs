@@ -322,3 +322,19 @@ fn turning_the_glow_off_clears_the_glows_and_reduced_motion_has_none() {
         );
     });
 }
+
+#[test]
+fn overlay_backdating_makes_the_newest_reaction_older() {
+    let mut rt = runtime();
+    // Nothing on the surface: nothing to make older.
+    rt.update(|c, _| c.backdate_last(1.0));
+    spawn_n(&mut rt, 2);
+    rt.update(|c, _| {
+        let spawned = c.sprites[1].model.t_spawn;
+        let glowed = c.glows.last().expect("a glow").t_spawn;
+        c.backdate_last(1.5);
+        assert_eq!(c.sprites[0].model.t_spawn, spawned, "only the newest");
+        assert_eq!(c.sprites[1].model.t_spawn, spawned - 1.5);
+        assert_eq!(c.glows.last().expect("a glow").t_spawn, glowed - 1.5);
+    });
+}
