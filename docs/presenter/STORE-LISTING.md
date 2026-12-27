@@ -50,7 +50,7 @@ To test, no account is needed:
 The same texts, with these differences. Name `plodo`, category Productivity. Subtitle (30 characters at most): "Emoji reactions
 over your slides". "plodo sits in the system tray and draws over PowerPoint" reads "plodo sits in the menu bar and draws over
 Keynote, PowerPoint". Privacy policy URL `https://www.plodo.io/#/privacy`; support URL `https://www.plodo.io`. Screenshots: 1280x800,
-1440x900, 2560x1600 or 2880x1800, new ones. The *App Privacy* questions are answered from the privacy policy, by the owner.
+1440x900, 2560x1600 or 2880x1800: the five in `../../presenter/packaging/store-screenshots/mac/`. The *App Privacy* questions are answered from the privacy policy, by the owner.
 
 ### Notes for App Review
 

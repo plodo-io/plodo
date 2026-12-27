@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>plodo: store screenshot stage</title>
+<!--
+  The frame around the store screenshots. render.py opens it in headless Chrome with ?shot=N&set=mac|windows&raw=DIR. DIR holds what the
+  app itself drew (its window and its celebration overlay); only the desktop, the slide and the headline are made here. The talk on the
+  slides is invented. No third-party product is shown or imitated.
+-->
+<style>
+  @font-face { font-family: Quicksand; font-weight: 700; src: url(../../assets/fonts/Quicksand-Bold.ttf); }
+  html, body { margin: 0; overflow: hidden; }
+  body { position: relative; width: 1440px; height: 900px; background: #fbfcff; font-family: system-ui, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  h1 { position: absolute; margin: 0; left: 0; right: 0; text-align: center; font: 700 46px/1 Quicksand, sans-serif; color: #06064f; letter-spacing: -.01em; }
+  .screen { position: absolute; overflow: hidden; border-radius: 16px; background: #fff; box-shadow: 0 18px 50px rgba(0,0,90,.16), 0 0 0 1px rgba(0,0,120,.14); }
+  .menubar { position: absolute; left: 0; right: 0; top: 0; height: 28px; display: flex; align-items: center; gap: 22px; padding: 0 18px; background: #eef0f6; color: #1d1d1f; font-size: 13px; z-index: 2; }
+  .menubar .r { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+  .menubar img { width: 18px; height: 18px; }
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 40px; display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 0 18px; background: #eef0f6; color: #1d1d1f; font-size: 13px; z-index: 2; }
+  .taskbar img { width: 20px; height: 20px; }
+  .slide { position: absolute; inset: 0; background: #fff; color: #06064f; }
+  .slide.blue { background: #0000cd; color: #fff; }
+  .slide div { position: absolute; }
+  .kicker { font-size: 17px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: #0000cd; white-space: nowrap; }
+  .blue .kicker { color: #c3d3ff; }
+  .title { font: 700 58px/1.12 Quicksand, sans-serif; white-space: pre; }
+  .point { font-size: 24px; line-height: 2; color: #3d4663; white-space: pre; }
+  .blue .point { color: #e5e8f5; }
+  .bar { bottom: 170px; width: 74px; border-radius: 8px 8px 0 0; background: #c3d3ff; }
+  .bar.top { background: #0000cd; }
+  .year { bottom: 138px; width: 74px; text-align: center; font-size: 15px; color: #5a6480; }
+  .overlay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; }
+  .win { position: absolute; z-index: 3; width: 382px; border-radius: 12px; overflow: hidden; background: #fafafa; box-shadow: 0 22px 60px rgba(0,0,50,.30), 0 0 0 1px rgba(0,0,40,.18); transform-origin: top left; }
+  .win img { display: block; width: 382px; height: 674px; }
+  .lights { position: absolute; left: 16px; top: 10px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #d6d6da; }
+  .caption { height: 32px; display: flex; align-items: center; padding: 0 0 0 12px; font-size: 13px; color: #1d1d1f; background: #fff; }
+  .caption span { margin-left: auto; display: flex; } .caption b { width: 46px; text-align: center; font-weight: 400; font-size: 15px; }
+  body.dark { background: #02022a; } body.dark h1 { color: #fff; }
+  body.dark .screen { box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
+  body.dark .menubar, body.dark .taskbar { background: #10104e; color: #f5f6fc; }
+  body.dark .menubar img, body.dark .taskbar.mono img { filter: invert(1); }
+  body.dark .slide { background: #06064f; color: #fff; } body.dark .point { color: #cfd6f5; } body.dark .kicker { color: #c3d3ff; }
+  body.dark .win { background: #02022a; box-shadow: 0 22px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.18); }
+  body.dark .taskbar img { box-shadow: 0 0 0 1px rgba(255,255,255,.55); border-radius: 5px; }
+  body.dark .caption { background: #10104e; color: #f5f6fc; }
+</style>
+</head>
+<body>
+<script>
+  const q = new URLSearchParams(location.search), set = q.get('set'), raw = q.get('raw'), n = Number(q.get('shot'));
+  const mac = set === 'mac';
+
+  // Positions in points on the screen of the shot: `win` is the app window's left edge, `text` the slide's left margin.
+  const shots = [
+    { head: 'Audience reactions on top of your slides', overlay: 'full-width', blue: true,
+      text: 150, kicker: 'Town planning evening', title: 'Calmer streets,\nbusier high streets', points: ['What we changed on Elm Row', 'What the shop owners saw', 'Where we go next'] },
+    { head: 'Start a session and share the code', window: 'session-waiting', win: 870,
+      text: 90, kicker: 'Town planning evening', title: 'Before we start', points: ['Pick up your phone', 'Scan the code', 'React whenever you like'] },
+    { head: 'Reactions are counted as they arrive', window: 'session-live', win: 70, overlay: 'bottom-right',
+      text: 540, kicker: 'Elm Row', title: 'People walking\npast the shops', chart: [38, 45, 61, 84] },
+    { head: 'A recap when you finish', window: 'recap', win: 870, dark: true,
+      text: 90, kicker: 'Town planning evening', title: 'Thank you.\nQuestions?', points: ['The slides are in the library', 'Next meeting in May'] },
+    { head: 'Choose where reactions appear', window: 'settings-all-sides', win: 250, overlay: 'all-sides',
+      text: 710, kicker: 'Next steps', title: 'Three things\nfor the spring', points: ['Wider pavements', 'Two new crossings', 'Trees by the school'] },
+  ];
+  const s = shots[n - 1];
+  const theme = s.dark ? 'dark' : 'light';
+  if (s.dark) document.body.className = 'dark';
+
+  const add = (parent, tag, cls, style, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    Object.assign(e.style, style || {});
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  };
+  const img = (parent, src, cls) => { const e = add(parent, 'img', cls); e.src = src; return e; };
+  const px = (v) => v + 'px';
+
+  // Mac: a 1440 x 900 stage. Windows: 1440 x 810 (render.py scales it to 1920 x 1080). Both screens are 16:9, like the overlay.
+  const box = mac ? { x: 48, y: 124, w: 1344, h: 756, head: 40 } : { x: 112, y: 108, w: 1216, h: 684, head: 32 };
+  if (!mac) document.body.style.height = '810px';
+  add(document.body, 'h1', '', { top: px(box.head) }, s.head);
+  const screen = add(document.body, 'div', 'screen', { left: px(box.x), top: px(box.y), width: px(box.w), height: px(box.h) });
+
+  const slide = add(screen, 'div', 'slide' + (s.blue ? ' blue' : ''));
+  const k = box.w / 1344, left = s.text * k;
+  add(slide, 'div', 'kicker', { left: px(left), top: px(130 * k) }, s.kicker);
+  add(slide, 'div', 'title', { left: px(left), top: px(170 * k) }, s.title);
+  (s.points || []).forEach((p, i) => add(slide, 'div', 'point', { left: px(left), top: px(350 * k + i * 48) }, p));
+  (s.chart || []).forEach((v, i) => {
+    add(slide, 'div', 'bar' + (i === 3 ? ' top' : ''), { left: px(left + i * 108), height: px(v * 2.9 * k) });
+    add(slide, 'div', 'year', { left: px(left + i * 108) }, String(2023 + i));
+  });
+
+  const clock = 'Tue 14:02';
+  if (mac) {
+    const bar = add(screen, 'div', 'menubar');
+    add(bar, 'b', '', {}, 'Slideshow');
+    ['File', 'Edit', 'View', 'Window', 'Help'].forEach((m) => add(bar, 'span', '', {}, m));
+    const r = add(bar, 'div', 'r');
+    img(r, '../../assets/brand/tray-template@2x.png');
+    add(r, 'span', '', {}, clock);
+  } else {
+    const bar = add(screen, 'div', 'taskbar');
+    img(bar, '../../assets/brand/tray-icon.png');
+    add(bar, 'span', '', {}, clock);
+  }
+
+  if (s.window) {
+    const scale = mac ? 1 : 0.88;
+    const win = add(screen, 'div', 'win', { left: px(s.win * k), top: px(mac ? 50 : 14), transform: `scale(${scale})` });
+    if (!mac) {
+      const c = add(win, 'div', 'caption', {}, 'plodo');
+      const b = add(c, 'span');
+      add(b, 'b', '', {}, '–');
+      add(b, 'b', '', {}, '✕');
+    }
+    img(win, `${raw}/${set}/${s.window}-${theme}.png`);
+    if (mac) { const l = add(win, 'div', 'lights'); add(l, 'i'); add(l, 'i'); add(l, 'i'); }
+  }
+  // The celebration window covers the whole screen, above everything.
+  if (s.overlay) img(screen, `${raw}/${set}/overlay-${s.overlay}.png`, 'overlay');
+</script>
+</body>
+</html>

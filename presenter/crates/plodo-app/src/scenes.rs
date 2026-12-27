@@ -27,6 +27,11 @@ pub const SCENES: &[Scene] = &[
     ("overlay-full-width", overlay_burst),
     ("overlay-all-sides", overlay_burst),
     ("overlay-glow", overlay_burst),
+    // The store screenshots (`packaging/store-screenshots/`).
+    ("settings-all-sides", settings_all_sides),
+    ("overlay-store-full-width", overlay_burst),
+    ("overlay-store-bottom-right", overlay_burst),
+    ("overlay-store-all-sides", overlay_burst),
 ];
 
 /// What `plodo --list-scenes` prints: one name per line.
@@ -35,8 +40,16 @@ pub fn list() -> String {
     SCENES.iter().map(|(name, _)| format!("{name}\n")).collect()
 }
 
-fn setup_empty(s: &mut State) {
+/// A fresh state that keeps what the build decided (`app::new_state`): the Mac App Store build has no support link.
+fn reset(s: &mut State) {
+    let (support_link, site) = (s.support_link, std::mem::take(&mut s.site));
     *s = State::new();
+    s.support_link = support_link;
+    s.site = site;
+}
+
+fn setup_empty(s: &mut State) {
+    reset(s);
 }
 
 /// Puts the palette entries `indices` into slots 0, 1, 2 in this order.
@@ -58,7 +71,7 @@ fn choose(s: &mut State, indices: &[usize]) {
 const SHOT_EMOJI: [usize; 3] = [1, 4, 2];
 
 fn setup_3(s: &mut State) {
-    *s = State::new();
+    reset(s);
     choose(s, &SHOT_EMOJI);
 }
 
@@ -70,7 +83,7 @@ const TALK: [[u8; 19]; 3] = [
 ];
 
 fn session_waiting(s: &mut State) {
-    *s = State::new();
+    reset(s);
     choose(s, &SHOT_EMOJI);
     apply(s, Intent::Start);
     apply(
@@ -81,6 +94,10 @@ fn session_waiting(s: &mut State) {
         }),
     );
     apply(s, Intent::Session(Event::StreamOpened));
+    one_display(s);
+}
+
+fn one_display(s: &mut State) {
     apply(
         s,
         Intent::DisplaysChanged(vec![DisplayInfo {
@@ -135,8 +152,16 @@ fn session_reconnecting(s: &mut State) {
 }
 
 fn settings(s: &mut State) {
-    *s = State::new();
+    reset(s);
     apply(s, Intent::GoTab(Route::Settings));
+}
+
+/// The settings during a talk: reactions can only fly while a session runs.
+fn settings_all_sides(s: &mut State) {
+    session_live(s);
+    apply(s, Intent::GoTab(Route::Settings));
+    apply(s, Intent::SetLayout(Layout::AllSides));
+    apply(s, Intent::SetGlow(true));
 }
 
 /// The main window of `overlay-burst`: the live session with the celebration switched on (what
@@ -161,7 +186,39 @@ pub const OVERLAY_SCENES: &[OverlayScene] = &[
     ("overlay-full-width", |c| look(c, Layout::FullWidth, true)),
     ("overlay-all-sides", |c| look(c, Layout::AllSides, true)),
     ("overlay-glow", |c| look(c, Layout::BottomRight, true)),
+    ("overlay-store-full-width", |c| {
+        stream(c, Layout::FullWidth, SMALL_SCREEN, &SHOT_EMOJI, 26)
+    }),
+    // Love and applause only: the live window beside it has no laughs in its last minute.
+    ("overlay-store-bottom-right", |c| {
+        stream(c, Layout::BottomRight, DESKTOP, &[1, 2], 7)
+    }),
+    ("overlay-store-all-sides", |c| {
+        stream(c, Layout::AllSides, DESKTOP, &SHOT_EMOJI, 24)
+    }),
 ];
+
+/// Surfaces of the store screenshots' overlays, in points (16:9). The desktop is the size the app window beside it is drawn
+/// for; the small screen has no window on it and shows the emoji larger.
+const SMALL_SCREEN: (f32, f32) = (896.0, 504.0);
+const DESKTOP: (f32, f32) = (1344.0, 756.0);
+
+/// `count` reactions of the palette entries `emoji` that came in one after another over a couple of seconds, with the glow.
+fn stream(c: &mut Celebration, layout: Layout, size: (f32, f32), emoji: &[usize], count: usize) {
+    c.set_look(layout, true);
+    c.set_size(size);
+    let mut tx = Tx::default();
+    for i in 0..count {
+        // Five is coprime with the counts used: the ages are spread out and not in spawn order, and the emoji take turns
+        // from the youngest to the oldest.
+        let rank = (i * 5) % count;
+        let Some(e) = emoji.get(rank % emoji.len()).and_then(|&n| PALETTE.get(n)) else {
+            continue;
+        };
+        c.spawn(e.id, &mut tx);
+        c.backdate_last(rank as f64 / count as f64 * 1.8);
+    }
+}
 
 /// The burst in `layout`, with or without the edge glow.
 fn look(c: &mut Celebration, layout: Layout, glow: bool) {
@@ -203,6 +260,19 @@ mod tests {
         ));
         assert_eq!(pose("settings").route, Route::Settings);
         assert!(pose("overlay-burst").celebrate);
+    }
+
+    /// The store screenshots are rendered from these scenes: what the build left out must stay out.
+    #[test]
+    fn scenes_keep_what_the_build_decided() {
+        for (name, scene) in SCENES {
+            let mut s = State::new();
+            s.support_link = false;
+            s.site = "https://example.test".into();
+            scene(&mut s);
+            assert!(!s.support_link, "scene {name}");
+            assert_eq!(s.site, "https://example.test", "scene {name}");
+        }
     }
 
     #[test]
