@@ -5,6 +5,7 @@ The app draws its own window and celebration overlay headlessly, from the store 
 stage.html puts them in front of made-up slideshows that run from one shot into the next, in headless Chrome. Needs macOS, cargo, Google Chrome and Pillow.
 Run it from anywhere: python3 presenter/packaging/store-screenshots/render.py
 """
+import json
 import os
 import subprocess
 import tempfile
@@ -40,6 +41,14 @@ def main():
     app = Path(os.environ.get("CARGO_TARGET_DIR", PRESENTER / "target")) / "debug" / "plodo"
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp)
+        # A copy of the stage that knows where the renders are; <base> keeps its relative paths to the assets working.
+        page = (HERE / "stage.html").read_text()
+        for old, new in [("<head>", f'<head>\n<base href="{HERE.as_uri()}/" />'),
+                         ("const RAW = '';", f"const RAW = {json.dumps(raw.as_uri())};")]:
+            assert page.count(old) == 1, old
+            page = page.replace(old, new)
+        stage = raw / "stage.html"
+        stage.write_text(page)
         for name, emoji, (width, height), dpr, pixels in SETS:
             (raw / name).mkdir()
             for scene, look in WINDOWS:
@@ -51,10 +60,10 @@ def main():
             (HERE / name).mkdir(exist_ok=True)
             for shot, file in enumerate(NAMES, 1):
                 out = HERE / name / f"{file}.png"
-                query = urlencode({"set": name, "shot": shot, "raw": raw.as_uri()})
+                query = urlencode({"set": name, "shot": shot})
                 run(CHROME, "--headless=new", "--hide-scrollbars", "--allow-file-access-from-files",
                     f"--window-size={width},{height}", f"--force-device-scale-factor={dpr}",
-                    "--virtual-time-budget=3000", f"--screenshot={out}", f"{(HERE / 'stage.html').as_uri()}?{query}")
+                    "--virtual-time-budget=3000", f"--screenshot={out}", f"{stage.as_uri()}?{query}")
                 # The stores take no alpha channel.
                 image = Image.open(out).convert("RGB")
                 assert image.size == pixels, f"{out}: {image.size}"

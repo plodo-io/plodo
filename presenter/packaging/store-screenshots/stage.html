@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <title>plodo: store screenshot stage</title>
 <!--
-  The store screenshots. render.py opens this in headless Chrome with ?shot=N&set=mac|windows&raw=DIR. DIR holds what the app itself
+  The store screenshots. render.py opens a copy of this in headless Chrome with ?shot=N&set=mac|windows. RAW is a folder that holds what the app itself
   drew (its window and its celebration overlay); only the presentation screen and the headlines are made here.
 
   Seen side by side the five are connected: each has a made-up slideshow window that runs over into the next one. The talk on the
@@ -56,8 +56,10 @@
 </head>
 <body>
 <script>
-  const q = new URLSearchParams(location.search), set = q.get('set'), raw = q.get('raw'), n = Number(q.get('shot'));
-  const mac = set === 'mac';
+  // render.py opens a copy of this page with the folder of the app's renders written in here: no address is built from the query.
+  const RAW = '';
+  const q = new URLSearchParams(location.search), mac = q.get('set') === 'mac', n = Number(q.get('shot'));
+  const set = mac ? 'mac' : 'windows';
   const W = 1440;
 
   // `deck` is the slideshow window: left edge and width, both counted from the start of its own shot. Wider than the shot means
@@ -145,13 +147,13 @@
       add(b, 'b', '', {}, '–');
       add(b, 'b', '', {}, '✕');
     }
-    img(win, `${raw}/${set}/${s.window}-light.png`);
+    img(win, `${RAW}/${set}/${s.window}-light.png`);
     if (mac) { const l = add(win, 'div', 'lights'); add(l, 'i'); add(l, 'i'); add(l, 'i'); }
   }
   // The celebration floats over the presentation, along the lower edge of the slide.
   if (s.overlay) {
     const w = 1344, h = 756;
-    img(document.body, `${raw}/${set}/overlay-${s.overlay}.png`, 'overlay').style.cssText =
+    img(document.body, `${RAW}/${set}/overlay-${s.overlay}.png`, 'overlay').style.cssText =
       `left:48px;top:${box.y + s.drop + box.h - 96 - h}px;width:${w}px;height:${h}px`;
   }
 </script>
