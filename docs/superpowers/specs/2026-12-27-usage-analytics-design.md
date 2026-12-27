@@ -56,14 +56,13 @@ measured without an opt-in, which is not part of this work.
 | `session_real` | | at the same moment, when 3 or more audience links reacted |
 | `participants` | | at the same moment, audience links that reacted |
 | `first_reaction` | the duration buckets | at the same moment, start to first accepted vote |
-| `session_unused` | | a session deleted without the presenter ever connecting |
 | `download` | `macos_dmg`, `windows_setup`, `windows_zip`, `macos_update` | daily, from GitHub |
 | `download_version` | release tag | daily, installers and updates of that release |
 | `update_check` | | daily, downloads of `latest.json` |
 | `reaction` | emoji or `other` | an accepted vote |
 | `session_reactions` | `0`, `1-9`, `10-49`, `50-199`, `200+` | once per started session, when it ends |
 
-Already in the Cloudflare dashboard with no work: site and API traffic, status codes (failed joins are 404, rate limits 429), Worker
+Already in the Cloudflare dashboard with no work (not on the stats page): site and API traffic, status codes (failed joins are 404, rate limits 429), Worker
 and Durable Object metrics. Store installs stay in the Microsoft and Apple dashboards.
 
 Reading the numbers, to be repeated in `ANALYTICS.md`:
@@ -74,28 +73,70 @@ Reading the numbers, to be repeated in `ANALYTICS.md`:
 - After 30 minutes without a presenter a session is summed up: a talk resumed after a longer break adds joins and reactions, but
   no more duration, size or `participants`. All-day events look shorter and smaller than they were.
 - Anyone can create sessions and inflate the totals; they are not authenticated.
-- Our own deploy smoke test adds one `session_unused` per deploy.
+- A session the presenter never connects to is not counted (the deploy smoke test makes one).
 - At today's volume a day with one session describes that one session, though nothing says whose it was.
 
 ## Approaches
-- **A. Workers Analytics Engine and a saved view in the Worker's Metrics tab.** Least code; data is kept three months.
-- **B. A plus daily totals in D1.** Chosen. History from day one; the Cloudflare dashboard is the one place.
-- **C. B plus an own page behind Cloudflare Access.** If the dashboard cannot show what is needed.
+- **A. Workers Analytics Engine and a dashboard view.** Data is kept three months.
+- **B. A plus daily totals in D1.** First chosen, then dropped: a dashboard time series needs a column of event times, ours are
+  daily totals with the day as a label, and the two tries on the account (2026-12-27) gave no chart. Other panel types might
+  work, but history would still end after three months and D1 is not among the dashboard's documented data sources.
+- **C. Totals in D1 and our own page, in a separate Worker behind Cloudflare Access.** Chosen.
+- **D. D1 and saved queries in the D1 console.** No page to maintain, no charts. The fallback if the page is not wanted.
+
+## Products: what we take from Cloudflare and what we write
+| Need | Choice | Why not something else |
+|---|---|---|
+| Keep totals | D1, `eu` | Workers Logs keep 7 days, Analytics Engine 3 months |
+| Count | Our code in the Worker and session object | No product knows what a session or reaction is |
+| Show | **Our one HTML page** | Custom Dashboards read GraphQL datasets, Workers logs and traces, Log Explorer; not D1. Basin has SQL but no viewer |
+| Sign-in | Access on the Worker (free up to 50 users) | Nothing of our own: no passwords, sessions or token checks to write |
+| Daily job | Cron Trigger | |
+| Flood protection | One zone rate limiting rule, budget alert | Provisioned, no code |
+| Site and API traffic | Zone and Worker metrics (already there) | Web Analytics would run JavaScript in the visitor's browser: outside the red line |
+| Backups | D1 Time Travel; a deleted database can be restored for 7 days | |
+
+Everything runs on Cloudflare. Download figures are read from GitHub's API, where the releases are.
 
 ## Decisions
-- **D1 is written as things happen; Analytics Engine gets yesterday's totals once a day from D1.** So Analytics Engine holds daily
-  totals only, with no per-event timestamps that could be matched to request logs. The charts are therefore one day behind; today's
-  numbers are in the D1 console.
-- Each chart point has its own Analytics Engine index, because points sharing an index are sampled (measured 2026-12-27: 90
-  points came back as 10, total 954 instead of 717; with own indexes all 90, total 717).
+- **Two Workers.** `plodo-web` only writes counts. `plodo-stats` (`stats.plodo.io`, production only) reads them, shows them and runs
+  the daily download job. A separate host keeps the page off the public site's origin, and Access on the whole Worker covers every
+  hostname it has. No QA copy: the page only reads, and QA's totals can be read in the D1 console.
 - One dimension per record: nothing combines size, duration, hour and options.
-- D1 is created in the `eu` jurisdiction and kept without a time limit (totals only). We claim no location for Analytics Engine.
-- QA and production have their own database and dataset.
+- D1 is created in the `eu` jurisdiction and kept without a time limit (totals only). QA and production have their own database.
 - Counting never changes, delays or breaks the service: writes happen after the response and failures are logged and dropped.
 - A session counts as ended when the host ends it, after 30 minutes with no presenter connected, or at its 30-day limit.
-- **Whether the dashboard can chart this is checked before anything is built.** Cloudflare documents a 32-day time range on the
-  Metrics tab, and it is not documented whether custom SQL panels share it. If the check fails, stop and plan approach C.
+- **Migrations are applied by hand** (owner, with `wrangler login`), so no CI token gets D1 access. Deploying a Worker with a D1
+  binding needs no D1 permission (Cloudflare's roles documentation); the first deploy confirms it for our token.
 - The privacy policy, the FAQ line and collection ship in the same web deploy.
+
+## Security audit (2026-12-27, of the design; the code does not exist yet)
+| Threat | Control | How it is checked |
+|---|---|---|
+| Someone opens the stats page | Access on the Worker, only the owner's address, 24 h session | By hand after set-up: a signed-out request gets the login page |
+| Access not set up yet, removed or wrong | The Worker answers 403 unless `ctx.access` exists, has our `aud` and the owner's address; unset secrets mean 403 | Tests; tried locally with `wrangler dev`: no Access, wrong `aud`, wrong address, no identity all 403 |
+| Another hostname bypasses Access | `workers_dev` and `preview_urls` false; Access bound to the Worker, not a hostname | Config test; by hand |
+| Static assets lose `ctx.access` | The stats Worker has no assets and no Vite plugin | Config test |
+| Script injected through a stored value | Every value escaped; no JavaScript; CSP `default-src 'none'` with the style's hash | Tests; tried locally |
+| Cached or framed page | `private, no-store`, `frame-ancestors 'none'`, `noindex`, HSTS | Tests |
+| SQL injection | Bound parameters only; ranges from a fixed list; the page runs one SELECT | Tests; review |
+| Cross-site request | GET only, nothing on the page changes anything | Test (405) |
+| Attacker text reaches totals | Reaction and option dims only from the fixed list or `other` | Tests |
+| Flood inflates cost | Junk that never connects writes nothing; joins are summed in the session object; zone rule and budget alert | See below |
+| Leaked CI token | No new permission. It can already deploy Workers, so it could deploy code that reads D1; Access still guards the stats host | Residual |
+| Owner's Cloudflare account taken over | Outside this work: two-factor sign-in on the account | Owner |
+| Email address in a public repository | `OWNER_EMAIL` and `ACCESS_AUD` are secrets, not config | Review |
+| Address in logs | Stats Worker: invocation logs off; it logs no identity | Config test |
+
+**Accepted:**
+- D1 has no read-only binding that we found, so the page's Worker could write; its code does one SELECT and the daily job's writes.
+- A compromised `plodo-web` could change the totals. They are anonymous and not money.
+- **Cost of a scripted flood:** a fake session that does connect writes roughly 11 D1 rows. 50 million rows a month are included on
+  Workers Paid, then $1 per million: about 4.5 million such sessions free, then about $11 per million. `docs/web/SECURITY.md`
+  already accepts that a botnet can cost money; counting adds to it. On the Free plan the daily row limit stops counting, never
+  the service.
+- A Free zone plan allows **one** rate limiting rule, by path and IP, 10 s window and 10 s block. Use it on `POST /v1/sessions`
+  only: a venue shares one address, so a tight rule on joining would block an audience. This corrects the advice in `SECURITY.md`.
 
 ## Claims checked (2026-12-27)
 | Claim | Source |
@@ -105,15 +146,18 @@ Reading the numbers, to be repeated in `ANALYTICS.md`:
 | The EU audience-measurement exemption is not law | [status, 14 December 2026](https://privacyboard.io/blog/digital-omnibus-gdpr-cookie-changes-status) (secondary source) |
 | Apple consent rule and its legitimate-interest sentence | [App Review Guidelines 5.1.1](https://developer.apple.com/app-store/review/guidelines/) |
 | "Collect" includes retention beyond serving the request; Coarse Location and its definition | [App privacy details](https://developer.apple.com/app-store/app-privacy-details/) |
-| Microsoft: keep the privacy policy current; Win32 products need one; no consent rule found for anonymous totals | [Store policies 10.5](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) |
-| Analytics Engine keeps three months; 250 points per invocation; one index | [limits](https://developers.cloudflare.com/analytics/analytics-engine/limits/) |
-| 10 million points a month included | [pricing](https://developers.cloudflare.com/analytics/analytics-engine/pricing/) |
-| Metrics tab panels can run SQL over Analytics Engine; time range "within the last 32 days" | [Workers metrics](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) (not yet tried on this account) |
-| SQL API applies sample weights to `SUM` | [SQL API datasets](https://developers.cloudflare.com/analytics/sql-api/datasets/) |
-| Analytics Engine may need enabling in the dashboard (error 10089) | [workers-sdk #9312](https://github.com/cloudflare/workers-sdk/issues/9312) (issue report) |
-| D1 `batch()` is one transaction; 50 million rows written a month included; Time Travel 30 days | [D1 database](https://developers.cloudflare.com/d1/worker-api/d1-database/), [pricing](https://developers.cloudflare.com/d1/platform/pricing/), [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) |
-| D1 `eu` jurisdiction, set at creation only | [data location](https://developers.cloudflare.com/d1/configuration/data-location/) |
+| Microsoft: keep the privacy policy current; Win32 products need one | [Store policies 10.5](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) |
+| Access on one Worker covers all its domains; `ctx.access`; Workers with static assets do not get it; `access.dev` for local tests | [Workers and Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) |
+| Access free up to 50 users | [Zero Trust plans](https://www.cloudflare.com/plans/zero-trust-services/) |
+| Custom Dashboard data sources | [Custom dashboards](https://developers.cloudflare.com/analytics/custom-dashboards/) |
+| Deploying with a binding needs no permission on the bound resource | [Roles and permissions](https://developers.cloudflare.com/workers/authorization/) |
+| D1 limits and prices; free-plan daily limits; Time Travel; restore of a deleted database within 7 days | [pricing](https://developers.cloudflare.com/d1/platform/pricing/), [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/), [undelete](https://developers.cloudflare.com/api/d1/methods/undelete/) |
+| Rate limiting rules on a Free zone plan | [availability](https://developers.cloudflare.com/waf/rate-limiting-rules/) |
+| D1 `batch()` is one transaction; `eu` jurisdiction set at creation only | [D1 database](https://developers.cloudflare.com/d1/worker-api/d1-database/), [data location](https://developers.cloudflare.com/d1/configuration/data-location/) |
 | D1 migrations in Vitest; storage is isolated per test file | [configuration](https://developers.cloudflare.com/workers/testing/vitest-integration/configuration/), [isolation](https://developers.cloudflare.com/workers/testing/vitest-integration/isolation-and-concurrency/) |
 | GitHub: 60 unauthenticated requests an hour per IP; assets have `download_count` | [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), [release assets](https://docs.github.com/en/rest/releases/assets) |
 | The app checks for an update once after each start | `docs/presenter/RELEASING.md`, "How the app updates" |
 | GitHub environment `qa` deploys only from `master` | `gh api repos/plodo-io/plodo/environments/qa/deployment-branch-policies` |
+
+**Not verified:** Zero Trust is not yet checked on this account (turning it on may ask for payment details); the account's Workers
+plan (`ARCHITECTURE.md` assumes Paid); the CI deploy of a second Worker.
