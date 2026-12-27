@@ -3,6 +3,8 @@
 //! Run as `cargo xtask <subcommand>` from anywhere inside the workspace.
 //! One file per subcommand; this file only dispatches and prints the help.
 
+#[cfg(all(test, target_os = "macos"))]
+mod applesign;
 mod assets;
 mod ci;
 mod macapp;
