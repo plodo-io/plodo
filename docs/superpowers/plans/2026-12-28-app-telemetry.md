@@ -30,7 +30,7 @@
 
 ### Task 1: The answer and the events in the core
 
-**Files:** Create `presenter/crates/plodo-core/src/app/telemetry.rs`; modify `app/{mod,tour,strings,tests}.rs`.
+**Files:** Create `presenter/crates/plodo-core/src/app/telemetry.rs`; modify `app/{mod,tour,strings,tests}.rs`, `presenter/crates/plodo-core/src/persist.rs` (`Prefs`), `presenter/crates/plodo-app/src/{persist,app,net,overlay_wire}.rs` (saving the answer, the `Clock` timer, `Restored` built field by field). Only the install ID's storage is left to Task 3.
 
 **Produces:** `enum Share { Unasked, No, Yes }` (in `State` and `Restored`); `Intent::AnswerShare(bool)`, `Intent::SetShare(bool)`; `enum AppEvent` with one variant per catalogue row and typed fields (no `String`); `AppEffect::Telemetry(AppEvent)`, `AppEffect::ForgetInstall`.
 
@@ -47,7 +47,7 @@
 - `failed` with `what: stream`: once when a session's stream fails without ever having opened (a blocked network), then once per lost connection; never per retry.
 
 - [ ] **Step 1: Failing tests:** `nothing_is_emitted_without_a_yes` (drive a whole talk: no `Telemetry` effect for `Unasked` and `No`); `skip_still_asks`; `closing_on_the_question_is_a_no`; `closing_the_tour_is_not_an_answer`; `a_replay_keeps_the_answer`; `quitting_on_the_question_is_not_asked_again` (round trip through preferences); `the_switch_answers_while_unasked`; `a_later_yes_sends_one_app_opened`; `a_stream_that_never_opens_fails_once`; `an_old_install_is_asked_once_and_not_during_a_session` (with and without `tour_seen`); `a_yes_emits_the_held_events`; `a_new_day_opens_again` (through `Clock`, without a session); `an_offline_stream_fails_once`; `switching_off_forgets`; one test per catalogue row with its exact values.
-- [ ] **Step 2:** `cargo test -p plodo-core` fails. **Step 3: Implement.** **Step 4:** Passes; clippy, fmt. **Commit** `App: ask to share usage data`.
+- [ ] **Step 2:** `cargo test -p plodo-core -p plodo-app` fails. **Step 3: Implement.** **Step 4:** `cargo test -p plodo-core -p plodo-app` passes; clippy, fmt. **Commit** `App: ask to share usage data`.
 
 ---
 
