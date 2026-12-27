@@ -53,7 +53,7 @@ country our server reads from the request.
 | `setting_changed` | Which layouts and options are used? | `SetLayout`, `SetGlow`, `SetCelebrate`, `SetPinned`, `ChooseDisplay` | `name`, `value` (display: `changed`, no name) |
 | `invite_used` | How do presenters invite? | `CopySessionId`, `CopyJoinQr`, `OpenJoinPage` | `how` (`code`, `qr`, `page`) |
 | `recap_copied` | Is the recap worth it? | `CopyRecap` | |
-| `failed` | What breaks for people? | `CreateFailed`, `StreamEnded`, `EndFailed`, update failures | `what` (`create`, `stream`, `end`, `update_check`, `update_download`, `update_restart`), `status` (create and end only); `stream` once per lost connection, not per retry |
+| `failed` | What breaks for people? | `CreateFailed`, `StreamEnded`, `EndFailed`, update failures | `what` (`create`, `stream`, `end`, `update_check`, `update_download`, `update_restart`), `status` (create and end only); `stream` once if it never opens, then once per lost connection, not per retry |
 | `update_answered` | Do people take updates? | `InstallAnswer`, `RestartAnswer` (direct builds) | `step`, `accept` |
 | `link_opened` | Interest in support, issues, source | a link in Settings, the setup footer or the tour | `link` (`support`, `issue`, `source`, `licences`, `site`, `terms`, `privacy`) |
 

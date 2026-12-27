@@ -35,16 +35,18 @@
 **Produces:** `enum Share { Unasked, No, Yes }` (in `State` and `Restored`); `Intent::AnswerShare(bool)`, `Intent::SetShare(bool)`; `enum AppEvent` with one variant per catalogue row and typed fields (no `String`); `AppEffect::Telemetry(AppEvent)`, `AppEffect::ForgetInstall`.
 
 **Rules:**
-- A question page follows the tour's last page, only while `Unasked` (a replay from Settings never asks again or changes the answer).
+- A question page follows the tour's last page, only while `Unasked` (once answered, a replay from Settings never asks again).
 - `Skip` and closing the window are the same intent today (`EndTour`, `screens/tour.rs` and `on_close_request` in `app.rs`): split them. `Skip` goes to the question. Closing on an ordinary tour page leaves it unanswered and unasked, so it is asked at a later start.
-- Showing the question **saves** `No` (closing on it is a no, not asked again) while the state stays `Unasked` until the person answers or closes, so that held events survive.
+- `State` gets `share_asked: bool` beside `share`. Showing the question sets it and saves; `Saver` (`persist.rs`) writes `No` when the state is `Unasked` and `share_asked` is true, and restore reads that `No` back. So quitting on the question is a no, while held events survive until the person answers or closes.
 - Not a new installation and still `Unasked` (including installs from before the tour existed, where `tour_seen` is false): the page is shown once at the next start without a saved session.
 - `app_opened` and `tour_done` are held in memory while `Unasked`, emitted after a yes, dropped on a no. Without that, the first day is missing from retention.
-- `app_opened`: after both `Restored` and `DisplaysChanged`, and again on the first tick of each new UTC day (the app stays running with its window closed).
+- `app_opened`: after both `Restored` and `DisplaysChanged`, and again when `Intent::Clock { now }` (Unix seconds) shows a new UTC day. The core has no clock and its only tick runs during a session, so `plodo-app/src/app.rs` adds an hourly timer that sends `Clock` also with the window closed and no session. At most one `app_opened` is held.
+- The Settings switch is an answer too, also while `Unasked`: yes sends what is held, no drops it, and the question is not shown afterwards.
+- Every change to `Yes` sends exactly one `app_opened` for that day (the held one, or a new one after an earlier no).
 - Events are emitted only while `Yes`. Links are opened by the view today (`tx.open_url`, `.href`): add `Intent::OpenLink(Link)` and use it in `screens/{mod,setup,settings,tour}.rs`. The updater is its own state machine (`plodo-app/src/update.rs`): it reports with `Intent::UpdateOutcome(..)`, so the consent check stays in the core.
-- `failed` with `what: stream` only on connected → retrying.
+- `failed` with `what: stream`: once when a session's stream fails without ever having opened (a blocked network), then once per lost connection; never per retry.
 
-- [ ] **Step 1: Failing tests:** `nothing_is_emitted_without_a_yes` (drive a whole talk: no `Telemetry` effect for `Unasked` and `No`); `skip_still_asks`; `closing_on_the_question_is_a_no`; `closing_the_tour_is_not_an_answer`; `a_replay_keeps_the_answer`; `an_old_install_is_asked_once_and_not_during_a_session` (with and without `tour_seen`); `a_yes_emits_the_held_events`; `a_new_day_opens_again`; `an_offline_stream_fails_once`; `switching_off_forgets`; one test per catalogue row with its exact values.
+- [ ] **Step 1: Failing tests:** `nothing_is_emitted_without_a_yes` (drive a whole talk: no `Telemetry` effect for `Unasked` and `No`); `skip_still_asks`; `closing_on_the_question_is_a_no`; `closing_the_tour_is_not_an_answer`; `a_replay_keeps_the_answer`; `quitting_on_the_question_is_not_asked_again` (round trip through preferences); `the_switch_answers_while_unasked`; `a_later_yes_sends_one_app_opened`; `a_stream_that_never_opens_fails_once`; `an_old_install_is_asked_once_and_not_during_a_session` (with and without `tour_seen`); `a_yes_emits_the_held_events`; `a_new_day_opens_again` (through `Clock`, without a session); `an_offline_stream_fails_once`; `switching_off_forgets`; one test per catalogue row with its exact values.
 - [ ] **Step 2:** `cargo test -p plodo-core` fails. **Step 3: Implement.** **Step 4:** Passes; clippy, fmt. **Commit** `App: ask to share usage data`.
 
 ---
