@@ -72,6 +72,8 @@ Edit, check, repeat must stay as short and fast as possible. **CI is allowed to 
 - Never require a release build, a second architecture, packaging, signing or a full-suite run locally before a commit or a push.
   Those belong to CI. Do not add such a step to local hooks, scripts or these instructions.
 - A new check goes where it costs the loop nothing: in seconds locally, or else in CI. If a local check gets slow, fix or move it.
+- The one local hook (owner request): `.githooks/pre-push` builds the app on a Mac, incrementally and in debug, when a push changes
+  it. Turn it on once per clone with `git config core.hooksPath .githooks`. Do not add tests or a release build to it.
 
 ## Quality controls: shift left (owner rule, 2026-12-27)
 Find a problem at the earliest point that can find it: while thinking, then in the seconds-long local checks, then on the pull
@@ -86,7 +88,7 @@ request, and only last on `master`. This is about how you work and what you tell
 
 **Before you push** (all quick)
 - The tests and clippy of the crates you changed, `cargo fmt`.
-- Workflows and scripts: `SHELLCHECK_OPTS=--severity=error actionlint -ignore 'unexpected key "cache-mode"'`, `shellcheck --severity=warning presenter/ci/*.sh`,
+- Workflows and scripts: `SHELLCHECK_OPTS=--severity=error actionlint -ignore 'unexpected key "cache-mode"'`, `shellcheck --severity=warning presenter/ci/*.sh .githooks/*`,
   and `cd presenter && cargo test -p xtask` (it runs `ci/plan.sh` and checks the rules of `presenter.yml`).
 - A change to how releases are built, signed or published: have an independent review (a fresh agent).
 

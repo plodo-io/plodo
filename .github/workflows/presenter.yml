@@ -139,7 +139,7 @@ jobs:
           # `cache-mode` is newer than this actionlint.
           "$RUNNER_TEMP/actionlint" -ignore 'unexpected key "cache-mode"'
       - name: shellcheck
-        run: shellcheck --severity=warning presenter/ci/*.sh
+        run: shellcheck --severity=warning presenter/ci/*.sh .githooks/*
 
   ubuntu:
     name: Linux tests
