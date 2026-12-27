@@ -23,6 +23,8 @@ With the app:
 
 ## Never verified
 
+- The celebration being on in a new installation (2026-12-27): covered by tests, not tried in a running app. An installation
+  that already saved it as off stays off.
 - **Windows on a real machine**: overlay, tray, clipboard (QR), screen names, dialogs, scaling at 125 % and 150 %. CI builds and
   tests it only. A machine without a GPU has not been tried.
 - **External display or projector**: overlay placement, the screen list, unplugging mid-talk (unit tests only).
