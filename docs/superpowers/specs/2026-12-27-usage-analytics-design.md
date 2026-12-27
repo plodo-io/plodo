@@ -62,8 +62,24 @@ measured without an opt-in, which is not part of this work.
 | `reaction` | emoji or `other` | an accepted vote |
 | `session_reactions` | `0`, `1-9`, `10-49`, `50-199`, `200+` | once per started session, when it ends |
 
-Already in the Cloudflare dashboard with no work (not on the stats page): site and API traffic, status codes (failed joins are 404, rate limits 429), Worker
-and Durable Object metrics. Store installs stay in the Microsoft and Apple dashboards.
+Store installs stay in the Microsoft and Apple dashboards. Also on the stats page, copied daily from Cloudflare's own analytics:
+
+## Cloudflare metrics
+| metric | dim | from |
+|---|---|---|
+| `cf_front` | | `events.httpRequests`: visitor requests for `/` on `www.plodo.io` answered 200 or 304 (page loads, bots included; not people) |
+| `cf_requests` | host and status class | the same, for `www`, `api` and `plodo.io` |
+| `cf_errors` | host and status code | the same, status 400 and up (429 is a rate limit) |
+| `cf_worker` | invocation status | `events.workersInvocations` of `plodo-web` |
+| `cf_session_calls` | | `events.durableObjectsInvocations` of `plodo-web` |
+
+- Read through the **Analytics SQL binding**: no API token. Tried on the account 2026-12-27 from a local `wrangler dev`.
+- Cloudflare keeps web requests for **32 days** and Worker data for **90**; the daily copy in D1 is the lasting history. Each run
+  re-reads the last 29 full days and replaces them, so a missed run heals itself. Figures are sampled estimates.
+- Only counts grouped by fixed hosts and status are read. **Never IP, user agent, referrer, country, or a list of paths** (paths
+  contain session codes).
+
+Left in the Cloudflare dashboard: D1 usage and billing.
 
 Reading the numbers, to be repeated in `ANALYTICS.md`:
 - An "audience link" is one join: a reload makes a new one, so people can be counted twice.
@@ -90,6 +106,8 @@ Reading the numbers, to be repeated in `ANALYTICS.md`:
 | Keep totals | D1, `eu` | Workers Logs keep 7 days, Analytics Engine 3 months |
 | Count | Our code in the Worker and session object | No product knows what a session or reaction is |
 | Show | **Our one HTML page** | Custom Dashboards read GraphQL datasets, Workers logs and traces, Log Explorer; not D1. Basin has SQL but no viewer |
+| Traffic and Worker figures | Cloudflare's analytics, through the Analytics SQL binding | Nothing to collect ourselves |
+| CI access | Per-Worker API tokens | |
 | Sign-in | Access on the Worker (free up to 50 users) | Nothing of our own: no passwords, sessions or token checks to write |
 | Daily job | Cron Trigger | |
 | Flood protection | One zone rate limiting rule, budget alert | Provisioned, no code |
@@ -106,6 +124,8 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 - D1 is created in the `eu` jurisdiction and kept without a time limit (totals only). QA and production have their own database.
 - Counting never changes, delays or breaks the service: writes happen after the response and failures are logged and dropped.
 - A session counts as ended when the host ends it, after 30 minutes with no presenter connected, or at its 30-day limit.
+- A session writes its running counts to D1 at most once a minute. Unwritten counts are kept in the session object's storage
+  within 5 seconds; audience ids never are, so after a quiet gap with no presenter a person can be counted twice.
 - **Migrations are applied by hand** (owner, with `wrangler login`), so no CI token gets D1 access. Deploying a Worker with a D1
   binding needs no D1 permission (Cloudflare's roles documentation); the first deploy confirms it for our token.
 - The privacy policy, the FAQ line and collection ship in the same web deploy.
@@ -122,8 +142,9 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 | SQL injection | Bound parameters only; ranges from a fixed list; the page runs one SELECT | Tests; review |
 | Cross-site request | GET only, nothing on the page changes anything | Test (405) |
 | Attacker text reaches totals | Reaction and option dims only from the fixed list or `other` | Tests |
-| Flood inflates cost | Junk that never connects writes nothing; joins are summed in the session object; zone rule and budget alert | See below |
-| Leaked CI token | No new permission. It can already deploy Workers, so it could deploy code that reads D1; Access still guards the stats host | Residual |
+| Flood inflates cost | Junk that never connects writes nothing; a session flushes at most once a minute; zone rule | See below |
+| Leaked CI token | Today's token can overwrite any Worker in the account, bind D1 to it, or move `stats.plodo.io` to a Worker without Access; the `qa` environment has no reviewer. Replace it with per-Worker tokens (QA: `plodo-web-staging` only; production: `plodo-web`, `plodo-stats`), plus Workers Routes on the zone, which stays zone-wide | Owner set-up; a QA deploy and a production deploy |
+| The analytics binding reads the whole account's analytics | Only the stats Worker has it; its queries are constants filtered to our hosts and Worker | Tests; review |
 | Owner's Cloudflare account taken over | Outside this work: two-factor sign-in on the account | Owner |
 | Email address in a public repository | `OWNER_EMAIL` and `ACCESS_AUD` are secrets, not config | Review |
 | Address in logs | Stats Worker: invocation logs off; it logs no identity | Config test |
@@ -131,11 +152,13 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 **Accepted:**
 - D1 has no read-only binding that we found, so the page's Worker could write; its code does one SELECT and the daily job's writes.
 - A compromised `plodo-web` could change the totals. They are anonymous and not money.
-- **Cost of a scripted flood:** a fake session that does connect writes roughly 11 D1 rows. 50 million rows a month are included on
-  Workers Paid, then $1 per million: about 4.5 million such sessions free, then about $11 per million. `docs/web/SECURITY.md`
-  already accepts that a botnet can cost money; counting adds to it. On the Free plan the daily row limit stops counting, never
-  the service.
+- **Cost of a scripted flood (estimate, not measured):** a connected fake session writes about 27 D1 rows at most to start and end,
+  then at most about 11 a minute while requests keep coming. At 20 new sessions a minute, one address can write about 23 million
+  rows a month; 50 million are included on Workers Paid, then $1 per million, so each further address is up to about $23 a month.
+  A budget alert only informs, and spending limits do not cover D1. The off switch is removing the `DB` binding and deploying.
+  On the Free plan the daily row limit stops counting, never the service.
 - A Free zone plan allows **one** rate limiting rule, by path and IP, 10 s window and 10 s block. Use it on `POST /v1/sessions`
+  (path rule, with and without a trailing slash; the Worker answers 404 to a create with a trailing slash)
   only: a venue shares one address, so a tight rule on joining would block an audience. This corrects the advice in `SECURITY.md`.
 
 ## Claims checked (2026-12-27)
@@ -159,5 +182,7 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 | The app checks for an update once after each start | `docs/presenter/RELEASING.md`, "How the app updates" |
 | GitHub environment `qa` deploys only from `master` | `gh api repos/plodo-io/plodo/environments/qa/deployment-branch-policies` |
 
-**Not verified:** Zero Trust is not yet checked on this account (turning it on may ask for payment details); the account's Workers
+**Not verified:** whether Zero Trust is on (turning it on may ask for payment details); the account's Workers plan
+(`ARCHITECTURE.md` assumes Paid); that a CI token can deploy the second Worker and its analytics binding; per-Worker tokens;
+which rule operators a Free zone offers; how often GitHub refuses requests from Workers.
 plan (`ARCHITECTURE.md` assumes Paid); the CI deploy of a second Worker.

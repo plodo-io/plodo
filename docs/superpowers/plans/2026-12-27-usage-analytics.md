@@ -4,25 +4,26 @@
 
 **Goal:** Daily, anonymous usage totals for plodo, kept in D1 and shown on an owner-only page at `stats.plodo.io`, with nothing new sent by the app or the site.
 
-**Architecture:** The Worker and the session Durable Object add facts they already handle to daily totals in D1. A second Worker, `plodo-stats`, behind Cloudflare Access, shows them and adds GitHub's download figures by a daily cron.
+**Architecture:** The Worker and the session Durable Object add facts they already handle to daily totals in D1. A second Worker, `plodo-stats`, behind Cloudflare Access, shows them and, by cron, adds GitHub's download figures and a copy of Cloudflare's traffic and Worker metrics.
 
-**Tech Stack:** Cloudflare Workers, Durable Objects (SQLite), D1, Access, Cron Triggers, Vitest with `@cloudflare/vitest-plugin`.
+**Tech Stack:** Cloudflare Workers, Durable Objects (SQLite), D1, Access, Analytics SQL binding, Cron Triggers, Vitest with `@cloudflare/vitest-plugin`.
 
 **Spec:** `docs/superpowers/specs/2026-12-27-usage-analytics-design.md`
 
-**Where:** worktree `.claude/worktrees/usage-analytics`, branch `usage-analytics`. Rebase on `master` after PR #109 merges and before Task 5. Steps marked **(owner)** change the Cloudflare account or the stores: ask first.
+**Where:** worktree `.claude/worktrees/usage-analytics`, branch `usage-analytics`. Rebase on `master` before Task 6 (PR #109 is merged). Steps marked **(owner)** change the Cloudflare account or the stores: ask first.
 
 ## Global Constraints
 - No change under `presenter/`. No new request, header, cookie or storage in `web/src/client`. `X-App-Version` is not read.
 - Never write a session code, IP address, user agent, audience id, session id or free-text option to D1 or a log.
 - `STATS_COUNTRY` is unset (off) in every environment.
 - Counting never fails, delays or changes a response: writes run in `waitUntil`, never throw, and a missing binding is a no-op.
-- The vote path stays synchronous and O(1): no storage write per vote or per join.
+- The vote path stays synchronous and O(1): no storage or D1 write per vote or per join. A session writes running counts to D1 at most once a minute.
 - `DELETE` still has `terminate` on every open stream before it answers, and never waits for D1.
 - The eight known reactions: 👍 ❤️ 👏 🎉 😂 🤯 🤔 👎. Anything else is `other`.
 - Days are UTC `YYYY-MM-DD`.
 - `plodo-stats` has no static assets, no JavaScript in its page, `workers_dev` and `preview_urls` false, and answers 403 unless Access ran for it and for the owner.
-- CI tokens get no new permission.
+- CI tokens get no D1 or analytics permission.
+- From Cloudflare's analytics only counts by fixed host, status and day: never IP, user agent, referrer, country or a list of paths.
 - Local checks only, per `CLAUDE.md`: `npm run typecheck` and the test files touched, from `web/`.
 
 ## Review Focus
@@ -31,7 +32,7 @@
 3. The presenter's Wi-Fi drops and it reconnects: one `session_started`, a `reconnect`, no `session_ended` (Task 2).
 4. Someone rotates audience ids or offers a name as a custom option: the tally is bounded and stores `other` (Tasks 1, 2).
 5. GitHub refuses or returns junk, or the cron runs twice: no counts lost or doubled (Task 3).
-6. Access is missing or set up wrong: the stats Worker shows nothing (Task 4).
+6. Access is missing or set up wrong: the stats Worker shows nothing (Task 5).
 
 ---
 
@@ -75,30 +76,33 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 **Files:**
 - Create: `web/src/worker/tally.ts`, `web/test/worker/session-stats.test.ts`
-- Modify: `web/src/worker/session-object.ts`, `web/src/worker/index.ts` (`sessionStream`), `web/test/worker/contract-lifecycle.test.ts` (the alarm expectation after a cancelled stream, lines 67-82)
+- Modify: `web/src/worker/session-object.ts`, `web/src/worker/index.ts` (`sessionStream`; `POST` creates a session only when `url.pathname` is exactly `/v1/sessions`), `web/test/worker/contract-lifecycle.test.ts` (the alarm expectation after a cancelled stream, lines 67-82)
 
 **Interfaces:**
 - Consumes: Task 1.
-- Produces in `tally.ts`: `class Tally { static load(sql: SqlStorage): Tally | null; static start(sql, at: number, options: number): Tally; join(): void; reaction(memberId: string, dim: string, at: number): void; seen(at: number): void; readonly finished: boolean; readonly lastSeen: number; get dirty(): boolean; takeDeltas(): Count[]; finish(reason: "host"|"idle"|"expired"): Count[]; persist(): void }`. One JSON row in the object's own table `tally`: startedAt, lastSeen, firstReactionAt, finished, people, joins, reactions. Unflushed deltas and member ids are held in memory only; at most 10 000 ids, and above that no new person is counted.
+- Produces in `tally.ts`: `class Tally { static load(sql: SqlStorage): Tally | null; static start(sql, at: number, options: number): Tally; join(): void; reaction(memberId: string, dim: string, at: number): void; seen(at: number): void; readonly finished: boolean; readonly lastSeen: number; get dirty(): boolean; takeDeltas(): Count[]; finish(reason: "host"|"idle"|"expired"): Count[]; persist(): void }`. One JSON row in the object's own table `tally`: startedAt, lastSeen, firstReactionAt, finished, people, joins, reactions. The row also holds `pending` (deltas not yet in D1) and `lastFlush`. Member ids are held in memory only; at most 10 000, and above that no new person is counted.
 - `sessionStream` forwards `x-plodo-country` (`request.cf?.country`) only when `STATS_COUNTRY === "on"`.
 
 **Rules:**
-- **Activation:** `Tally.start()` and `persist()` in the same turn as `activated = 1`; then `session_started`, `start_hour`, `option` (distinct), `option_count` (and `session_country`), sent with `ctx.waitUntil`. A later stream yields `reconnect`.
+- **Activation:** `Tally.start()` and `persist()` in the same turn as `activated = 1`; then `session_started`, `start_hour`, `option` (distinct), `option_count` (and `session_country`), sent with `ctx.waitUntil`. A later stream adds `reconnect` to the pending deltas.
 - **No tally** (not yet activated, or activated before this deploy): nothing is counted, joins and reactions included.
-- **One function sets the alarm** (`scheduleAlarm()`): the earliest of flush due (only if dirty), idle due (only if started and unfinished: `lastSeen + IDLE_MINUTES`, or `now + IDLE_MINUTES` with a stream open; `IDLE_MINUTES` defaults to 30), the unactivated deadline (only if never activated) and the hard limit. It is called at activation (replacing `setAlarm(s.expiresAt)` in `activate`), when the last stream drops, and at the end of `alarm()`.
-- **alarm():** first flush whatever is dirty, in every state (before or after an idle finish). Then the existing due check stays: an unactivated session past `UNACTIVATED_MINUTES`, or any session past its hard limit, goes to `terminateAll`. Otherwise, if started and unfinished: streams open → `seen(now)` and `persist()`; no streams and `now - lastSeen >= IDLE_MINUTES` → finish `idle`, and the session is **not** deleted. Then `scheduleAlarm()`. This also covers a deploy or crash, where `dropStream` never runs.
-- **Flush** is always: `takeDeltas()`, `persist()`, then `record` via `waitUntil`, in that order, so a reload never sends a delta twice. It runs from the keepalive tick at most once every 60 s, when the last stream drops, and from `alarm()`. When a delta arrives with no stream open, arm a flush alarm 30 s ahead **only if none is pending** (an in-memory flag, cleared when the alarm runs and empty after a reload): never a storage write per vote, and steady voting does not push the alarm away. `lastSeen` is updated at each flush with a stream open and when a stream drops.
+- **One function sets the alarm** (`scheduleAlarm()`): the earliest of flush due (`lastFlush + 60 s`, only if `pending` is not empty), idle due (only if started and unfinished: `lastSeen + IDLE_MINUTES`, or `now + IDLE_MINUTES` with a stream open; `IDLE_MINUTES` defaults to 30), the unactivated deadline (only if never activated) and the hard limit. It is called at activation (replacing `setAlarm(s.expiresAt)` in `activate`), when the last stream drops, and at the end of `alarm()`.
+- **alarm():** first flush what is pending, if due, in every state (before or after an idle finish). Then the existing due check stays: an unactivated session past `UNACTIVATED_MINUTES`, or any session past its hard limit, goes to `terminateAll`. Otherwise, if started and unfinished: streams open → `seen(now)` and `persist()`; no streams and `now - lastSeen >= IDLE_MINUTES` → finish `idle`, and the session is **not** deleted. Then `scheduleAlarm()`. This also covers a deploy or crash, where `dropStream` never runs.
+- **Keeping deltas:** a delta arriving with no stream open starts a `setTimeout` of 5 s, only if none is running (a pending timer keeps the object from hibernating, which happens after 10 idle seconds and discards memory). It persists `pending` to the row and calls `scheduleAlarm()`, which never moves an earlier alarm later. With a stream open the keepalive tick persists and flushes.
+- **Flush** is allowed only when `now - lastFlush >= 60 s` (keepalive tick, stream drop, `alarm()`): `takeDeltas()`, set `lastFlush`, `persist()`, then `record` via `waitUntil`, in that order, so a reload never sends a delta twice. Activation, `finish()` and `terminateAll` record at once, each only once per session. `lastSeen` is updated at each persist with a stream open and when a stream drops.
 - **finish():** sets `finished`; take the deltas and `persist()` before anything is recorded; afterwards yields `[]` for session-level metrics (join deltas continue). Yields `session_ended`, `session_duration` (`lastSeen - startedAt`), `session_size`, `session_joins`, `session_real` (people ≥ 3), `participants`, `first_reaction` (only if there was one) and `session_reactions`; `reaction` deltas are flushed like joins.
 - A never-activated session, and `end()` on a session that does not exist, yield nothing: junk that never connects costs no D1 write.
 - **terminateAll:** if a stream is open call `seen(now)` first; then take the counts and set flags synchronously, send `terminate`, delete storage as today, **then** `ctx.waitUntil(record(...))`.
 
 - [ ] **Step 1: Failing tests** (`session-stats.test.ts`, over HTTP with the helpers in `contract-sse.test.ts`; `runDurableObjectAlarm`, `evictDurableObject`):
-  - `counts_a_session_from_start_to_end`: options `["👍","Анна"]`, stream, three joins that each vote 👍 once, `DELETE` → `session_started` 1, `option/👍` 1, `option/other` 1, `option_count/2` 1, `join` 3, `session_ended/host` 1, `session_size/3-9` 1, `session_joins/3-9` 1, `session_real` 1, `participants` 3, one `first_reaction`, `reaction/👍` 3, `session_reactions/1-9` 1; no column contains `Анна` or the session code.
+  - `counts_a_session_from_start_to_end`: options `["👍","Анна"]`, stream, three joins that each vote 👍 once, `DELETE` → `session_started` 1, `option/👍` 1, `option/other` 1, `option_count/2` 1, `join` 3, `session_ended/host` 1, `session_size/3-9` 1, `session_joins/3-9` 1, `session_real` 1, `participants` 3, one `first_reaction`, `reaction/👍` 3, `session_reactions/1-9` 1; every stored `dim` is in the allowed set of its metric (options are lowercased, so searching for `Анна` proves nothing), and no column contains the session code.
   - `ending_twice_counts_once`: two concurrent `DELETE`s → `session_ended` 1.
   - `a_reconnect_is_one_session`: open, close, open, run the alarm → `session_started` 1, `reconnect` 1, no `session_ended`.
   - `idle_session_is_summed_once_and_stays_alive`: small `IDLE_MINUTES`, close the stream, run the alarm → `session_ended/idle` 1, a join answers 200; evict the object, then `DELETE` → still one `session_ended`.
   - `the_idle_alarm_is_armed`: `state.storage.getAlarm()` is about `IDLE_MINUTES` ahead after activation and after the last stream drops (running an alarm in a test ignores its time, so assert the time).
-  - `votes_without_a_stream_survive_eviction`: close the stream, vote, run the alarm, evict, and the reaction is in D1; the same again after an idle finish.
+  - `votes_without_a_stream_survive_eviction`: close the stream, vote, wait past the 5 s timer (shortened by a test setting), **evict, then** run the alarm: the reaction is in D1; the same again after an idle finish.
+  - `a_session_writes_at_most_once_a_minute`: open, close and vote ten times within a minute → one write of running counts.
+  - `create_with_a_trailing_slash_is_404`: `POST /v1/sessions/` creates nothing.
   - `never_connected_counts_nothing`: a join, then `DELETE` and the unactivated alarm leave `daily` empty.
   - `the_member_set_is_bounded`: 10 001 distinct member ids into a `Tally` → people 10 000.
   - `a_database_that_never_answers_changes_nothing`: `env.DB.batch` returns a promise that never resolves; create, stream, vote and `DELETE` answer 200 and the stream gets `terminate`.
@@ -130,32 +134,51 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 ---
 
-### Task 4: The stats Worker and its page
+### Task 4: Cloudflare's own metrics
+
+**Files:** Create `web/src/stats/metrics.ts`, `web/test/worker/metrics.test.ts`; modify `web/src/stats/env.ts`
+
+**Interfaces:** `StatsEnv` gains `ANALYTICS_SQL?: { query<T>(q: { query: string; params?: Record<string, string> }): Promise<{ data: T[]; rows: number }> }`; `collectMetrics(env: StatsEnv, now: number): Promise<void>` (never throws).
+
+**Rules:**
+- Metrics and dims as in the spec's "Cloudflare metrics" table. Columns (seen on the account): `timestamp`, `clientRequestHttpHost`, `clientRequestPath`, `edgeResponseStatus`, `requestSource`; `scriptName`, `status`.
+- Each query groups by `toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day` (no `ORDER BY`), with `timestamp >= $start AND timestamp < $end`: start = 00:00 UTC 29 days before today, end = 00:00 today. HTTP queries add `requestSource = 'eyeball'` and the fixed host list; Worker and object queries `scriptName = 'plodo-web'`. No account or zone predicate (the binding adds it).
+- A dim is built only from a listed host, a numeric status, or a status matching `^[A-Za-z]+$`; other rows are dropped.
+- Upsert with `value = excluded.value` (replace, not add), in one `batch`. A failed query leaves its metric as it was; the others still run.
+
+- [ ] **Step 1: Failing tests** with a fake binding: rows become the metrics and dims of the table; running twice with the same answer gives the same values; a rejected query leaves old rows and stores the rest; an unlisted host or a status like `<x>` is dropped; no query text contains `clientIP`, `userAgent`, `Referer`, `Country`, or groups by path.
+- [ ] **Step 2:** The file fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass.
+- [ ] **Step 5:** Run `collectMetrics` once by hand with `wrangler dev` on a config copy with `"analytics": { "binding": "ANALYTICS_SQL", "remote": true }` and local D1 (reads the real account, writes locally); every metric has rows.
+- [ ] **Step 6: Commit** `Stats: copy Cloudflare's traffic and Worker figures`.
+
+---
+
+### Task 5: The stats Worker and its page
 
 **Files:**
 - Create: `web/src/stats/index.ts`, `web/src/stats/page.ts`, `web/stats/wrangler.json`, `web/test/worker/stats-page.test.ts`
 
 **Interfaces:**
-- Consumes: `StatsEnv`, `snapshotDownloads`.
+- Consumes: `StatsEnv`, `snapshotDownloads`, `collectMetrics`.
 - Produces: default export `{ fetch(request, env: StatsEnv, ctx), scheduled(controller, env: StatsEnv, ctx) }`; `render(rows: Row[], range: 7 | 30 | 365, days: string[]): Promise<Response>` with `Row = { day: string; metric: string; dim: string; value: number }`.
 
-**Config** (`stats/wrangler.json`, no comments so CI can read it with `jq`): name `plodo-stats`, `main` `../src/stats/index.ts`, `compatibility_date` `2026-12-01`, `workers_dev` false, `preview_urls` false, route `stats.plodo.io` (`custom_domain`), D1 `DB` = `plodo-stats` (same id as production), `vars.RELEASE_REPO` `plodo-io/plodo`, `triggers.crons` `["5 0 * * *"]`, `observability` `{ "enabled": true, "logs": { "invocation_logs": false } }`. No `assets`, no `access` block (local tries use an uncommitted copy with `access.dev`).
+**Config** (`stats/wrangler.json`, no comments so CI can read it with `jq`): name `plodo-stats`, `main` `../src/stats/index.ts`, `compatibility_date` `2026-12-01`, `workers_dev` false, `preview_urls` false, route `stats.plodo.io` (`custom_domain`), D1 `DB` = `plodo-stats` (same id as production), `vars.RELEASE_REPO` `plodo-io/plodo`, `triggers.crons` `["5,25,45 0 * * *"]` (three tries; repeats are harmless), `analytics` `{ "binding": "ANALYTICS_SQL" }`, `observability` `{ "enabled": true, "logs": { "invocation_logs": false } }`. No `assets`, no `access` block (local tries use an uncommitted copy with `access.dev`).
 
 **Gate, first thing in `fetch`:** `ctx.access` exists; `env.ACCESS_AUD` set and equal to `ctx.access.aud`; `env.OWNER_EMAIL` set and equal, ignoring case, to `(await ctx.access.getIdentity())?.email`. Otherwise 403 with an empty body. Then: not GET → 405; path not `/` → 404. `days` is `7`, `30` (default) or `365`; anything else is 30.
 
-**Page:** server-rendered HTML in the colours of `CLAUDE.md`'s table (light and dark by `prefers-color-scheme`), one `<style>` block, bars as inline SVG (no `style` attributes). Four numbers (sessions, real sessions, participants, downloads), sessions per day, then tables for reactions, offered options, audience size, joins per session, session length, time to first reaction, reactions per session, how sessions ended, reconnects, start hour, downloads by file and version, update checks. One SELECT: `SELECT day, metric, dim, value FROM daily WHERE day >= ?1`.
+**Page:** server-rendered HTML in the colours of `CLAUDE.md`'s table (light and dark by `prefers-color-scheme`), one `<style>` block, bars as inline SVG (no `style` attributes). Four numbers (sessions, real sessions, participants, downloads), sessions per day, then tables for reactions, offered options, audience size, joins per session, session length, time to first reaction, reactions per session, how sessions ended, reconnects, start hour, downloads by file and version, update checks, and a "Traffic (Cloudflare, estimates)" group: front page loads per day and tables of requests, errors, Worker outcomes and session calls. One SELECT: `SELECT day, metric, dim, value FROM daily WHERE day >= ?1`.
 
 **Headers:** `content-security-policy: default-src 'none'; style-src 'sha256-<hash of the style block>'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `cache-control: private, no-store`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`, `x-robots-tag: noindex`, `strict-transport-security: max-age=31536000`.
 
 - [ ] **Step 1: Failing tests** (call `fetch` directly with a fake `ctx.access`): `no_access_is_403`, `wrong_aud_is_403`, `wrong_or_missing_email_is_403`, `unset_secrets_are_403` (none of these reads the database: `env.DB` is a proxy that throws); `the_owner_gets_the_page` (200, the headers above, seeded totals shown, an older row left out of 7 days); `stored_markup_is_escaped` (a dim of `<script>` appears only as text); `post_is_405`, `other_path_is_404`, `junk_days_is_30`; `the_config_cannot_expose_the_page` (reads `stats/wrangler.json`: `workers_dev` and `preview_urls` false, no `assets`, no `access`, invocation logs off).
 - [ ] **Step 2:** The file fails.
-- [ ] **Step 3: Implement.** `scheduled` calls `ctx.waitUntil(snapshotDownloads(env, controller.scheduledTime))`.
+- [ ] **Step 3: Implement.** `scheduled` runs `snapshotDownloads` and `collectMetrics` in `ctx.waitUntil`, each on its own so one failing does not stop the other.
 - [ ] **Step 4:** Tests and typecheck pass. Try it with `npx wrangler dev --config` on a copy of the config with `access.dev`, seeded local D1, and look at it light and dark at phone and desktop width.
 - [ ] **Step 5: Commit** `Stats: the owner's page`.
 
 ---
 
-### Task 5: Say what we do
+### Task 6: Say what we do
 
 Rebase on `master` with PR #109 first.
 
@@ -166,27 +189,31 @@ Rebase on `master` with PR #109 first.
 - [ ] **Step 1: Privacy policy copy (exact).**
   - "In short": `There are no accounts and no advertising, and nothing that follows you around. We count how plodo is used, in daily totals without identifiers. We do not ask for your name or email address, and we do not sell data.`
   - Replace the Reactions item with: `<strong>Reactions.</strong> They are passed on to the presenter's screen. We count how many of each kind are sent; we do not store who sent them or who is in the audience.`
-  - New section `Usage counts` after that list: `To see whether plodo is useful, our server keeps daily totals of what passes through it: sessions started and how they ended, roughly how long they lasted, when in the day they started, which reactions were offered and sent, how often the join link or code was used and roughly how many of those reacted, how long it took until the first reaction, and how often the presenter's app reconnected. The totals hold no IP addresses, session codes or identifiers, so they do not show who you are. The app and the site send nothing extra for this. We also read GitHub's download figures for the app. Our legal basis is our legitimate interest in knowing whether and how the service is used (GDPR article 6(1)(f)). The totals are kept in a database in the EU.`
+  - New section `Usage counts` after that list: `To see whether plodo is useful, our server keeps daily totals of what passes through it: sessions started and how they ended, roughly how long they lasted, when in the day they started, which reactions were offered and sent, how often the join link or code was used and roughly how many of those reacted, how long it took until the first reaction, and how often the presenter's app reconnected. The totals hold no IP addresses, session codes or identifiers, so they do not show who you are. The app and the site send nothing extra for this. We also read GitHub's download figures for the app. We also keep daily counts of page loads, requests and errors from Cloudflare, which hosts plodo. Our legal basis is our legitimate interest in knowing whether and how the service is used (GDPR article 6(1)(f)). The totals are kept in a database in the EU.`
   - Directly after it, as its own paragraph: `<strong>You may object</strong> to this use by writing to us. The totals already made hold nothing that shows which part came from you.`
 - [ ] **Step 2: FAQ copy (exact):** `There are no accounts and no tracking. The service passes each reaction on to the presenter's app. It counts reactions and other use in daily totals, but does not store who sent them or who is in the audience. The <a href='#/privacy'>privacy policy</a> has the details.`
-- [ ] **Step 3: `ANALYTICS.md`:** the spec's metric table, "never collected" and "reading the numbers"; the legitimate-interest assessment (purpose, necessity, balance, safeguards, residual risk in the spec's words); how to turn on country and what must happen first (the owner's yes, Coarse Location declared, policy wording); where to look (`stats.plodo.io`, and for QA or anything else the D1 console); how to apply a migration by hand.
+- [ ] **Step 3: `ANALYTICS.md`:** the spec's metric table, "never collected" and "reading the numbers"; the Cloudflare metrics table and what is never read; the legitimate-interest assessment (purpose, necessity, balance, safeguards, residual risk in the spec's words); how to turn on country and what must happen first (the owner's yes, Coarse Location declared, policy wording); where to look (`stats.plodo.io`, and for QA or anything else the D1 console); how to apply a migration by hand.
 - [ ] **Step 4:** `ARCHITECTURE.md`: D1, the second Worker, the cron, the cost. `SECURITY.md`: the spec's threat table and accepted risks; replace the zone rule advice with the Free-plan rule on `POST /v1/sessions` only; the audience is still not stored. `STATUS.md`: what is unverified. `STORE-LISTING.md`: replace #109's "The privacy policy does not mention analytics yet" with a pointer to the policy, and in the description text replace `reactions are not stored` with `reactions are only counted in totals`, marked "to be entered in the stores by the owner before public release".
 - [ ] **Step 5:** `npm run test:client` and typecheck pass. **Commit** `Privacy: say what is counted`.
 
 ---
 
-### Task 6: Set-up, CI and release
+### Task 7: Set-up, CI and release
 
 **Files:** Modify `web/wrangler.jsonc`, `web/stats/wrangler.json` (real ids), `.github/workflows/web-deploy.yml`, `docs/web/ANALYTICS.md`
 
+**Order matters: the stats Worker is created and locked by hand before CI ever deploys it** (a token with Workers editing rights may not create a Worker).
+
 - [ ] **Step 1 (owner):** Check on the account: Zero Trust is on (or turn it on, Free plan), and which Workers plan it has.
 - [ ] **Step 2 (owner):** `npx wrangler d1 create plodo-stats --jurisdiction eu` and `… plodo-stats-staging --jurisdiction eu`; put the ids in the two configs; `npx wrangler d1 migrations apply DB --remote` and the same with `--env staging`.
-- [ ] **Step 3: Workflow.** In jobs `qa` and `production` extend the `jq -e` check to require exactly one D1 binding `DB` with that environment's `database_name` and `database_id`, and no `STATS_COUNTRY` in `.vars`. In `production`, after the public deploy: a `jq -e` check of `stats/wrangler.json` (name, the one route, `workers_dev` and `preview_urls` false, no `assets`), then `./node_modules/.bin/wrangler deploy --config stats/wrangler.json` with the same two secrets. Update the header comment: two Workers, two steps receive the token, no D1 permission.
-- [ ] **Step 4:** With `.wrangler/deploy/config.json` present after `npm run build`, `npx wrangler deploy --dry-run --config stats/wrangler.json` names `plodo-stats` and only its bindings; actionlint and shellcheck as in `CLAUDE.md`. **Commit** `CI: deploy the stats Worker`.
-- [ ] **Step 5:** Independent review of the whole branch by a fresh agent (a release-process change, per `CLAUDE.md`).
-- [ ] **Step 6 (owner):** Open the pull request and merge. Before approving production, run one session against QA and see it with `npx wrangler d1 execute DB --remote --env staging --command "SELECT * FROM daily"`.
-- [ ] **Step 7 (owner):** Approve production. `stats.plodo.io` answers 403 to everyone at this point.
-- [ ] **Step 8 (owner):** Workers & Pages → `plodo-stats` → Access → protect all traffic, policy: allow only the owner's address, session 24 h (or through the Cloudflare plugin, with approval). `npx wrangler secret put ACCESS_AUD --config stats/wrangler.json` and `… OWNER_EMAIL …`.
-- [ ] **Step 9:** Signed out, `curl -sI https://stats.plodo.io/` gives the Access redirect, not a page; signed in, the owner sees the totals. Another address is refused.
-- [ ] **Step 10 (owner):** One zone rate limiting rule on `POST /v1/sessions` (path `/v1/sessions`, 10 requests per 10 s per IP), a budget alert, two-factor sign-in on the account. Optionally `wrangler secret put GITHUB_TOKEN --config stats/wrangler.json` (fine-grained, public read only).
-- [ ] **Step 11 (owner):** Before the app is released to the public: enter the new description sentence in App Store Connect and the Microsoft Store listing.
+- [ ] **Step 3 (owner):** From the branch, with `wrangler login`: `npx wrangler deploy --config stats/wrangler.json`. It answers 403 to everyone.
+- [ ] **Step 4 (owner):** Zero Trust → Access → Policies: a reusable policy that allows only the owner's address. Workers & Pages → `plodo-stats` → Access → all traffic, that policy, session 24 h (or through the Cloudflare plugin, with approval). `npx wrangler secret put ACCESS_AUD --config stats/wrangler.json`, `… OWNER_EMAIL …`, and `… GITHUB_TOKEN …` (fine-grained, public read only).
+- [ ] **Step 5:** Signed out, `curl -sI https://stats.plodo.io/` gives the Access redirect; signed in, the owner sees the page; another address is refused.
+- [ ] **Step 6 (owner):** Per-Worker account API tokens: the `qa` environment's with edit rights on `plodo-web-staging` only, `production`'s on `plodo-web` and `plodo-stats`, both with Workers Routes on the zone. If a deploy is refused, keep the old token and write that down in `SECURITY.md`.
+- [ ] **Step 7: Workflow.** In jobs `qa` and `production` extend the `jq -e` check to require exactly one D1 binding `DB` with that environment's `database_name` and `database_id`, and no `STATS_COUNTRY` in `.vars`. In `production`, **after "Smoke test production"**: a `jq -e` check of `stats/wrangler.json` (name, the one route, `workers_dev` and `preview_urls` false, no `assets`), then `./node_modules/.bin/wrangler deploy --config stats/wrangler.json` with the same two secrets, then `curl` that `stats.plodo.io` does not answer 200. Update the header comment.
+- [ ] **Step 8:** With `.wrangler/deploy/config.json` present after `npm run build`, `npx wrangler deploy --dry-run --config stats/wrangler.json` names `plodo-stats` and only its bindings; actionlint and shellcheck as in `CLAUDE.md`. **Commit** `CI: deploy the stats Worker`.
+- [ ] **Step 9:** Independent review of the whole branch by a fresh agent (a release-process change, per `CLAUDE.md`).
+- [ ] **Step 10 (owner):** Open the pull request and merge. Before approving production, run one session against QA and see it with `npx wrangler d1 execute DB --remote --env staging --command "SELECT * FROM daily"`.
+- [ ] **Step 11 (owner):** Approve production; the next morning the page shows downloads, traffic and sessions.
+- [ ] **Step 12 (owner):** One zone rate limiting rule, path `/v1/sessions` or `/v1/sessions/`, 10 requests per 10 s per IP; a budget alert; two-factor sign-in on the account.
+- [ ] **Step 13 (owner):** Before the app is released to the public: enter the new description sentence in App Store Connect and the Microsoft Store listing.
