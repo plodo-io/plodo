@@ -52,7 +52,7 @@ fn render_manifest(template: &str, version: &str) -> Result<String, String> {
     Ok(out)
 }
 
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+pub fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
@@ -84,7 +84,7 @@ fn stage(app: &Path, out: &Path, version: &str) -> Result<(), String> {
 }
 
 /// The value after `name`.
-fn value<'a>(args: &'a [String], name: &str) -> Option<&'a String> {
+pub fn value<'a>(args: &'a [String], name: &str) -> Option<&'a String> {
     args.iter()
         .position(|a| a == name)
         .and_then(|i| args.get(i + 1))

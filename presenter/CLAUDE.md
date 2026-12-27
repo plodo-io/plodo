@@ -12,7 +12,9 @@ the tree; they are in git history before the merge of PR #79 if anyone needs the
 
 Two variants: the default one updates itself from GitHub; a **store build** (`--no-default-features`, feature `self-update` off)
 has no updater and does not link `rune-update`. Anything about updating, installing or downloading goes behind that feature.
-`cargo xtask ci` tests both. The Microsoft Store package is `packaging/msix/` plus `cargo xtask msix` (RELEASING.md).
+`cargo xtask ci` tests both. The Microsoft Store package is `packaging/msix/` plus `cargo xtask msix` (RELEASING.md). The Mac App Store
+variant is `cargo xtask macapp` plus `ci/sign-mac-store.sh` with `packaging/macos/` (sandboxed: keep to public APIs, never enable
+Rune's `apple-private-apis` or `macos-background-cursor`).
 
 The colours and the look of the app follow the repository's visual identity: see the CVI section in `../CLAUDE.md`.
 

@@ -1,7 +1,7 @@
 # Releasing the presenter, and how the app updates itself
 
 The presenter updates itself from GitHub releases, and the website's download buttons read the same releases through the API.
-The [Microsoft Store version](#microsoft-store) does not update itself.
+The [Microsoft Store](#microsoft-store) and [Mac App Store](#mac-app-store) versions do not update themselves.
 
 ## What a release contains
 
@@ -75,8 +75,8 @@ platforms and uploads them as workflow artifacts; nothing is signed or published
 ## Microsoft Store
 
 The Store version is the same app built without the self-updater (`--no-default-features`): no update check, no tray item, no
-installer entry, and `rune-update` is not linked. The Store updates it and signs it, so it needs no certificate of ours. The same
-build is meant for the Mac App Store later.
+installer entry, and `rune-update` is not linked. The Store updates it and signs it, so it needs no certificate of ours. The
+[Mac App Store version](#mac-app-store) is the same build.
 
 Job `msix` of `presenter-release` makes the package on every run, dry runs included: artifact `store-msix`, holding
 `plodo-<X.Y.Z>-x64.msix`. The version is the next release's (`X.Y.Z.0` in the package). It is not attached to the GitHub release,
@@ -173,6 +173,81 @@ approval and submits the same version with the `msstore` CLI, replacing the pack
 A version can be submitted once. If the package you uploaded by hand was `2.0.N`, set the variable after release `2.0.N` is out,
 so that the first CI submission is a later one. Submitting from CI deletes a draft submission that is open in Partner Center.
 With the variable set and a secret missing, the job says so and submits nothing.
+
+## Mac App Store
+
+The store build (`--no-default-features`), sandboxed, for Apple silicon and Intel, macOS 13 or later, bundle id `io.plodo.presenter`
+as the old listing had. It has no "Support plodo" link (App Review guideline 3.1.1).
+
+The macOS build of `presenter-release` makes it on every run, dry runs included: artifact `store-mac`, holding the app
+(`plodo.app.tar.gz`, ad hoc signed) and an unsigned package to look at. It cannot hold back the GitHub release. `cargo xtask macapp`
+joins the two architectures and refuses a binary with the updater or a private Apple API in it; `ci/sign-mac-store.sh` signs with
+`packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. This adds about
+13 minutes of macOS time to each run (a second compile), and about 3 for the upload job on a release.
+
+### The owner's part, once
+
+1. **App Store Connect**: check that the old record is still there, under the company's team, with the bundle id
+   `io.plodo.presenter`, and whether its platform is macOS. A removed app can get a new version; a deleted record cannot be
+   recreated with the same bundle id. Note the record's numeric *Apple ID* (*App Information*).
+2. **Certificates** (developer.apple.com, *Certificates*): *Apple Distribution* and *Mac Installer Distribution*. Export each
+   with its private key from Keychain Access as `.p12`, both with the same password.
+3. **Profile** (*Profiles*): distribution, *Mac App Store Connect*, for `io.plodo.presenter` and the *Apple Distribution*
+   certificate. Download the `.provisionprofile`.
+4. **API key** (App Store Connect, *Users and Access, Integrations*): role *App Manager*. Download the `.p8` (once only) and note
+   the key id and the issuer id.
+5. Create the environment **before** anything else, or GitHub creates it on the first run without a reviewer:
+
+   ```sh
+   repo=plodo-io/plodo
+   gh api -X PUT "repos/$repo/environments/mac-app-store" --input - <<JSON
+   {"reviewers":[{"type":"User","id":$(gh api user --jq .id)}],
+    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
+   JSON
+   gh api -X POST "repos/$repo/environments/mac-app-store/deployment-branch-policies" -f name=master
+   ```
+
+6. The secrets, in that environment only:
+
+   ```sh
+   set_secret() { gh secret set "$1" --repo plodo-io/plodo --env mac-app-store; }
+   base64 -i app.p12 | set_secret MAC_APP_CERT_P12_BASE64
+   base64 -i installer.p12 | set_secret MAC_INSTALLER_CERT_P12_BASE64
+   set_secret MAC_CERT_PASSWORD                              # asks for the value
+   base64 -i plodo.provisionprofile | set_secret MAC_PROVISIONING_PROFILE_BASE64
+   base64 -i AuthKey_XXXX.p8 | set_secret ASC_API_KEY_P8_BASE64
+   set_secret ASC_API_KEY_ID
+   set_secret ASC_API_ISSUER_ID
+   gh variable set MAC_STORE_APPLE_ID --repo plodo-io/plodo   # the record's numeric Apple ID, which is public
+   ```
+
+   Delete the files from the disk afterwards, or keep them somewhere safe.
+7. **Export compliance.** The app carries its own TLS cryptography (`rustls` with AWS-LC), not only Apple's. Apple's
+   [table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)
+   asks for a French encryption declaration for that if the app is sold in France. Info.plist therefore says nothing
+   (`ITSAppUsesNonExemptEncryption` is not set) and App Store Connect asks for each build. It is your declaration to make: upload
+   the French one, leave France out of the availability, or have the Mac version use Apple's TLS (a code change).
+8. Turn on the upload: `gh variable set MAC_STORE_PUBLISH --repo plodo-io/plodo --body true`. With the variable set and a secret
+   missing, the job says so and uploads nothing.
+
+### Each release
+
+After the GitHub release is published, job `Mac App Store` waits for your approval, signs the app and uploads it. The build number
+is the release's version, so a version can be uploaded once. Submitting for review stays yours: in App Store Connect pick the
+build, check the listing ([`STORE-LISTING.md`](STORE-LISTING.md)) and submit. Try it through TestFlight first: it is the first
+place the app runs with Apple's signature and profile.
+
+**The first upload**, without waiting for a release: sign on your own Mac. Download `store-mac` from a run (dry runs will do),
+then
+
+```sh
+tar -xzf plodo.app.tar.gz
+MAC_APP_IDENTITY="Apple Distribution: …" MAC_INSTALLER_IDENTITY="3rd Party Mac Developer Installer: …" \
+  MAC_PROFILE=plodo.provisionprofile presenter/ci/sign-mac-store.sh plodo.app plodo.pkg
+```
+
+and upload `plodo.pkg` with Apple's Transporter app. Its number is the next release's: set `MAC_STORE_PUBLISH` after that release
+is out, so that CI's first upload is a later one.
 
 ## Try an update on one machine
 

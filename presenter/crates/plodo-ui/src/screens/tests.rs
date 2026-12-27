@@ -375,6 +375,26 @@ fn keyboard_reaches_every_control_of_the_session_in_visual_order() {
 }
 
 #[test]
+fn a_build_without_the_support_link_shows_it_nowhere() {
+    // The Mac App Store allows no link that asks for money outside its own purchases.
+    for route in [None, Some(Route::Settings)] {
+        for shown in [true, false] {
+            let mut state = State::new();
+            state.support_link = shown;
+            let key = match route {
+                None => "setup-link-support",
+                Some(_) => "settings-link-support",
+            };
+            if let Some(r) = route {
+                apply(&mut state, Intent::GoTab(r));
+            }
+            let rt = runtime(state, SIZES[0]);
+            assert_eq!(info(&rt, key).is_some(), shown, "{key}");
+        }
+    }
+}
+
+#[test]
 fn screens_links_take_focus_and_open() {
     let cases = [
         (

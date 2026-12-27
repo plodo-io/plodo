@@ -117,6 +117,8 @@ pub struct State {
     pub recap: Option<Recap>,
     /// The site the audience joins on: the backend's, which is not the production one in a QA or local build.
     pub site: String,
+    /// Whether the app links to the project's sponsorship page. The Mac App Store version may not.
+    pub support_link: bool,
     /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
     talk_origin: Option<f64>,
     /// The sample clock's time of the first sample of these histories: after a restart, later than the talk's start.
@@ -162,6 +164,7 @@ impl State {
             timeline: Timeline::default(),
             recap: None,
             site: strings::SITE_URL.to_string(),
+            support_link: true,
             talk_origin: None,
             live_since: None,
             celebrate: false,

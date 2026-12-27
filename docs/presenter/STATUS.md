@@ -87,11 +87,37 @@ subject in particular), the role, Microsoft's plug-in signing with `signtool`, t
 and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed
 version to a signed one (the updater's publisher check is off by default, so it should pass).
 
+## Mac App Store (built 2026-12-27, nothing uploaded)
+
+Setup: `RELEASING.md`. The owner's list is in the issue "Mac App Store: next steps".
+
+Seen on macOS 27 (Apple silicon), with an **ad hoc signed, sandboxed** store build (sandbox and outgoing connections only)
+against the stub: the window, session setup, a session with live reactions, the overlay drawn above other apps, the pin, the
+screen name, settings and the session restored after a restart, the token written to and deleted from the login keychain, a
+click on the menu bar icon placing the window by it, ending a session. No sandbox denial was found in the system log. The
+binary has no private API of the kind Rune has behind its features, and no updater.
+
+Not verified:
+
+- Anything with Apple's signature: the certificates, the profile, the keychain under it, the upload (`altool` flags included),
+  App Store Connect's checks of the package, TestFlight and review.
+- The overlay over a full-screen slideshow from the sandboxed build (not tried: it would have taken over the screen).
+- The menu bar icon's menu and Quit; copying the QR code (the clipboard was left alone); that the browser really opened for a
+  link (the app reported no failure).
+- The Intel half on an Intel Mac. The universal build has not run in CI.
+- Whether App Review accepts a menu bar app that opens nothing at launch, and the overlay.
+
+Chosen without the owner: Intel as well as Apple silicon (Apple allows Apple silicon alone only for an app that never ran on
+Intel; the old Electron app most likely did: its config named no architecture), macOS 13, no "Support plodo" link, the AGPL `LICENSE.txt` left in the bundle, the listing and
+review texts in `STORE-LISTING.md`, no export compliance answer in Info.plist.
+
 ## Open owner decisions (do not decide for them)
 
 - Apple Developer ID. Today macOS is ad hoc signed. Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
+- Mac App Store: whether to open the window at first launch; export compliance (`RELEASING.md`); whether the AGPL text belongs
+  in the Store bundle beside Apple's terms.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
-- Store listings. Microsoft Store: see below. Mac App Store: not built. `../legal/EULA.md` is a draft for them.
+- Store listings. Microsoft Store: see below. Mac App Store: built, nothing uploaded, see below. `../legal/EULA.md` is a draft for them.
 - Twemoji and Font Awesome attribution sentences differ from the upstream LICENSE files: keep ours or take theirs.
 - Release protection: the branch and tag rulesets are active and `presenter-release` needs a reviewer; immutable releases are off.
   Whether the old electron-builder `GH_TOKEN` was revoked is not known.

@@ -183,6 +183,9 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
 /// The state at launch, joining on the site of the backend this build talks to.
 fn new_state() -> State {
     let mut s = State::new();
+    // App Review guideline 3.1.1: no link that asks for money outside the store's own purchases. The store build of macOS
+    // is the Mac App Store's.
+    s.support_link = !(cfg!(target_os = "macos") && !cfg!(feature = "self-update"));
     if let Ok(endpoints) = plodo_api::config::Endpoints::from_env() {
         s.site = endpoints.site().to_string();
     }
@@ -534,6 +537,12 @@ mod tests {
 
     use plodo_core::machine::Event;
     use rune::Env;
+
+    #[test]
+    fn only_the_mac_store_build_leaves_out_the_support_link() {
+        let mac_store = cfg!(target_os = "macos") && !cfg!(feature = "self-update");
+        assert_eq!(new_state().support_link, !mac_store);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()

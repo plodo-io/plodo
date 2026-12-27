@@ -5,6 +5,7 @@
 
 mod assets;
 mod ci;
+mod macapp;
 mod msix;
 mod notices;
 mod pins;
@@ -21,6 +22,7 @@ Subcommands:
   notices      THIRD_PARTY_LICENSES.txt, the licence texts the app ships: write it, or --check it.
   pins         Rune pin check: one rev in every manifest and lock file (no `rune` CLI needed).
   msix         The folder for the Microsoft Store package: --version X.Y.Z --app DIR --out DIR.
+  macapp       The Mac App Store app bundle: --version X.Y.Z --arm64 APP [--x86_64 APP] --out APP.
 
 Options:
   -h, --help   Print this help.";
@@ -38,6 +40,7 @@ fn main() {
         Some("notices") => notices::run(rest),
         Some("pins") => pins::run(rest),
         Some("msix") => msix::run(rest),
+        Some("macapp") => macapp::run(rest),
         Some(other) => {
             eprintln!("xtask: unknown subcommand `{other}`\n\n{USAGE}");
             2
