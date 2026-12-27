@@ -76,8 +76,8 @@ Not verified:
 
 - In the running app: clicking the buttons, Skip, the close button, a tray hide in the middle, the replay from Settings, dragging
   the window by the top strip. Tests cover Next, Skip, the replay and the close handler; nothing covers the tray hide or the drag.
-- A bundled app (signed or store variant) on first launch. Windows and Linux: look at the `screens-<os>` renders (`tour-1` to
-  `tour-4`); the taskbar picture and its wording have not been looked at anywhere.
+- A bundled app (signed or store variant) on first launch. Windows: not seen at all. Linux: only the CI renders (light pages and
+  Settings looked at, 2026-12-27: the taskbar picture and its wording are fine); not run.
 - Reduce Motion (left to Rune, which turns entrances into a short fade).
 - Store and site pictures of Settings do not show the new "Show the tour" row.
 
