@@ -1,4 +1,4 @@
-//! Tests of the tokens: what has to stay readable, and what has to stay blue.
+//! Tests of the tokens: what has to stay readable, and what has to stay grey.
 
 use crate::components::tabs::SELECTED_DARK;
 use crate::theme::{Rgba, T, set_dark};
@@ -32,13 +32,25 @@ fn a_placeholder_is_readable_on_a_card_in_light_and_dark() {
     set_dark(false);
 }
 
+/// Dark backgrounds are the system's neutral greys, never a tint of the brand blue (owner).
 #[test]
-fn the_selected_tab_is_a_navy_in_dark_and_its_label_readable() {
-    let (r, g, b, a) = SELECTED_DARK;
-    assert_eq!(a, 255);
-    assert!(b >= r + 40 && b >= g + 40, "a grey: {r} {g} {b}");
+fn the_dark_backgrounds_are_grey_and_the_text_on_them_readable() {
+    let neutral = |c: Rgba| c.r.abs_diff(c.g) <= 6 && c.b.abs_diff(c.r) <= 6;
     set_dark(true);
-    let ratio = contrast(T.colors.text_strong.resolved(), Rgba { r, g, b, a });
-    assert!(ratio >= 4.5, "{ratio}");
+    let (r, g, b, a) = SELECTED_DARK;
+    let tab = Rgba { r, g, b, a };
+    assert_eq!(a, 255);
+    for (name, fill) in [
+        ("surface", T.colors.surface.resolved()),
+        ("window", T.colors.bg.resolved()),
+        ("border", T.colors.border.resolved()),
+        ("selected tab", tab),
+    ] {
+        assert!(neutral(fill), "{name}: {} {} {}", fill.r, fill.g, fill.b);
+    }
+    for fill in [T.colors.surface.resolved(), tab] {
+        let ratio = contrast(T.colors.text_strong.resolved(), fill);
+        assert!(ratio >= 4.5, "{ratio}");
+    }
     set_dark(false);
 }

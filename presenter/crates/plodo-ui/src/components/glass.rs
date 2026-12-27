@@ -41,7 +41,7 @@ pub const fn native() -> bool {
 fn tint(reduced: bool) -> Color {
     ink(
         (255, 255, 255, if reduced { 246 } else { 150 }),
-        (16, 16, 78, if reduced { 246 } else { 150 }),
+        (44, 44, 48, if reduced { 246 } else { 150 }),
     )
 }
 
@@ -99,7 +99,7 @@ pub fn veil(reduced: bool) -> Option<El> {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .inert()
             .a11y_hidden()
-            .fill(ink((250, 250, 252, 120), (2, 2, 42, 165)))
+            .fill(ink((250, 250, 252, 120), (20, 20, 24, 130)))
     })
 }
 
@@ -112,7 +112,7 @@ pub fn popover(el: El, radius: f32, reduced: bool) -> El {
         .continuous_corners()
         .fill(ink(
             (255, 255, 255, if reduced { 255 } else { 236 }),
-            (16, 16, 78, if reduced { 255 } else { 238 }),
+            (44, 44, 46, if reduced { 255 } else { 238 }),
         ))
         .border(1.0, ink((60, 60, 90, 38), (255, 255, 255, 30)))
         .box_shadow(Shadow {
