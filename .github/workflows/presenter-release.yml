@@ -652,7 +652,7 @@ jobs:
             --notes "$notes"
 
   store:
-    name: Microsoft Store ${{ needs.plan.outputs.store_version }}
+    name: Microsoft Store
     needs: [plan, msix, publish]
     # Off until the owner has submitted the app by hand once (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
@@ -725,7 +725,7 @@ jobs:
           msstore publish $msix --appId $env:STORE_PRODUCT_ID --replacePackages
 
   mac-store:
-    name: Mac App Store ${{ needs.plan.outputs.store_version }}
+    name: Mac App Store
     needs: [plan, build, publish]
     # Off until the owner has the certificates, the profile and the App Store Connect record (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
