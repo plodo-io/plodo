@@ -56,7 +56,8 @@ are no nightly runs. macOS runners are scarce: add no macOS job that runs more o
   start. The release workflow sets it, and `cargo xtask macapp` refuses such a binary.
 - `.cargo/config.toml` only defines the `xtask` alias.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
-- The release workflow signs macOS builds ad hoc. Windows builds are signed only once the Azure Artifact Signing variables are set
+- The release workflow signs macOS builds ad hoc unless `MAC_SIGNING` is set (job `sign-mac`; never put Apple secrets in a job
+  that runs cargo or rune). Windows builds are signed only once the Azure Artifact Signing variables are set
   (`docs/presenter/RELEASING.md`); the two signing jobs must never run cargo, npm or rune code.
 
 ## Licensing (owner decision, 2026-12-23)

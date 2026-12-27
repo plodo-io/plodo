@@ -182,52 +182,22 @@ as the old listing had. It has no "Support plodo" link (App Review guideline 3.1
 The macOS build of `presenter-release` makes it on every run, dry runs included: artifact `store-mac`, holding the app
 (`plodo.app.tar.gz`, ad hoc signed) and an unsigned package to look at. It cannot hold back the GitHub release. `cargo xtask macapp`
 joins the two architectures and refuses a binary with the updater or a private Apple API in it; `ci/sign-mac-store.sh` signs with
-`packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. This adds about
-13 minutes of macOS time to each run (a second compile), and about 3 for the upload job on a release.
+`packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. This adds macOS time to each run
+(the store build compiles twice more, for Apple silicon and for Intel), and about 3 minutes for the upload job on a release.
 
 ### The owner's part, once
 
 1. **App Store Connect**: check that the old record is still there, under the company's team, with the bundle id
    `io.plodo.presenter`, and whether its platform is macOS. Check that it still accepts a new version: if the record was deleted
    rather than removed from sale, find out first whether its bundle id can be used again. Note the record's numeric *Apple ID* (*App Information*).
-2. **Certificates** (developer.apple.com, *Certificates*): *Apple Distribution* and *Mac Installer Distribution*. Export each
-   with its private key from Keychain Access as `.p12`, both with the same password.
-3. **Profile** (*Profiles*): distribution, *Mac App Store Connect*, for `io.plodo.presenter` and the *Apple Distribution*
-   certificate. Download the `.provisionprofile`.
-4. **API key** (App Store Connect, *Users and Access, Integrations*): role *App Manager*. Download the `.p8` (once only) and note
-   the key id and the issuer id.
-5. Create the environment **before** anything else, or GitHub creates it on the first run without a reviewer:
-
-   ```sh
-   repo=plodo-io/plodo
-   gh api -X PUT "repos/$repo/environments/mac-app-store" --input - <<JSON
-   {"reviewers":[{"type":"User","id":$(gh api user --jq .id)}],
-    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
-   JSON
-   gh api -X POST "repos/$repo/environments/mac-app-store/deployment-branch-policies" -f name=master
-   ```
-
-6. The secrets, in that environment only:
-
-   ```sh
-   set_secret() { gh secret set "$1" --repo plodo-io/plodo --env mac-app-store; }
-   base64 -i app.p12 | set_secret MAC_APP_CERT_P12_BASE64
-   base64 -i installer.p12 | set_secret MAC_INSTALLER_CERT_P12_BASE64
-   set_secret MAC_CERT_PASSWORD                              # asks for the value
-   base64 -i plodo.provisionprofile | set_secret MAC_PROVISIONING_PROFILE_BASE64
-   base64 -i AuthKey_XXXX.p8 | set_secret ASC_API_KEY_P8_BASE64
-   set_secret ASC_API_KEY_ID
-   set_secret ASC_API_ISSUER_ID
-   gh variable set MAC_STORE_APPLE_ID --repo plodo-io/plodo   # the record's numeric Apple ID, which is public
-   ```
-
-   Delete the files from the disk afterwards, or keep them somewhere safe.
-7. **Export compliance.** The app carries its own TLS cryptography (`rustls` with AWS-LC), not only Apple's. Apple's
+2. **Certificates, profile, API key and secrets**: [Apple signing, once](#apple-signing-once). It fills the environment
+   `mac-app-store` (limited to `master`, with you as the reviewer; it exists).
+3. **Export compliance.** The app carries its own TLS cryptography (`rustls` with AWS-LC), not only Apple's. Apple's
    [table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)
    asks for a French encryption declaration for that if the app is sold in France. Info.plist therefore says nothing
    (`ITSAppUsesNonExemptEncryption` is not set) and App Store Connect asks for each build. It is your declaration to make: upload
    the French one, leave France out of the availability, or have the Mac version use Apple's TLS (a code change).
-8. Turn on the upload: `gh variable set MAC_STORE_PUBLISH --repo plodo-io/plodo --body true`. With the variable set and a secret
+4. Turn on the upload: `gh variable set MAC_STORE_PUBLISH --repo plodo-io/plodo --body true`. With the variable set and a secret
    missing, the job says so and uploads nothing.
 
 ### Each release
@@ -272,16 +242,41 @@ PLODO_UPDATE_FEED=http://127.0.0.1:8099/latest.json PLODO_UPDATE_PUBKEY=<public 
 Click *Check for updates* in the tray menu. `~/.local/share/plodo-presenter/logs/plodo.log` (Windows: `%LOCALAPPDATA%\plodo-presenter`)
 and `updater-store.json` show what happened: after a verified check the store holds the manifest's sequence.
 
-## Signing and notarization (what is needed to remove the macOS warning)
+## macOS: Developer ID and notarization
 
-Without an Apple Developer ID macOS (Gatekeeper) blocks the downloaded app until the user confirms it once; the dmg carries a note that says
-how, and the site's FAQ and the README explain it. To remove the warning, enrol in the Apple Developer Program (about 99 USD a year), and put
-these secrets in the repository (Settings, Secrets and variables, Actions): `APPLE_CERT_P12_BASE64` (a *Developer ID Application* certificate
-exported with its private key as .p12, base64), `APPLE_CERT_PASSWORD`, `APPLE_SIGN_IDENTITY` (for example
-`Developer ID Application: Name (TEAMID)`), and for notarization an App Store Connect API key: `APPLE_NOTARY_KEY_P8_BASE64`,
-`APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`. `presenter-release` then imports the certificate into a temporary keychain, signs the app
-with it (rune bundle), and `ci/make-dmg.sh` signs, notarizes and staples the dmg. Without the secrets nothing changes (ad hoc signature, note
-in the dmg). **This path has not been run**: it needs the credentials, which this repository does not have. Windows is the next section.
+Without it macOS (Gatekeeper) blocks the downloaded app until the user confirms it once; the dmg carries a note that says how. With
+the repository variable `MAC_SIGNING=true`, job `sign and notarize macOS` of `presenter-release` (on `master` only, dry runs
+included) takes the ad hoc signed app of the macOS build, signs it with the hardened runtime, notarizes and staples it, makes the
+zip and the dmg again from it (the dmg notarized and stapled too), and puts the new size and hash into the receipt for the update
+manifest (`ci/sign-mac-download.sh`). Its secrets are in the environment `macos-signing`, limited to `master`; nothing that cargo
+built runs there. With the variable set, a failed signature stops the release. The job is a second macOS job: a few minutes, plus
+however long Apple takes. **It has not run with Apple's credentials.**
+
+Set it up with [Apple signing, once](#apple-signing-once).
+
+Installed copies that are signed ad hoc take a signed update: the updater checks the release key and the bundle id, not who
+signed. macOS may ask once for access to the keychain item after the first signed version.
+
+## Apple signing, once
+
+For the downloads and the Mac App Store together. You click in Apple's pages; `ci/setup-apple-signing.sh` does the rest, on your
+Mac, and prints no secret.
+
+1. As the Account Holder, accept any waiting agreement at developer.apple.com and App Store Connect.
+2. `presenter/ci/setup-apple-signing.sh prepare` makes three private keys and certificate requests in `~/plodo-apple-signing`.
+3. developer.apple.com, *Certificates*: *Developer ID Application* (only the Account Holder can), *Apple Distribution* and *Mac
+   Installer Distribution*, each from its request. Download the `.cer` files into that folder.
+4. For the Store: check the app record (below, step 1 of *Mac App Store*), then *Profiles*: distribution, *Mac App Store Connect*,
+   app id `io.plodo.presenter`, the new *Apple Distribution* certificate. Download it into the folder.
+5. App Store Connect, *Users and Access, Integrations*: a **team** key (not an individual one, which `notarytool` does not take)
+   with access *App Manager*. Download `AuthKey_….p8` (offered once) into the folder; note the issuer id shown above the list.
+6. `presenter/ci/setup-apple-signing.sh finish` checks the certificates, the keys, the team and the profile against each other,
+   then sets the secrets. With only the Developer ID certificate and the key it sets up the downloads and says what the Store
+   still misses; run it again later.
+7. Turn on the downloads: `gh variable set MAC_SIGNING --repo plodo-io/plodo --body true`, then run *presenter-release* with *Dry
+   run* on `master`. Download `bundle-macos-arm64` and open the dmg on a Mac. If it fails, delete the variable until it is fixed.
+
+Keep the folder somewhere safe (a password manager, an encrypted disk), not in the repository.
 
 ## Signing the Windows downloads
 
@@ -380,8 +375,8 @@ receipt, and that the signed setup installs a signed `plodo.exe`. It says nothin
 
 ## Not done
 
-- **Signing certificates.** macOS builds are signed ad hoc (no Developer ID, no notarization). Windows builds are unsigned until
-  the Azure setup above is done. Updates fetched by the app itself show neither warning.
+- **Signing certificates.** macOS builds are signed ad hoc until the Apple setup above is done, Windows builds are unsigned until
+  the Azure setup is. Updates fetched by the app itself show neither warning.
 - **Linux** has no installer and no self-update.
 - **The app's side of an update has been tried on one Mac only**, against a local server (the check, the signature and the sequence record).
   The workflow publishes releases, but the download, the install and the restart on macOS and Windows are not recorded as seen working.

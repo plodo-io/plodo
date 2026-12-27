@@ -104,22 +104,59 @@ fn the_setup_script_checks_what_apple_issued_and_sets_the_secrets_without_showin
     }
     let key = fs::read_to_string(files.join("developer-id.key")).unwrap();
     assert!(run("prepare").status.success(), "a second run keeps");
-    assert_eq!(fs::read_to_string(files.join("developer-id.key")).unwrap(), key);
+    assert_eq!(
+        fs::read_to_string(files.join("developer-id.key")).unwrap(),
+        key
+    );
     assert!(!run("finish").status.success(), "nothing downloaded yet");
 
     // What the portals hand out, under names of the owner's choosing.
-    certificate(&files, "developer-id.key", "developerID_application.cer", "Developer ID Application: Example", "TEAM123456");
-    certificate(&files, "distribution.key", "distribution.cer", "Apple Distribution: Example", "TEAM123456");
-    certificate(&files, "installer.key", "mac_installer.cer", "3rd Party Mac Developer Installer: Example", "TEAM123456");
-    fs::write(files.join("AuthKey_ABC123DEFG.p8"), "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n").unwrap();
+    certificate(
+        &files,
+        "developer-id.key",
+        "developerID_application.cer",
+        "Developer ID Application: Example",
+        "TEAM123456",
+    );
+    certificate(
+        &files,
+        "distribution.key",
+        "distribution.cer",
+        "Apple Distribution: Example",
+        "TEAM123456",
+    );
+    certificate(
+        &files,
+        "installer.key",
+        "mac_installer.cer",
+        "3rd Party Mac Developer Installer: Example",
+        "TEAM123456",
+    );
+    fs::write(
+        files.join("AuthKey_ABC123DEFG.p8"),
+        "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n",
+    )
+    .unwrap();
 
     profile(&files, "com.example.other", "distribution.cer");
     let out = run("finish");
-    assert!(!out.status.success(), "a profile of another app: {}", text(&out));
+    assert!(
+        !out.status.success(),
+        "a profile of another app: {}",
+        text(&out)
+    );
     profile(&files, "io.plodo.presenter", "developerID_application.cer");
     let out = run("finish");
-    assert!(!out.status.success(), "a profile of another certificate: {}", text(&out));
-    assert_eq!(called(), "", "nothing is set before everything has been checked");
+    assert!(
+        !out.status.success(),
+        "a profile of another certificate: {}",
+        text(&out)
+    );
+    assert_eq!(
+        called(),
+        "",
+        "nothing is set before everything has been checked"
+    );
 
     profile(&files, "io.plodo.presenter", "distribution.cer");
     let out = run("finish");
@@ -146,15 +183,23 @@ fn the_setup_script_checks_what_apple_issued_and_sets_the_secrets_without_showin
         assert!(line.contains(&format!("--env {environment}")), "{line}");
         assert!(!line.ends_with("<0>"), "empty: {line}");
     }
-    assert!(!calls.contains("MAC_SIGNING") && !calls.contains("MAC_STORE_PUBLISH"), "turning on stays the owner's: {calls}");
+    assert!(
+        !calls.contains("MAC_SIGNING") && !calls.contains("MAC_STORE_PUBLISH"),
+        "turning on stays the owner's: {calls}"
+    );
     let shown = text(&out);
     for secret in ["BEGIN PRIVATE KEY", "11111111-2222", "ABC123DEFG", "MII"] {
-        assert!(!shown.contains(secret) && !calls.contains(secret), "{secret}: {shown}{calls}");
+        assert!(
+            !shown.contains(secret) && !calls.contains(secret),
+            "{secret}: {shown}{calls}"
+        );
     }
 
     // The key bundle is one macOS can read: into a keychain of its own, which is not put on the search list.
     let keychain = dir.join("t.keychain-db");
-    ran(Command::new("security").args(["create-keychain", "-p", "t"]).arg(&keychain));
+    ran(Command::new("security")
+        .args(["create-keychain", "-p", "t"])
+        .arg(&keychain));
     let pass = fs::read_to_string(files.join("p12-password")).unwrap();
     let import = Command::new("security")
         .arg("import")
@@ -164,11 +209,22 @@ fn the_setup_script_checks_what_apple_issued_and_sets_the_secrets_without_showin
         .output()
         .unwrap();
     let identities = ran(Command::new("security").arg("find-identity").arg(&keychain));
-    ran(Command::new("security").arg("delete-keychain").arg(&keychain));
+    ran(Command::new("security")
+        .arg("delete-keychain")
+        .arg(&keychain));
     assert!(import.status.success(), "{}", text(&import));
-    assert!(identities.contains("Developer ID Application: Example"), "{identities}");
+    assert!(
+        identities.contains("Developer ID Application: Example"),
+        "{identities}"
+    );
 
-    certificate(&files, "installer.key", "mac_installer.cer", "3rd Party Mac Developer Installer: Example", "OTHERTEAM0");
+    certificate(
+        &files,
+        "installer.key",
+        "mac_installer.cer",
+        "3rd Party Mac Developer Installer: Example",
+        "OTHERTEAM0",
+    );
     assert!(!run("finish").status.success(), "two teams");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -191,7 +247,10 @@ fn the_download_is_signed_notarized_and_the_receipt_says_what_the_files_are() {
     let dmg = bundle.join("plodo-macos-aarch64.dmg");
     let fresh = || {
         let _ = fs::remove_file(&zip);
-        ran(Command::new("ditto").args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip));
+        ran(Command::new("ditto")
+            .args(["-c", "-k", "--keepParent"])
+            .arg(&app)
+            .arg(&zip));
         fs::write(
             &receipt,
             r#"{"schema":1,"signed":true,"notarized":false,"artifacts":[{"format":"app","path":"/elsewhere/plodo.app","bytes":1,"sha256":null},{"format":"app-zip","path":"/elsewhere/plodo-macos-aarch64.app.zip","bytes":1,"sha256":"00","blake3":"00"}]}"#,
@@ -229,7 +288,11 @@ fn the_download_is_signed_notarized_and_the_receipt_says_what_the_files_are() {
     fs::write(&status, "Invalid").unwrap();
     let out = sign();
     assert!(!out.status.success(), "Apple said no: {}", text(&out));
-    assert!(fs::read_to_string(&calls).unwrap().contains("notarytool log i"));
+    assert!(
+        fs::read_to_string(&calls)
+            .unwrap()
+            .contains("notarytool log i")
+    );
 
     fresh();
     fs::write(&calls, "").unwrap();
@@ -237,21 +300,36 @@ fn the_download_is_signed_notarized_and_the_receipt_says_what_the_files_are() {
     let out = sign();
     assert!(out.status.success(), "{}", text(&out));
     let calls = fs::read_to_string(&calls).unwrap();
-    assert_eq!(calls.matches("notarytool submit").count(), 2, "the app and the image: {calls}");
+    assert_eq!(
+        calls.matches("notarytool submit").count(),
+        2,
+        "the app and the image: {calls}"
+    );
     assert_eq!(calls.matches("stapler staple").count(), 2, "{calls}");
 
     let unpacked = dir.join("unpacked");
-    ran(Command::new("ditto").args(["-x", "-k"]).arg(&zip).arg(&unpacked));
+    ran(Command::new("ditto")
+        .args(["-x", "-k"])
+        .arg(&zip)
+        .arg(&unpacked));
     let signature = Command::new("codesign")
         .args(["-dv"])
         .arg(unpacked.join("plodo.app"))
         .output()
         .unwrap();
-    assert!(text(&signature).contains("runtime"), "hardened runtime: {}", text(&signature));
-    let written: serde_json::Value = serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
+    assert!(
+        text(&signature).contains("runtime"),
+        "hardened runtime: {}",
+        text(&signature)
+    );
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipt).unwrap()).unwrap();
     let entry = &written["artifacts"][1];
     let bytes = fs::read(&zip).unwrap();
-    let sha: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+    let sha: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     assert_eq!(entry["bytes"], bytes.len());
     assert_eq!(entry["sha256"], sha.as_str());
     assert!(entry["blake3"].is_null());

@@ -45,7 +45,9 @@ With the app:
   overlay's handler was registered; the saved screen was re-sent by the screen list and was not lost). A debug run on macOS showed
   the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
-- macOS signing with a Developer ID and notarization (no credentials).
+- macOS signing with a Developer ID and notarization: job `sign-mac` and `ci/setup-apple-signing.sh` are tested with self-signed
+  certificates and a stand-in for Apple's notary (`cargo test -p xtask`, on macOS). Not run with Apple's certificates, key or
+  service; the signed update on an installed ad hoc copy has not been tried. A hardened-runtime build was only started (ad hoc).
 - The Medium Blue palette, the deep navy dark appearance, the white dark-appearance logo and the footer without a fill or
   hairline (2026-12-26) were looked at in headless renders on macOS only (light and dark). Windows and Linux: look at the
   `screens-<os>` artifacts of `presenter-ci`. Not seen at all: the real window on macOS in dark, where the system's popover
@@ -116,7 +118,8 @@ review texts in `STORE-LISTING.md`, no export compliance answer in Info.plist.
 
 ## Open owner decisions (do not decide for them)
 
-- Apple Developer ID. Today macOS is ad hoc signed. Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
+- Apple Developer ID. Today macOS is ad hoc signed; the signing is built and waits for `ci/setup-apple-signing.sh` (owner).
+  Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
 - Mac App Store: whether to open the window at first launch; export compliance (`RELEASING.md`); whether the AGPL text belongs
   in the Store bundle beside Apple's terms.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
