@@ -2,7 +2,7 @@
 """Renders the store screenshots: mac/ (2880x1800, Mac App Store) and windows/ (1920x1080, Microsoft Store).
 
 The app draws its own window and celebration overlay headlessly, from the store variant (--no-default-features);
-stage.html puts them on a made-up desktop in headless Chrome. Needs macOS, cargo, Google Chrome and Pillow.
+stage.html puts them in front of a made-up presentation that runs across all five, in headless Chrome. Needs macOS, cargo, Google Chrome and Pillow.
 Run it from anywhere: python3 presenter/packaging/store-screenshots/render.py
 """
 import os
@@ -16,14 +16,14 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 PRESENTER = HERE.parents[1]
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-NAMES = ["1-reactions", "2-start", "3-live", "4-recap", "5-layouts"]
+NAMES = ["1-reactions", "2-start", "3-live", "4-layouts", "5-recap"]
 # (set, emoji, stage size in points, device scale factor, pixels)
 SETS = [
     ("mac", "native", (1440, 900), 2, (2880, 1800)),
     # Twemoji: Apple's emoji do not belong in a Windows listing.
     ("windows", "twemoji", (1440, 810), 4 / 3, (1920, 1080)),
 ]
-WINDOWS = [("session-waiting", "light"), ("session-live", "light"), ("recap", "dark"), ("settings-all-sides", "light")]
+WINDOWS = [("session-waiting", "light"), ("session-live", "light"), ("recap", "light"), ("settings-all-sides", "light")]
 # (layout, size in points, render scale): the sizes of the overlay scenes in scenes.rs.
 OVERLAYS = [("full-width", "896x504", "3"), ("bottom-right", "1344x756", "2"), ("all-sides", "1344x756", "2")]
 # A debug build would show the QA site on the join line and in the QR code. Nothing is called: the renders are offline.

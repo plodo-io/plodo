@@ -6,4 +6,5 @@
     python3 presenter/packaging/store-screenshots/render.py
 
 Needs macOS, cargo, Google Chrome and Pillow. The app's window and overlay come from the scenes in
-`crates/plodo-app/src/scenes.rs`; the headlines, slides and desktop are in `stage.html`.
+`crates/plodo-app/src/scenes.rs`; the headlines and the presentation are in `stage.html`.
+The five are one wide picture, so upload them in their numbered order.
