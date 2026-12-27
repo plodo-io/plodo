@@ -20,7 +20,8 @@ Web deploys are not published as releases, so nothing but the presenter can beco
 
 The app, the dmg and the Windows executable carry the square plodo logo (`artwork/icon/square.png`): `presenter/packaging/make-icons.py` makes
 `plodo.icns` and `plodo.ico` from it (run it only when the artwork changes; the files are committed). The `.app` has the `.icns`; the
-dmg is built by `ci/make-dmg.sh` so that its mounted volume has the logo as its icon and a link to Applications; `plodo.exe` has the
+dmg is built by `ci/make-dmg.sh` so that its mounted volume has the logo as its icon, a link to Applications, and a window that shows the drag (a background and
+icon places from `packaging/dmg`; run its `make-layout.py` on a Mac after a change to the look); `plodo.exe` has the
 `.ico` as a Windows resource (`crates/plodo-app/windows/plodo.rc`). The self-extracting Windows setup has the icon of Rune's launcher,
 which cannot be changed from here. In the app, the footer logo is `artwork/logo/SVG/plodo-logo.svg` (a copy in `assets/brand`), and in dark
 appearance the same drawing with the word in white and the ".io" in white at 60 % opacity (`plodo-logo-dark.svg`; the website's

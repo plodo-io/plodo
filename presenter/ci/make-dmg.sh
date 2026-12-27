@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Makes the macOS disk image of a presenter release: the app, a link to /Applications to drag it onto, and the square logo as the
-# icon of the mounted volume (`.VolumeIcon.icns`). `rune bundle` builds a plain dmg without a volume icon, so the image is built here.
+# icon of the mounted volume (`.VolumeIcon.icns`), and a window that shows the drag: a background picture and fixed icon places
+# (`packaging/dmg`, made by its `make-layout.py`; the places hold for the volume name "plodo"). `rune bundle` builds a plain dmg
+# without them, so the image is built here.
 #
 #   ci/make-dmg.sh APP_DIR OUT.dmg ICNS [VOLUME_NAME]
 #
@@ -13,6 +15,7 @@ set -euo pipefail
 app="${1:?usage: make-dmg.sh APP_DIR OUT.dmg ICNS [VOLUME_NAME]}"; out="${2:?}"; icns="${3:?}"; name="${4:-plodo}"
 [[ -d "$app" ]] || { echo "no such app: $app" >&2; exit 1; }
 [[ -f "$icns" ]] || { echo "no such icon: $icns" >&2; exit 1; }
+layout="$(cd "$(dirname "$0")/../packaging/dmg" && pwd)"
 
 work="$(mktemp -d)"
 trap 'hdiutil detach "$work/mnt" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
@@ -20,6 +23,9 @@ mkdir -p "$work/stage" "$work/mnt"
 cp -R "$app" "$work/stage/"
 ln -s /Applications "$work/stage/Applications"
 cp "$icns" "$work/stage/.VolumeIcon.icns"
+mkdir "$work/stage/.background"
+cp "$layout/background.tiff" "$work/stage/.background/background.tiff"
+cp "$layout/DS_Store" "$work/stage/.DS_Store"
 if [[ -z "${APPLE_SIGN_IDENTITY:-}" ]]; then
   cat > "$work/stage/If macOS will not open plodo.txt" <<'TXT'
 plodo is not signed with an Apple Developer ID yet, so macOS asks you to confirm the first start:

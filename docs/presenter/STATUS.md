@@ -173,6 +173,13 @@ The jobs exist in `presenter.yml`; each stays off until its setting is there. Co
 
 Done and working: macOS signing and notarization (`MAC_SIGNING`), the GitHub release (`UPDATE_SIGNING_KEY`).
 
+## The disk image's window (2026-12-27)
+
+The dmg opens with a background, an arrow and fixed icon places (`presenter/packaging/dmg`). Seen on the owner's Mac (dark
+appearance) from a locally built, ad hoc signed image, also when it mounted as `plodo 2`. Not seen: the signed and notarized
+image of a release, older macOS versions, an unsigned image (with the text file). The words and the emoji were chosen without
+the owner.
+
 ## Open owner decisions (do not decide for them)
 
 - Windows signing is chosen (Azure Artifact Signing) and waits for Microsoft's validation. macOS downloads are signed and notarized.
