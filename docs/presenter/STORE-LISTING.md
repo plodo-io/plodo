@@ -63,4 +63,4 @@ To test, no account is needed:
 1. Start plodo and click its icon in the menu bar.
 2. Pick up to three reactions and choose Start session.
 3. On a phone, open https://www.plodo.io, enter the code shown in the app, and tap an emoji.
-4. Switch on *Show celebration*: the emoji floats across the screen.
+4. The emoji floats across the screen (*Show celebration* is on from the start).

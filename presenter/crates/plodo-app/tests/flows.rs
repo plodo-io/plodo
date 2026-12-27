@@ -310,7 +310,7 @@ fn flow_session_with_fake_net() {
     // The join link opens the site of the backend this build talks to (QA for a debug build).
     let site = plodo_api::config::Endpoints::from_env().unwrap().site();
     assert_eq!(rt.take_url_requests(), [format!("{site}/#/start/ZIT-JH7")]);
-    // The celebration switch: Show, then Hide, each with a save.
+    // The celebration is on from the start. The switch: Hide, then Show, each with a save.
     let saves = |f: &Fakes| {
         f.saving
             .borrow()
@@ -318,21 +318,27 @@ fn flow_session_with_fake_net() {
             .filter(|e| **e == AppEffect::SavePrefs)
             .count()
     };
+    assert!(rt.state.celebrate);
+    click(&mut rt, "session-switch");
     assert!(!rt.state.celebrate);
+    // The reactions so far floated without the switch being touched.
+    let cmds = overlay_cmds(&fakes);
+    assert!(
+        matches!(cmds.first(), Some(OverlayCmd::Spawn(_))),
+        "{cmds:?}"
+    );
+    assert_eq!(cmds.last(), Some(&OverlayCmd::Hide));
+    assert_eq!(saves(&fakes), 1);
     click(&mut rt, "session-switch");
     assert!(rt.state.celebrate);
-    assert_eq!(overlay_cmds(&fakes), vec![OverlayCmd::Show]);
-    assert_eq!(saves(&fakes), 1);
+    assert_eq!(overlay_cmds(&fakes).last(), Some(&OverlayCmd::Show));
+    assert_eq!(saves(&fakes), 2);
     vote(&mut rt, 0); // a vote while celebrating spawns a particle
     assert!(
         matches!(overlay_cmds(&fakes).last(), Some(OverlayCmd::Spawn(_))),
         "{:?}",
         overlay_cmds(&fakes)
     );
-    click(&mut rt, "session-switch");
-    assert!(!rt.state.celebrate);
-    assert_eq!(overlay_cmds(&fakes).last(), Some(&OverlayCmd::Hide));
-    assert_eq!(saves(&fakes), 2);
     // Choosing a display gives a move and a save.
     click(&mut rt, "session-select-trigger");
     assert!(has(&rt, "session-select-list"));
@@ -485,8 +491,8 @@ fn flow_keyboard_only() {
     // Session: Tab to the switch, Space.
     tab_to(&mut rt, "session-switch");
     press(&mut rt, space());
-    assert!(rt.state.celebrate, "Space turns the celebration on");
-    assert_eq!(overlay_cmds(&fakes), vec![OverlayCmd::Show]);
+    assert!(!rt.state.celebrate, "Space turns the celebration off");
+    assert_eq!(overlay_cmds(&fakes), vec![OverlayCmd::Hide]);
     // The select: arrows and Enter.
     tab_to(&mut rt, "session-select-trigger");
     press(&mut rt, Key::Down);

@@ -65,10 +65,11 @@ pub struct Prefs {
 }
 
 impl Default for Prefs {
-    /// What a new installation starts with, and what a missing key means: the edge glow is on, everything else off or unset.
+    /// What a new installation starts with, and what a missing key means: the celebration and the edge glow are on, everything
+    /// else off or unset.
     fn default() -> Self {
         Self {
-            celebrate: false,
+            celebrate: true,
             pinned: false,
             display: None,
             layout: Layout::default(),
@@ -304,14 +305,16 @@ mod persist_tests {
     #[test]
     fn persist_defaults_and_bad_input() {
         let want = Prefs::default();
-        assert!(!want.celebrate);
-        for t in ["{}", r#"{"unknown": [1,2], "celebrate": false}"#] {
+        assert!(want.celebrate, "a new installation celebrates");
+        let (off, _) = parse_prefs(r#"{"celebrate": false}"#);
+        assert!(!off.celebrate, "switched off stays off");
+        for t in ["{}", r#"{"unknown": [1,2], "celebrate": true}"#] {
             let (p, e) = parse_prefs(t);
             assert_eq!(p, want);
             assert!(e.is_none());
         }
         let (p, e) = parse_prefs(r#"{"celebrate": true}"#);
-        assert!(p.celebrate && p.session.is_none() && e.is_none());
+        assert!(p.session.is_none() && e.is_none());
         for t in [
             "",
             "not json",

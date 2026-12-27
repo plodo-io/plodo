@@ -344,6 +344,7 @@ fn app_vote_spawns_only_when_celebrating() {
     let spawn = AppEffect::Overlay(OverlayCmd::Spawn(id(0)));
     // celebrate off: counted, no spawn
     let mut s = running();
+    apply(&mut s, Intent::SetCelebrate(false));
     let fx = apply(&mut s, vote.clone());
     assert!(!fx.contains(&spawn));
     assert!(fx.contains(&AppEffect::SaveSession));

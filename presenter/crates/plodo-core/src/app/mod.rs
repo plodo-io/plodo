@@ -167,7 +167,7 @@ impl State {
             support_link: true,
             talk_origin: None,
             live_since: None,
-            celebrate: false,
+            celebrate: true,
             pinned: false,
             layout: Layout::default(),
             glow: true,

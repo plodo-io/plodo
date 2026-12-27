@@ -521,14 +521,13 @@ fn unix_now() -> i64 {
 
 /// What is saved, as one `Restored`; `None` when nothing is saved. An expired token is not
 /// judged here: plodo-core's machine drops it and asks for the clearing.
-fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Option<Restored> {
+///
+/// A new installation is restored like any other: the overlay shows nothing until the restore tells it to.
+fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restored {
     let rp = files.open();
     let (mut prefs, _) = read_prefs(&rp);
     let session = restore_session(&mut prefs, store);
-    if prefs == Prefs::default() && session.is_none() {
-        return None;
-    }
-    Some(Restored {
+    Restored {
         celebrate: prefs.celebrate,
         pinned: prefs.pinned,
         layout: prefs.layout,
@@ -539,7 +538,7 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Option
         now,
         // Not a finite number: the clock of the app model is left as it is.
         t: f64::NAN,
-    })
+    }
 }
 
 /// Starts saving. A headless tooling run reads and writes nothing.
@@ -575,9 +574,8 @@ pub fn restore(ctx: &Install) {
     let app = ctx.app.clone();
     let started = rune::task::spawn("plodo-restore", move || {
         // Reading blocks (file, credential store): not on the UI thread.
-        if let Some(restored) = read_restored(&files, store.as_ref(), unix_now()) {
-            app.update(move |s, tx| crate::effects::dispatch(s, Intent::Restore(restored), tx));
-        }
+        let restored = read_restored(&files, store.as_ref(), unix_now());
+        app.update(move |s, tx| crate::effects::dispatch(s, Intent::Restore(restored), tx));
     });
     if let Err(e) = started {
         log::warn(&format!("could not start the restore: {e}"));
@@ -682,10 +680,24 @@ mod tests {
             s.submit_talk(Some((session(1), jwt(4_102_444_800))), Some(talk.clone()));
             s.flush();
         }
-        let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert!(got.celebrate, "the settings survive beside it");
         assert_eq!(got.talk, Some(talk));
         assert!(got.session.is_some());
+    }
+
+    #[test]
+    fn a_new_installation_is_restored_too_so_that_the_celebration_is_shown() {
+        let dir = TempDir::new("fresh");
+        let store = MemoryStore::new();
+        let got = read_restored(&dir.files(), &store, 0);
+        assert!(got.celebrate && got.session.is_none());
+        let mut state = plodo_core::app::State::default();
+        let effects = plodo_core::app::apply(&mut state, plodo_core::app::Intent::Restore(got));
+        assert!(
+            effects.contains(&AppEffect::Overlay(plodo_core::app::OverlayCmd::Show)),
+            "{effects:?}"
+        );
     }
 
     #[test]
@@ -697,15 +709,17 @@ mod tests {
             s.submit_prefs(true, false, Some(display()), Layout::default(), true);
             s.flush();
         }
-        let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert!(got.celebrate);
         assert_eq!(got.display, Some(display()));
         assert!(got.session.is_none());
-        // and back to off, display forgotten
+        // and off, display forgotten: the choice is kept although a new installation starts with it on
         let s = saver(&dir, store.clone(), Duration::ZERO);
         s.submit_prefs(false, false, None, Layout::default(), true);
         s.flush();
-        assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
+        assert!(!got.celebrate, "switched off stays off");
+        assert_eq!(got.display, None);
     }
 
     #[test]
@@ -723,13 +737,14 @@ mod tests {
             "{}",
             file_text(&dir)
         );
-        let got = read_restored(&dir.files(), store.as_ref(), 0).expect("something saved");
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert_eq!((got.layout, got.glow), (Layout::FullWidth, false));
-        // Back to the defaults: nothing is left in the file.
+        // And back to the default look.
         let s = saver(&dir, store.clone(), Duration::ZERO);
         s.submit_prefs(false, false, None, Layout::default(), true);
         s.flush();
-        assert!(read_restored(&dir.files(), store.as_ref(), 0).is_none());
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
+        assert_eq!((got.layout, got.glow), (Layout::default(), true));
     }
 
     #[test]
@@ -746,12 +761,12 @@ mod tests {
         }
         // "restart": new objects over the same folders
         let store = FileStoreFake::new(&creds.0);
-        let got = read_restored(&dir.files(), &store, 1_700_000_000).expect("a session");
+        let got = read_restored(&dir.files(), &store, 1_700_000_000);
         assert_eq!(got.session, Some((session(3), live)));
 
         // The app model drops an expired token and asks for the clearing.
         let mut state = State::new();
-        let mut r = read_restored(&dir.files(), &store, 1_700_000_000).unwrap();
+        let mut r = read_restored(&dir.files(), &store, 1_700_000_000);
         r.session = Some((session(3), jwt(1_000)));
         let fx = plodo_core::app::apply(&mut state, Intent::Restore(r));
         assert!(state.session().is_none());
@@ -760,7 +775,7 @@ mod tests {
         let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
         s.on_effect(&AppEffect::SaveSession, &state);
         s.flush();
-        assert!(read_restored(&dir.files(), &store, 0).is_none());
+        assert!(read_restored(&dir.files(), &store, 0).session.is_none());
         assert_eq!(store.get("sess-1").unwrap(), None);
     }
 
@@ -790,19 +805,20 @@ mod tests {
         let dir = TempDir::new("bad");
         std::fs::write(dir.0.join("prefs.json"), "{ this is not json").unwrap();
         let store = MemoryStore::new();
-        assert!(read_restored(&dir.files(), &store, 0).is_none());
+        assert!(read_restored(&dir.files(), &store, 0).celebrate);
         // a wrong type in a key is defaults too, not an error
         std::fs::write(
             dir.0.join("prefs.json"),
             r#"{"celebrate":"yes","session":5}"#,
         )
         .unwrap();
-        assert!(read_restored(&dir.files(), &store, 0).is_none());
+        let got = read_restored(&dir.files(), &store, 0);
+        assert!(got.celebrate && got.session.is_none());
         // and saving afterwards works
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(true, false, None, Layout::default(), false);
+        s.submit_prefs(false, false, None, Layout::default(), false);
         s.flush();
-        assert!(read_restored(&dir.files(), &store, 0).unwrap().celebrate);
+        assert!(!read_restored(&dir.files(), &store, 0).celebrate);
     }
 
     #[test]
@@ -831,7 +847,7 @@ mod tests {
         }
         s.flush();
         assert!(s.writes() <= 2, "writes: {}", s.writes());
-        let got = read_restored(&dir.files(), store.as_ref(), 0).unwrap();
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert_eq!(got.session.unwrap().0, session(9), "the newest state wins");
     }
 
@@ -841,14 +857,10 @@ mod tests {
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
         let s = saver(&dir, store.clone(), Duration::ZERO);
         let mut state = State::new();
-        let _ = plodo_core::app::apply(&mut state, Intent::SetCelebrate(true));
+        let _ = plodo_core::app::apply(&mut state, Intent::SetCelebrate(false));
         s.on_effect(&AppEffect::SavePrefs, &state);
         s.flush();
-        assert!(
-            read_restored(&dir.files(), store.as_ref(), 0)
-                .unwrap()
-                .celebrate
-        );
+        assert!(!read_restored(&dir.files(), store.as_ref(), 0).celebrate);
     }
 
     struct Down;
@@ -878,7 +890,7 @@ mod tests {
         let text = file_text(&dir);
         assert!(!text.contains("sess-1"), "{text}");
         let fresh = FallbackStore::new(Box::new(Down));
-        let got = read_restored(&dir.files(), &fresh, 0).unwrap();
+        let got = read_restored(&dir.files(), &fresh, 0);
         assert!(got.celebrate && got.session.is_none());
     }
 
