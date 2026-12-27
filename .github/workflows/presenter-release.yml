@@ -639,14 +639,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.plan.outputs.version }}
           SHA: ${{ needs.plan.outputs.sha }}
+          WINDOWS_SIGN: ${{ needs.plan.outputs.sign }}
+          MAC_SIGN: ${{ needs.plan.outputs.mac_sign }}
         run: |
+          # The notes warn only about what is not signed in this release.
+          notes=''
+          [[ "$MAC_SIGN" == true ]] || notes+='**macOS:** the app is not signed with an Apple Developer ID. On the first start click Done on the warning, then System Settings, Privacy & Security, Open Anyway. '
+          [[ "$WINDOWS_SIGN" != none ]] || notes+='**Windows:** SmartScreen may warn: More info, Run anyway.'
           # A normal release marked latest: `releases/latest/download/latest.json` is where the app looks. Creating it creates the tag
           # at the commit that was tested.
           gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest --generate-notes --title "plodo $TAG" \
-            --notes "**macOS:** the app is not signed with an Apple Developer ID yet. On the first start click Done on the warning, then System Settings, Privacy & Security, Open Anyway. **Windows:** SmartScreen may warn: More info, Run anyway. Updates the app fetches itself ask for nothing."
+            --notes "$notes"
 
   store:
-    name: Microsoft Store ${{ needs.plan.outputs.store_version }}
+    name: Microsoft Store
     needs: [plan, msix, publish]
     # Off until the owner has submitted the app by hand once (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
@@ -719,7 +725,7 @@ jobs:
           msstore publish $msix --appId $env:STORE_PRODUCT_ID --replacePackages
 
   mac-store:
-    name: Mac App Store ${{ needs.plan.outputs.store_version }}
+    name: Mac App Store
     needs: [plan, build, publish]
     # Off until the owner has the certificates, the profile and the App Store Connect record (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.

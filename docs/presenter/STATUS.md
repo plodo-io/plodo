@@ -23,6 +23,8 @@ With the app:
 
 ## Never verified
 
+- The celebration being on in a new installation (2026-12-27): covered by tests, not tried in a running app. An installation
+  that already saved it as off stays off.
 - **Windows on a real machine**: overlay, tray, clipboard (QR), screen names, dialogs, scaling at 125 % and 150 %. CI builds and
   tests it only. A machine without a GPU has not been tried.
 - **External display or projector**: overlay placement, the screen list, unplugging mid-talk (unit tests only).
@@ -56,6 +58,19 @@ With the app:
   table in `../../CLAUDE.md` were chosen without the owner.
 - The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
   always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
+
+## Store screenshots (2026-12-27)
+
+`presenter/packaging/store-screenshots/` (`render.py`). The headlines and the slide text were written for them, not by the owner.
+The desktop, the menu bar and task bar are drawn in `stage.html`; the app's window and overlay are headless renders, so the
+window's frame (traffic lights, the Windows title bar) is drawn too and the macOS window material is not in them.
+
+The overlay of the first picture is posed on a small screen (896x504 points), so its emoji look larger than on a typical display;
+the others are at 1344x756 points. The QR code shown is for www.plodo.io with the invented code ZIT-JH7.
+
+The `windows/` set is provisional: the app was rendered on macOS (San Francisco, Twemoji instead of Segoe emoji), and without the
+"Support plodo" link, which the real Windows store build does show in Settings. Render it again from Windows renders before
+submitting.
 
 ## Microsoft Store (built 2026-12-27, nothing submitted)
 

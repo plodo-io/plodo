@@ -15,6 +15,8 @@ mkdir -p "$out"
 failed=0
 for scene in $("$bin" --list-scenes | tr -d '\r'); do
   case "$scene" in
+    # Posed for their own surface sizes: `packaging/store-screenshots/render.py` renders them.
+    overlay-store-*) continue ;;
     overlay-*)
       # The overlay window itself (transparent): a contact sheet of two frames, the start and about half a second in, where the glow peaks.
       if ! "$bin" --window plodo-celebration --scene "$scene" --size 960x540 --frames 30 --every 29 --cols 2 --strip "$out/$scene.png" >/dev/null 2>"$out/$scene.err"; then

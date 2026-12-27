@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>plodo: store screenshot stage</title>
+<!--
+  The store screenshots. render.py opens a copy of this in headless Chrome with ?shot=N&set=mac|windows. RAW is a folder that holds what the app itself
+  drew (its window and its celebration overlay); only the presentation screen and the headlines are made here.
+
+  Seen side by side the five are connected: each has a made-up slideshow window that runs over into the next one. The talk on the
+  slides is invented. No third-party product is shown or imitated.
+-->
+<style>
+  @font-face { font-family: Quicksand; font-weight: 700; src: url(../../assets/fonts/Quicksand-Bold.ttf); }
+  html, body { margin: 0; overflow: hidden; }
+  body { position: relative; width: 1440px; height: 900px; background: #f5f7ff; font-family: system-ui, BlinkMacSystemFont, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  h1 { position: absolute; margin: 0; left: 0; right: 0; text-align: center; font: 700 50px/1 Quicksand, sans-serif; color: #06064f; letter-spacing: -.01em; }
+  #world { position: absolute; top: 0; height: 100%; width: 7200px; }
+  /* Each slideshow is somebody else's window: title bar with a toolbar, the slide, and a strip of thumbnails. It runs over into
+     the next shot, where plodo's window stands on the seam. */
+  .deck { position: absolute; overflow: hidden; border-radius: 14px; background: #dfe1e8; box-shadow: 0 20px 50px rgba(0,0,40,.24), 0 0 0 1px rgba(0,0,40,.22); }
+  .deck div, .deck i { position: absolute; }
+  .titlebar { left: 0; right: 0; top: 0; height: 50px; background: linear-gradient(#f4f5f8, #e9ebf0); border-bottom: 1px solid #c6c9d3; }
+  .light { top: 18px; width: 14px; height: 14px; border-radius: 50%; background: #c3c6cf; }
+  .label { top: 0; font-size: 16px; font-weight: 600; color: #4a4a4a; line-height: 50px; white-space: nowrap; }
+  .tool { top: 11px; width: 38px; height: 28px; border-radius: 7px; background: #fff; box-shadow: 0 0 0 1px #cdd0d9; }
+  .tool.play::after { content: ''; position: absolute; left: 14px; top: 7px; border: 7px solid transparent; border-left: 12px solid #4a4a4a; border-right: 0; }
+  .tool.text::after { content: 'T'; position: absolute; inset: 0; text-align: center; font: 700 16px/28px serif; color: #4a4a4a; }
+  .tool.shape::after { content: ''; position: absolute; left: 12px; top: 7px; width: 14px; height: 14px; border-radius: 3px; border: 2px solid #4a4a4a; box-sizing: border-box; }
+  .strip { left: 0; right: 0; bottom: 0; height: 82px; background: #e9ebf0; border-top: 1px solid #c6c9d3; }
+  .thumb { top: 12px; width: 96px; height: 54px; border-radius: 5px; background: #06064f; opacity: .55; }
+  .thumb.on { opacity: 1; box-shadow: 0 0 0 3px #e9ebf0, 0 0 0 6px #8a8d99; }
+  .thumb i { left: 12px; height: 6px; border-radius: 3px; background: #c3d3ff; }
+  .count { right: 22px; top: 0; font-size: 14px; color: #5f6270; line-height: 82px; white-space: nowrap; }
+  .screen { left: 14px; right: 14px; top: 64px; bottom: 96px; overflow: hidden; border-radius: 4px; background: #06064f; color: #fff; }
+  .kicker { font-size: 19px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: #8fa9ff; white-space: nowrap; }
+  .title { font: 700 66px/1.12 Quicksand, sans-serif; white-space: pre; color: #e9edff; }
+  .point { font-size: 27px; line-height: 2; color: #aab4e6; white-space: pre; }
+  .bar { width: 84px; border-radius: 8px 8px 0 0; background: #2b3494; }
+  .bar.top { background: #5a6fe0; }
+  .year { width: 84px; text-align: center; font-size: 16px; color: #8b97c8; }
+  .road { left: 0; right: 0; bottom: 0; height: 74px; background: #10105e; }
+  .dash { left: 0; right: 0; bottom: 34px; height: 5px; background: repeating-linear-gradient(90deg, #3b44a0 0 46px, transparent 46px 92px); }
+  .crown { border-radius: 50%; background: #1d2274; }
+  .trunk { width: 8px; background: #1d2274; }
+  .house { background: #141668; border-radius: 6px 6px 0 0; }
+  .overlay { position: absolute; z-index: 4; }
+  .win { position: absolute; z-index: 3; width: 382px; border-radius: 14px; overflow: hidden; background: #fafafa; box-shadow: 0 34px 80px rgba(0,0,30,.55), 0 0 0 1px rgba(0,0,40,.20); transform-origin: top left; }
+  .win img { display: block; width: 382px; height: 674px; }
+  .lights { position: absolute; left: 16px; top: 10px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #d6d6da; }
+  .caption { height: 32px; display: flex; align-items: center; padding: 0 0 0 12px; font-size: 13px; color: #1d1d1f; background: #fff; }
+  .caption span { margin-left: auto; display: flex; } .caption b { width: 46px; text-align: center; font-weight: 400; font-size: 15px; }
+</style>
+</head>
+<body>
+<script>
+  // render.py opens a copy of this page with the folder of the app's renders written in here: no address is built from the query.
+  const RAW = '';
+  const q = new URLSearchParams(location.search), mac = q.get('set') === 'mac', n = Number(q.get('shot'));
+  const set = mac ? 'mac' : 'windows';
+  const W = 1440;
+
+  // `deck` is the slideshow window: left edge and width, both counted from the start of its own shot. Wider than the shot means
+  // that it shows in the next one too.
+  const shots = [
+    { head: 'Audience reactions on top of your slides', overlay: 'full-width', deck: [90, 1570], drop: 0,
+      text: 120, size: 90, slide: 1, kicker: 'Town planning evening', title: 'Calmer streets,\nbusier high streets' },
+    { head: 'Start a session and share the code', window: 'session-waiting', deck: [430, 1230], drop: 30,
+      text: 200, slide: 2, kicker: 'Before we start', title: 'Have your\nphone ready', points: ['Scan the code', 'React whenever you like'] },
+    { head: 'Reactions are counted as they arrive', window: 'session-live', overlay: 'bottom-right', deck: [430, 1230], drop: 0,
+      text: 200, slide: 7, kicker: 'Elm Row', title: 'People walking\npast the shops', chart: [38, 45, 61, 84] },
+    { head: 'Choose where reactions appear', window: 'settings-all-sides', deck: [430, 1230], drop: 30,
+      text: 200, slide: 11, kicker: 'Next steps', title: 'Three things\nfor the spring', points: ['Wider pavements', 'Two new crossings', 'Trees by the school'] },
+    { head: 'A recap when you finish', window: 'recap', overlay: 'bottom-right', deck: [430, 940], drop: 0,
+      text: 200, size: 80, slide: 12, kicker: 'Town planning evening', title: 'Thank you.\nQuestions?', points: ['The slides are in the library'] },
+  ];
+
+  const add = (parent, tag, cls, style, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    Object.assign(e.style, style || {});
+    if (text !== undefined) e.textContent = text;
+    parent.appendChild(e);
+    return e;
+  };
+  const img = (parent, src, cls) => { const e = add(parent, 'img', cls); e.src = src; return e; };
+  const px = (v) => v + 'px';
+
+  // Mac: a 1440 x 900 stage. Windows: 1440 x 810 (render.py scales it to 1920 x 1080).
+  const box = mac ? { head: 54, y: 150, h: 660, win: 138, scale: 1.08 } : { head: 40, y: 116, h: 600, win: 112, scale: 0.95 };
+  if (!mac) document.body.style.height = '810px';
+
+  const world = add(document.body, 'div', '', { left: px(-(n - 1) * W) });
+  world.id = 'world';
+
+  shots.forEach((s, i) => {
+    const [x, width] = s.deck;
+    const deck = add(world, 'div', 'deck', { left: px(i * W + x), top: px(box.y + s.drop), width: px(width), height: px(box.h) });
+    const bar = add(deck, 'div', 'titlebar');
+    if (mac) {
+      [0, 1, 2].forEach((j) => add(bar, 'i', 'light', { left: px(20 + j * 24) }));
+    } else {
+      ['–', '▢', '✕'].forEach((c, j) => add(bar, 'div', 'label', { right: px(100 - j * 40) }, c));
+    }
+    const at = i === 0 ? 120 : 200;
+    add(bar, 'div', 'label', { left: px(at) }, 'Your slideshow');
+    ['play', 'text', 'shape'].forEach((t, j) => add(bar, 'i', 'tool ' + t, { left: px(at + 170 + j * 50) }));
+
+    const screen = add(deck, 'div', 'screen');
+    const height = box.h - 160;
+    add(screen, 'div', 'road');
+    add(screen, 'div', 'dash');
+    [[60, 84, 60], [width - 420, 120, 92], [width - 130, 70, 54]].forEach(([tx, d, t]) => {
+      add(screen, 'div', 'trunk', { left: px(tx + d / 2 - 4), bottom: '70px', height: px(t - 20) });
+      add(screen, 'div', 'crown', { left: px(tx), bottom: px(40 + t), width: px(d), height: px(d) });
+    });
+    add(screen, 'div', 'house', { left: px(width - 280), bottom: '74px', width: '130px', height: '88px' });
+    add(screen, 'div', 'kicker', { left: px(s.text), top: '44px' }, s.kicker);
+    add(screen, 'div', 'title', { left: px(s.text), top: '82px', fontSize: px(s.size || 62) }, s.title);
+    const below = 82 + (s.size || 62) * 2.24 + 28;
+    (s.points || []).forEach((p, j) => add(screen, 'div', 'point', { left: px(s.text), top: px(below + j * 50) }, p));
+    (s.chart || []).forEach((v, j) => {
+      const base = height - 112;
+      add(screen, 'div', 'bar' + (j === 3 ? ' top' : ''), { left: px(s.text + j * 122), top: px(base - v * (mac ? 1.6 : 1.15)), height: px(v * (mac ? 1.6 : 1.15)) });
+      add(screen, 'div', 'year', { left: px(s.text + j * 122), top: px(base + 10) }, String(2023 + j));
+    });
+
+    const strip = add(deck, 'div', 'strip');
+    [-2, -1, 0, 1, 2].filter((d) => s.slide + d >= 1 && s.slide + d <= 12).forEach((d, j) => {
+      const t = add(strip, 'div', 'thumb' + (d === 0 ? ' on' : ''), { left: px(at + j * 116) });
+      add(t, 'i', '', { top: '14px', width: '56px' });
+      add(t, 'i', '', { top: '28px', width: '38px', opacity: '.6' });
+    });
+    add(strip, 'div', 'count', { left: px(at + 600) }, `Slide ${s.slide} of 12`);
+  });
+
+  // This shot's own things: the headline, the app window on the seam and the celebration.
+  const s = shots[n - 1];
+  add(document.body, 'h1', '', { top: px(box.head) }, s.head);
+  if (s.window) {
+    const win = add(document.body, 'div', 'win', { left: '150px', top: px(box.win), transform: `scale(${box.scale})` });
+    if (!mac) {
+      const c = add(win, 'div', 'caption', {}, 'plodo');
+      const b = add(c, 'span');
+      add(b, 'b', '', {}, '–');
+      add(b, 'b', '', {}, '✕');
+    }
+    img(win, `${RAW}/${set}/${s.window}-light.png`);
+    if (mac) { const l = add(win, 'div', 'lights'); add(l, 'i'); add(l, 'i'); add(l, 'i'); }
+  }
+  // The celebration floats over the presentation, along the lower edge of the slide.
+  if (s.overlay) {
+    const w = 1344, h = 756;
+    img(document.body, `${RAW}/${set}/overlay-${s.overlay}.png`, 'overlay').style.cssText =
+      `left:48px;top:${box.y + s.drop + box.h - 96 - h}px;width:${w}px;height:${h}px`;
+  }
+</script>
+</body>
+</html>

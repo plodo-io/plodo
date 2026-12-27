@@ -204,6 +204,17 @@ impl Celebration {
         true
     }
 
+    /// Makes the newest particle `seconds` older. For posed pictures (the store screenshots), where the clock stands
+    /// still and everything would otherwise have come in at once.
+    pub fn backdate_last(&mut self, seconds: f64) {
+        if let Some(p) = self.sprites.last_mut() {
+            p.model.t_spawn -= seconds;
+        }
+        if let Some(g) = self.glows.last_mut() {
+            g.t_spawn -= seconds;
+        }
+    }
+
     fn trim(&mut self) {
         let over = self.sprites.len().saturating_sub(self.cap);
         self.sprites.drain(..over);
