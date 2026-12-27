@@ -34,5 +34,5 @@ runner under `xtask/`, and old experiments under `spikes/` (their own workspace,
 - Without graphics acceleration (virtual machines, remote desktop), the celebration overlay may be reduced.
 - Reduce motion: when the OS setting is on, votes fade a static emoji in and out without a glow, and there is no override.
 - There is no automatic update on Linux.
-- What is unverified or open: `../docs/presenter/STATUS.md`.
+- What is unverified or open: the [issues](https://github.com/plodo-io/plodo/issues).
 
