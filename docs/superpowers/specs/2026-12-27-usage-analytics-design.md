@@ -27,11 +27,14 @@ pay-as-you-go). Project settings: discard IP addresses on, GeoIP off. Events are
 ## Events
 | event | distinct id | properties | made by |
 |---|---|---|---|
-| `session_started` | session | `option_count`, `emojis` | session object |
+| `session_created` | session | `option_count`, `emojis` | session object |
+| `session_started` (presenter connects) | session | `seconds_since_created` | session object |
+| `presenter_disconnected` | session | | session object |
 | `session_reconnected` | session | | session object |
 | `join` | session | `participant` | session object |
 | `reaction` | session | `participant`, `emoji` (fixed list or `other`) | session object |
 | `session_ended` | session | `reason`, `duration_seconds`, `audience`, `joins`, `reactions`, `first_reaction_seconds` | session object |
+| `latest_requested` (in the app: it has started) | random per request | `from`: `app` or `site`, told apart by the `Origin` header the server already reads | Worker |
 | `page_load` | random per load | `page` (fixed list) | Worker |
 | `download_total` | `collector` | `asset`, `version`, `total` so far | nightly job, from GitHub |
 | `cloudflare_day` | `collector` | `metric`, `host`, `status`, `count` | nightly job |
@@ -55,6 +58,11 @@ pay-as-you-go). Project settings: discard IP addresses on, GeoIP off. Events are
   `2026-12-27-cloudflare-products.md`.
 - Owner: sign PostHog's processing agreement, two-factor sign-in, delete the test events and the test API key.
 - The privacy policy, the FAQ line and the store description ("reactions are not stored") change before collection starts.
+
+## What the app cannot tell us
+System, store or direct, overlay and layout use, copying the recap or code, settings: the app would have to send them. That is
+consent territory and is not part of this work; issue #110 proposes an opt-in for one of these questions and was written against
+the earlier totals design. `X-App-Version` arrives already but is not used by the server, so it stays unrecorded.
 
 ## Limits
 - A scripted flood can use up the month's free events; collection then stops, the service does not.
