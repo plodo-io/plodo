@@ -41,8 +41,9 @@ With the app:
   (2026-12-26); Linux without Cantarell falls back to Quicksand for body text.
 - The live test against QA (`plodo-api/tests/live.rs`) is not recorded as run. No workflow runs it: the nightly workflow was removed
   (2026-12-26), and with it the early build against Rune's `dev` branch.
-- The on-demand `presenter-release` (2026-12-26): its scripts were run locally against this repository and pull requests run the builds
-  as a dry run; a real release started by hand has not been made yet.
+- The single workflow `presenter.yml` (2026-12-27) replaced `presenter-ci` and `presenter-release`. Not yet run on `master`: the macOS
+  build job, one approval offering the three publish jobs, and `ready` cancelling older runs that wait for approval.
+- To do by the owner: require the check `presenter ok` on `master`.
 - The restored layout and edge glow at start-up (fixed 2026-12-26: they were dropped when the settings were read before the
   overlay's handler was registered; the saved screen was re-sent by the screen list and was not lost). A debug run on macOS showed
   the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
@@ -52,7 +53,7 @@ With the app:
   service; the signed update on an installed ad hoc copy has not been tried. A hardened-runtime build was only started (ad hoc).
 - The Medium Blue palette, the deep navy dark appearance, the white dark-appearance logo and the footer without a fill or
   hairline (2026-12-26) were looked at in headless renders on macOS only (light and dark). Windows and Linux: look at the
-  `screens-<os>` artifacts of `presenter-ci`. Not seen at all: the real window on macOS in dark, where the system's popover
+  `screens-<os>` artifacts of `presenter`. Not seen at all: the real window on macOS in dark, where the system's popover
   material lies under a navy veil (`components/glass.rs`); it may come out greyer than the renders.
   The owner set the base, Medium Blue `#0000cd`, and approved the darker navy from renders (2026-12-26); the other values in the
   table in `../../CLAUDE.md` were chosen without the owner.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signs the macOS downloads of a release with the Developer ID and notarizes them (job `sign-mac` of presenter-release.yml).
+# Signs the macOS downloads of a release with the Developer ID and notarizes them (job `sign-mac` of presenter.yml).
 #
 #   ci/sign-mac-download.sh BUNDLE_DIR ICNS
 #
@@ -14,6 +14,7 @@ set -euo pipefail
 bundle="${1:?usage: sign-mac-download.sh BUNDLE_DIR ICNS}"; icns="${2:?}"
 : "${APPLE_SIGN_IDENTITY:?}" "${APPLE_NOTARY_KEY:?}"
 ci="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC2206 # $1 is a glob, on purpose
 only() { local found=("$bundle"/$1); [[ ${#found[@]} == 1 && -f "${found[0]}" ]] || { echo "not one $1 in $bundle" >&2; exit 1; }; printf %s "${found[0]}"; }
 zip="$(only '*.app.zip')"; dmg="$(only '*.dmg')"; receipt="$(only '*.bundle.json')"
 

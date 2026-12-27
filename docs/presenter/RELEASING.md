@@ -44,17 +44,27 @@ appearance the same drawing with the word in white and the ".io" in white at 60 
 
 ## Shipping a release
 
-**Merging releases nothing.** When you want to ship, open *Actions, presenter-release*, press *Run workflow* on `master`, and approve.
+One workflow, `presenter` (`.github/workflows/presenter.yml`), takes a change from pull request to release.
 
-1. `plan` refuses code that `presenter-ci` has not passed on `master` (`ci/check-ci-passed.sh`), picks the version and writes it to
-   the run's summary page with the pull requests since the last release (`ci/release-summary.sh`). When nothing of the app has changed
-   (only `*.md` files, or other folders) it stops there.
-2. macOS (Apple silicon only; there is no Intel build any more) and Windows are built. The binary reports the version it was built
-   with: the workflow writes it into `Cargo.toml` first, so the app and the manifest agree.
-3. `publish v<version>` waits for your approval: *Review deployments* on the run page. Approved, it signs `latest.json`, writes
-   `downloads.json` and creates the release `v<version>` as *latest*; that creates the tag at the tested commit. To skip a release,
-   reject it. Running the workflow again cancels a run that still waits.
-4. The Worker's `/v1/app/latest` shows it within a minute (60 s cache), and the next check of an installed app finds it.
+- **Pull request:** Linux and Windows tests, no macOS (its runners are scarce). The check `presenter ok` sums them up. A pull request
+  that changes the workflow or the packaging also builds and rehearses the Windows files.
+- **Merge to `master`:** the tests again, and the release is built. One macOS job builds the download files and the Mac App Store
+  app and then runs the macOS tests; the Windows jobs run beside it; then the files are signed. So a macOS-only failure shows here,
+  after the merge, and nothing ships from a failed run. With nothing of the app changed since the last release, only the tests run.
+
+**Nothing is released without your approval.** GitHub asks for it on each such run; ignore it to skip a release.
+
+1. Open the run. Its summary names the version and the pull requests in it (`ci/release-summary.sh`). The signed files are its
+   artifacts, to try first.
+2. *Review deployments* and approve `presenter-release` (the GitHub release). When the stores are switched on, `microsoft-store` and
+   `mac-app-store` then ask together. They follow the GitHub release because it is what takes the version number.
+3. `publish` signs `latest.json`, writes `downloads.json` and creates the release `v<version>` as *latest*; that creates the tag at
+   the commit that was built. The Worker's `/v1/app/latest` shows it within a minute (60 s cache), and the next check of an
+   installed app finds it.
+
+A newer run that gets as far as asking for approval cancels older runs whose GitHub release was not approved. A run waits
+30 days at most. If you approve an older run while a newer one is building, the newer one stops because its version number is taken:
+*Actions, presenter, Run workflow* on `master` builds it again. The same button rebuilds after 30 days.
 
 Nothing is tagged by hand. `presenter/ci/next-version.sh` decides the version: the line is the major.minor of `version` in
 `presenter/Cargo.toml` (`2.0.0-dev.0` is the line 2.0), and the release is the next patch number after the highest tag `v2.0.*`.
@@ -68,9 +78,8 @@ prints the public half, which goes into `PUBLIC_KEY_HEX` (done). **With `PUBLIC_
 Back the key file up and delete it from the disk. **If the private key is lost, no installed app can be updated again; if it leaks,
 anybody can sign an update.**
 
-Dry run: *Actions, presenter-release, Run workflow* with *Dry run* ticked (or a pull request that changes the workflow or its
-scripts) builds both
-platforms and uploads them as workflow artifacts; nothing is signed or published.
+Dry run: *Actions, presenter, Run workflow* with *Dry run* ticked, on any branch, builds everything, macOS included, and uploads it
+as workflow artifacts; nothing is published. On `master` it signs with the real Windows and Apple keys when they are set up.
 
 ## Microsoft Store
 
@@ -78,7 +87,7 @@ The Store version is the same app built without the self-updater (`--no-default-
 installer entry, and `rune-update` is not linked. The Store updates it and signs it, so it needs no certificate of ours. The
 [Mac App Store version](#mac-app-store) is the same build.
 
-Job `msix` of `presenter-release` makes the package on every run, dry runs included: artifact `store-msix`, holding
+Job `msix` of `presenter` makes the package on every run, dry runs included: artifact `store-msix`, holding
 `plodo-<X.Y.Z>-x64.msix`. The version is the next release's (`X.Y.Z.0` in the package). It is not attached to the GitHub release,
 and a failure there does not hold the release back.
 
@@ -101,7 +110,7 @@ The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packa
 The listing is retired, and Partner Center's submission API can only update an app that has a completed submission with its age
 ratings. Do the first one in the browser. The order matters:
 
-1. Get the package: open the latest successful run of *presenter-release* (a dry run will do) and download `store-msix`.
+1. Get the package: open the latest successful run of *presenter* (a dry run will do) and download `store-msix`.
    `gh run download <run id> --repo plodo-io/plodo -n store-msix` gives you the `.msix`; the browser gives a zip, so unpack it
    first. Dry runs keep the number of the next release until that release is made. If Partner Center refuses a rebuilt package
    with a number it has already had, make a GitHub release to move the number on.
@@ -138,8 +147,7 @@ where Smart App Control is off.
 
 ### Then: publishing from CI
 
-Off until `MS_STORE_PUBLISH` is `true`. Then, after the GitHub release is published, job `Microsoft Store` waits for your
-approval and submits the same version with the `msstore` CLI, replacing the packages in the submission.
+Off until `MS_STORE_PUBLISH` is `true`. Then job `Microsoft Store` waits for your approval after the GitHub release, and submits the same version with the `msstore` CLI, replacing the packages in the submission.
 
 1. Partner Center, *Account settings*: associate your Microsoft Entra tenant, then *User management*, add a Microsoft Entra
    application with the role **Manager**. Note its tenant ID and client ID and make a client secret (it expires; put the date in
@@ -179,7 +187,7 @@ With the variable set and a secret missing, the job says so and submits nothing.
 The store build (`--no-default-features`), sandboxed, for Apple silicon and Intel, macOS 13 or later, bundle id `io.plodo.presenter`
 as the old listing had. It has no "Support plodo" link (App Review guideline 3.1.1).
 
-The macOS build of `presenter-release` makes it on every run, dry runs included: artifact `store-mac`, holding the app
+The macOS build of `presenter` makes it on every run, dry runs included: artifact `store-mac`, holding the app
 (`plodo.app.tar.gz`, ad hoc signed) and an unsigned package to look at. It cannot hold back the GitHub release. `cargo xtask macapp`
 joins the two architectures and refuses a binary with the updater or a private Apple API in it; `ci/sign-mac-store.sh` signs with
 `packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. This adds macOS time to each run
@@ -202,7 +210,7 @@ joins the two architectures and refuses a binary with the updater or a private A
 
 ### Each release
 
-After the GitHub release is published, job `Mac App Store` waits for your approval, signs the app and uploads it. The build number
+Job `Mac App Store` waits for your approval after the GitHub release; approved, it signs the app and uploads it. The build number
 is the release's version, so a version can be uploaded once. Submitting for review stays yours: in App Store Connect pick the
 build, check the listing ([`STORE-LISTING.md`](STORE-LISTING.md)) and submit. Try it through TestFlight first: it is the first
 place the app runs with Apple's signature and profile.
@@ -245,7 +253,7 @@ and `updater-store.json` show what happened: after a verified check the store ho
 ## macOS: Developer ID and notarization
 
 Without it macOS (Gatekeeper) blocks the downloaded app until the user confirms it once; the dmg carries a note that says how. With
-the repository variable `MAC_SIGNING=true`, job `sign and notarize macOS` of `presenter-release` (on `master` only, dry runs
+the repository variable `MAC_SIGNING=true`, job `sign and notarize macOS` of `presenter` (on `master` only, dry runs
 included) takes the ad hoc signed app of the macOS build, signs it with the hardened runtime, notarizes and staples it, makes the
 zip and the dmg again from it (the dmg notarized and stapled too), and puts the new size and hash into the receipt for the update
 manifest (`ci/sign-mac-download.sh`). Its secrets are in the environment `macos-signing`, limited to `master`; nothing that cargo
@@ -273,7 +281,7 @@ Mac, and prints no secret.
 6. `presenter/ci/setup-apple-signing.sh finish` checks the certificates, the keys, the team and the profile against each other,
    then sets the secrets. With only the Developer ID certificate and the key it sets up the downloads and says what the Store
    still misses; run it again later.
-7. Turn on the downloads: `gh variable set MAC_SIGNING --repo plodo-io/plodo --body true`, then run *presenter-release* with *Dry
+7. Turn on the downloads: `gh variable set MAC_SIGNING --repo plodo-io/plodo --body true`, then run *presenter* with *Dry
    run* on `master`. Download `bundle-macos-arm64` and open the dmg on a Mac. If it fails, delete the variable until it is fixed.
 
 Keep the folder somewhere safe (a password manager, an encrypted disk), not in the repository.
@@ -283,7 +291,7 @@ Keep the folder somewhere safe (a password manager, an encrypted disk), not in t
 What is left to do is tracked in [issue #102](https://github.com/plodo-io/plodo/issues/102).
 
 With [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) (formerly Trusted Signing),
-`presenter-release` signs `plodo.exe` before it goes into the zip and the setup, then signs the setup. The uninstaller is the
+`presenter` signs `plodo.exe` before it goes into the zip and the setup, then signs the setup. The uninstaller is the
 installed `plodo.exe`, so it is signed too, and the update manifest's hashes are taken from the signed files. The Store package
 needs none of this.
 
@@ -365,7 +373,7 @@ You need an Azure subscription of thinkability ApS (the service is billed monthl
    gh variable set AZURE_SIGNING_PROFILE --repo plodo-io/plodo --body plodo-public
    ```
 
-7. Try it without releasing: *presenter-release*, *Run workflow* on `master` with *Dry run*. Download `bundle-windows-x64` and
+7. Try it without releasing: *presenter*, *Run workflow* on `master` with *Dry run*. Download `bundle-windows-x64` and
    look at *Properties, Digital Signatures* of the setup, then run it on a PC with Smart App Control on. After that, release as
    usual.
 

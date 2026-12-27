@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Before a push from a Mac that changes the app: build it, because pull requests use no macOS runner and a macOS compile or link
+# error would first show on master. An incremental debug build, so that it takes seconds (the inner loop rule in CLAUDE.md): no
+# tests, no release build, no packaging.
+#
+#   Turn on (once per clone):  git config core.hooksPath .githooks
+#   Push without it:           git push --no-verify
+#
+# git gives the pushed refs on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+set -euo pipefail
+
+[[ "$(uname)" == Darwin ]] || exit 0
+
+touches_app=false
+while read -r _ local_sha _ remote_sha; do
+  [[ "$local_sha" =~ ^0+$ ]] && continue # a branch is being deleted
+  # A new branch, or a remote commit we do not have: compare with where the branch left master.
+  if [[ "$remote_sha" =~ ^0+$ ]] || ! git cat-file -e "$remote_sha" 2>/dev/null; then
+    remote_sha="$(git merge-base "$local_sha" origin/master 2>/dev/null || git hash-object -t tree /dev/null)"
+  fi
+  changed="$(git diff --name-only "$remote_sha" "$local_sha")"
+  if grep -Eq '^(presenter/.*\.(rs|rn|toml|lock)$|presenter/(assets|crates)/|artwork/icon/)' <<< "$changed"; then
+    touches_app=true
+  fi
+done
+[[ "$touches_app" == true ]] || exit 0
+
+cd "$(git rev-parse --show-toplevel)/presenter"
+[[ -z "$(git status --porcelain -- .)" ]] || echo "pre-push: note, presenter/ has uncommitted changes; they are part of this build."
+echo "pre-push: building the app for macOS (skip with --no-verify)"
+cargo build -q -p plodo-app --locked

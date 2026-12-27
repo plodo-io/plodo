@@ -65,3 +65,34 @@ Rules:
 Where the tokens live: the site in `web/src/client/styles/plodo.css` (`:root` and the dark block), the app in
 `presenter/crates/plodo-ui/src/theme.rs` (light tokens, and `Rgba::in_dark` for the dark ones) plus the glass tints in
 `components/glass.rs` (window veil, popovers), `tabs.rs` and `button.rs` (the dark button). Change a colour in both places, or neither, and update this table.
+
+## The local inner loop is sacred (firm owner rule, 2026-12-27)
+Edit, check, repeat must stay as short and fast as possible. **CI is allowed to be slower; your machine is not.**
+- Run only what covers the change, incrementally: `cargo test -p <crate>`, `cargo clippy -p <crate>`, one web test file.
+- Never require a release build, a second architecture, packaging, signing or a full-suite run locally before a commit or a push.
+  Those belong to CI. Do not add such a step to local hooks, scripts or these instructions.
+- A new check goes where it costs the loop nothing: in seconds locally, or else in CI. If a local check gets slow, fix or move it.
+- The one local hook (owner request): `.githooks/pre-push` builds the app on a Mac, incrementally and in debug, when a push changes
+  it. Turn it on once per clone with `git config core.hooksPath .githooks`. Do not add tests or a release build to it.
+
+## Quality controls: shift left (owner rule, 2026-12-27)
+Find a problem at the earliest point that can find it: while thinking, then in the seconds-long local checks, then on the pull
+request, and only last on `master`. This is about how you work and what you tell the owner, as much as about CI.
+
+**Before you propose or claim something**
+- Verify it in the code, the workflow, the settings or the vendor's documentation. Say what is measured, what is an estimate and
+  what is untried. "Should work" is not a result.
+- Ask of your own design what a reviewer would ask: what if a step fails halfway, is re-run, is approved late or in part, or two
+  runs overlap? What does it cost the owner (time, approvals, macOS runners)? Say the drawbacks with the proposal, not later.
+- For wording (site, store listings), start from why the thing exists and who reads it, not from what it does.
+
+**Before you push** (all quick)
+- The tests and clippy of the crates you changed, `cargo fmt`.
+- Workflows and scripts: `SHELLCHECK_OPTS=--severity=error actionlint -ignore 'unexpected key "cache-mode"'`, `shellcheck --severity=warning presenter/ci/*.sh .githooks/*`,
+  and `cd presenter && cargo test -p xtask` (it runs `ci/plan.sh` and checks the rules of `presenter.yml`).
+- A change to how releases are built, signed or published: have an independent review (a fresh agent).
+
+**After something was found late** (on `master`, by the owner, or by a review that a test could have replaced): fix it, then add the
+check that would have caught it earlier: a test, a lint, a CI job, or a rule here.
+
+**CI itself:** logic lives in scripts (`ci/plan.sh`, `ci/build-mac.sh`), not inline in workflow YAML, so it can be tested.

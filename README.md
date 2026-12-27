@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://sonarcloud.io/project/overview?id=plodo-io_plodo"><img src="https://sonarcloud.io/api/project_badges/measure?project=plodo-io_plodo&metric=alert_status" alt="Quality gate status" /></a>
   <a href="https://sonarcloud.io/component_measures?id=plodo-io_plodo&metric=coverage"><img src="https://sonarcloud.io/api/project_badges/measure?project=plodo-io_plodo&metric=coverage" alt="Coverage" /></a>
-  <a href="https://github.com/plodo-io/plodo/actions/workflows/presenter-ci.yml"><img src="https://github.com/plodo-io/plodo/actions/workflows/presenter-ci.yml/badge.svg" alt="presenter-ci" /></a>
+  <a href="https://github.com/plodo-io/plodo/actions/workflows/presenter.yml"><img src="https://github.com/plodo-io/plodo/actions/workflows/presenter.yml/badge.svg?branch=master" alt="presenter" /></a>
   <a href="https://github.com/plodo-io/plodo/actions/workflows/web-ci.yml"><img src="https://github.com/plodo-io/plodo/actions/workflows/web-ci.yml/badge.svg" alt="web-ci" /></a>
   <a href="https://github.com/plodo-io/plodo/actions/workflows/web-deploy.yml"><img src="https://github.com/plodo-io/plodo/actions/workflows/web-deploy.yml/badge.svg" alt="web-deploy" /></a>
 </p>
@@ -79,7 +79,7 @@ cd presenter && cargo xtask ci
 
 - **Web:** a merge to `master` that touches `web/` deploys to [QA](https://www-qa.plodo.io). Production follows when a reviewer
   approves the run.
-- **App:** nothing is released by merging. Run the `presenter-release` workflow on `master`, then approve the publish step
+- **App:** a merge to `master` builds and signs the release; approve that run of the `presenter` workflow to publish it
   ([details](docs/presenter/RELEASING.md)).
 
 Do not deploy the web app during a talk: it can cut open streams.

@@ -11,6 +11,8 @@ mod macapp;
 mod msix;
 mod notices;
 mod pins;
+#[cfg(all(test, unix))]
+mod workflow;
 
 use std::env;
 use std::process;

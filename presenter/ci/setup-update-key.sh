@@ -18,7 +18,7 @@ set -euo pipefail
 
 repo="${PLODO_REPO:-plodo-io/plodo}"
 backup="${PLODO_KEY_BACKUP:-$HOME/plodo-update-signing-key.txt}"
-command -v rune-update-sign >/dev/null || { echo "rune-update-sign is not installed (see .github/workflows/presenter-release.yml, 'Install rune-update-sign')" >&2; exit 2; }
+command -v rune-update-sign >/dev/null || { echo "rune-update-sign is not installed (see .github/workflows/presenter.yml, 'Build rune-update-sign')" >&2; exit 2; }
 command -v gh >/dev/null || { echo "gh is not installed" >&2; exit 2; }
 [[ ! -e "$backup" ]] || { echo "$backup exists: not overwriting. Move it away first (or use the key in it by hand)." >&2; exit 2; }
 
