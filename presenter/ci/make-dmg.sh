@@ -44,9 +44,9 @@ rm -f "$out"
 hdiutil convert -quiet "$work/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$out"
 echo "wrote $out"
 if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
-  codesign --force --timestamp --sign "$APPLE_SIGN_IDENTITY" "$out"
+  timestamp=(--timestamp); [[ "$APPLE_SIGN_IDENTITY" != - ]] || timestamp=() # ad hoc: tests
+  codesign --force ${timestamp[@]+"${timestamp[@]}"} --sign "$APPLE_SIGN_IDENTITY" "$out"
   if [[ -n "${APPLE_NOTARY_KEY:-}" ]]; then
-    xcrun notarytool submit "$out" --key "$APPLE_NOTARY_KEY" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID" --wait
-    xcrun stapler staple "$out"
+    "$(dirname "$0")/notarize.sh" "$out"
   fi
 fi

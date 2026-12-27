@@ -45,7 +45,9 @@ With the app:
   overlay's handler was registered; the saved screen was re-sent by the screen list and was not lost). A debug run on macOS showed
   the commands arriving; how they look on screen at launch, above all with a saved second monitor, has not been looked at.
 - The manual matrix has never been filled in.
-- macOS signing with a Developer ID and notarization (no credentials).
+- macOS signing with a Developer ID and notarization: job `sign-mac` and `ci/setup-apple-signing.sh` are tested with self-signed
+  certificates and a stand-in for Apple's notary (`cargo test -p xtask`, on macOS). Not run with Apple's certificates, key or
+  service; the signed update on an installed ad hoc copy has not been tried. A hardened-runtime build was only started (ad hoc).
 - The Medium Blue palette, the deep navy dark appearance, the white dark-appearance logo and the footer without a fill or
   hairline (2026-12-26) were looked at in headless renders on macOS only (light and dark). Windows and Linux: look at the
   `screens-<os>` artifacts of `presenter-ci`. Not seen at all: the real window on macOS in dark, where the system's popover
@@ -87,11 +89,41 @@ subject in particular), the role, Microsoft's plug-in signing with `signtool`, t
 and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed
 version to a signed one (the updater's publisher check is off by default, so it should pass).
 
+## Mac App Store (built 2026-12-27, nothing uploaded)
+
+Setup: `RELEASING.md`. The owner's list is in the issue "Mac App Store: next steps".
+
+Seen on macOS 27 (Apple silicon), with an **ad hoc signed, sandboxed** store build (sandbox and outgoing connections only)
+against the stub: the window, session setup, a session with live reactions, the overlay window on screen above the normal
+window level with the emoji in a capture of that window alone (not looked at over another app's content), the pin, the
+screen name, settings and the session restored after a restart, the token written to and deleted from the login keychain, a
+click on the menu bar icon placing the window by it, ending a session. No sandbox denial was found in the system log. The
+binary has no private API of the kind Rune has behind its features, and no updater. The universal build made afterwards
+starts on Apple silicon and, for the Intel half, under Rosetta (start only).
+
+Not verified:
+
+- Anything with Apple's signature: the certificates, the profile, the keychain under it, the upload (`altool` flags included),
+  App Store Connect's checks of the package, TestFlight and review.
+- **The overlay over a full-screen slideshow or another full-screen Space from the sandboxed build**: asked for, not done
+  (the Mac was in use).
+- The menu bar icon's menu and Quit; copying the QR code (the clipboard was left alone); that the browser really opened for a
+  link (the app reported no failure).
+- The Intel half on an Intel Mac.
+- Whether App Review accepts a menu bar app that opens nothing at launch, and the overlay.
+
+Chosen without the owner: Intel as well as Apple silicon (Apple allows Apple silicon alone only for an app that never ran on
+Intel; the old Electron app most likely did: its config named no architecture), macOS 13, no "Support plodo" link, the AGPL `LICENSE.txt` left in the bundle, the listing and
+review texts in `STORE-LISTING.md`, no export compliance answer in Info.plist.
+
 ## Open owner decisions (do not decide for them)
 
-- Apple Developer ID. Today macOS is ad hoc signed. Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
+- Apple Developer ID. Today macOS is ad hoc signed; the signing is built and waits for `ci/setup-apple-signing.sh` (owner).
+  Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
+- Mac App Store: whether to open the window at first launch; export compliance (`RELEASING.md`); whether the AGPL text belongs
+  in the Store bundle beside Apple's terms.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
-- Store listings. Microsoft Store: see below. Mac App Store: not built. `../legal/EULA.md` is a draft for them.
+- Store listings. Microsoft Store: see below. Mac App Store: built, nothing uploaded, see below. `../legal/EULA.md` is a draft for them.
 - Twemoji and Font Awesome attribution sentences differ from the upstream LICENSE files: keep ours or take theirs.
 - Release protection: the branch and tag rulesets are active and `presenter-release` needs a reviewer; immutable releases are off.
   Whether the old electron-builder `GH_TOKEN` was revoked is not known.

@@ -73,31 +73,34 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             list_row(body(st::SETTINGS_GLOW_LABEL), glow),
         ],
     );
-    let about = grouped(
-        "settings-about-group",
-        vec![
-            link_row(
-                "settings-issue",
-                st::SETTINGS_ISSUE_BUTTON,
-                st::SETTINGS_ISSUE_URL,
-            ),
-            link_row(
-                "settings-link-github",
-                st::SETTINGS_INVOLVED_LINK,
-                st::SETTINGS_INVOLVED_URL,
-            ),
+    let mut rows = vec![
+        link_row(
+            "settings-issue",
+            st::SETTINGS_ISSUE_BUTTON,
+            st::SETTINGS_ISSUE_URL,
+        ),
+        link_row(
+            "settings-link-github",
+            st::SETTINGS_INVOLVED_LINK,
+            st::SETTINGS_INVOLVED_URL,
+        ),
+        link_row(
+            "settings-link-licenses",
+            CREDITS_LICENSES,
+            CREDITS_LICENSES_URL,
+        ),
+    ];
+    if s.support_link {
+        rows.insert(
+            2,
             link_row(
                 "settings-link-support",
                 st::SETUP_FOOTER_SUPPORT_LINK,
                 st::SETUP_FOOTER_SUPPORT_URL,
             ),
-            link_row(
-                "settings-link-licenses",
-                CREDITS_LICENSES,
-                CREDITS_LICENSES_URL,
-            ),
-        ],
-    );
+        );
+    }
+    let about = grouped("settings-about-group", rows);
     col()
         .key("settings")
         .w_full()

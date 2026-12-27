@@ -25,6 +25,12 @@
 # `store-msix`; the Store signs it). It is not part of the GitHub release, and `publish` does not wait for it. Setup:
 # docs/presenter/RELEASING.md.
 #
+# Mac App Store: the macOS leg of `build` also makes the store variant for both architectures (artifact `store-mac`: the app and an
+# unsigned package), in dry runs too; it cannot hold back the GitHub release. Only with the repository variable MAC_STORE_PUBLISH set
+# to `true`: `Mac App Store` waits for an approval (environment `mac-app-store`, which alone holds the Apple credentials), signs that
+# app with Apple's tools and uploads it to App Store Connect. That job runs nothing that cargo built. Setup:
+# docs/presenter/RELEASING.md.
+#
 # Dry run (builds uploaded as workflow artifacts, nothing signed or published): tick "Dry run" when running it, or open a pull
 # request that changes this workflow or its scripts.
 #
@@ -35,10 +41,10 @@
 # Needs the secret UPDATE_SIGNING_KEY (base64 Ed25519 seed) in the environment `presenter-release`; its public half is
 # `PUBLIC_KEY_HEX` in presenter/crates/plodo-app/src/update.rs. `presenter/ci/setup-update-key.sh` creates both.
 #
-# Signing. With the secrets APPLE_CERT_P12_BASE64, APPLE_CERT_PASSWORD, APPLE_SIGN_IDENTITY ("Developer ID Application: Name (TEAMID)"),
-# APPLE_NOTARY_KEY_P8_BASE64, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID in the repository, the macOS app and dmg are signed with the
-# Developer ID and notarized, and Gatekeeper opens them without a warning. Without them the app is signed ad hoc and the first start must be
-# confirmed by hand (the dmg has a note that says how; docs/presenter/RELEASING.md).
+# macOS signing: with the repository variable MAC_SIGNING=true (on master only), job `sign-mac` signs the app and the dmg with the
+# Developer ID and notarizes them, and Gatekeeper opens them without a warning. Its secrets are in the environment `macos-signing`,
+# and no cargo or rune code runs there. `presenter/ci/setup-apple-signing.sh` sets them. Without the variable the app is signed ad
+# hoc and the first start must be confirmed by hand (the dmg has a note that says how; docs/presenter/RELEASING.md).
 # Windows builds are signed with Azure Artifact Signing once the repository variables AZURE_SIGNING_TENANT_ID, _CLIENT_ID, _ENDPOINT,
 # _ACCOUNT and _PROFILE are set (on master only; no secret, GitHub OIDC in the environment `windows-signing`). Without them they are
 # unsigned and Windows warns or, with Smart App Control, blocks the setup. A dry run without them rehearses the same steps with a
@@ -68,6 +74,8 @@ on:
       - 'presenter/ci/sign-windows.ps1'
       - 'presenter/packaging/**'
       - 'presenter/xtask/src/msix.rs'
+      - 'presenter/xtask/src/macapp.rs'
+      - 'presenter/ci/sign-mac-store.sh'
 
 permissions:
   contents: read
@@ -95,6 +103,7 @@ jobs:
       sha: ${{ steps.v.outputs.sha }}
       store_version: ${{ steps.v.outputs.store_version }}
       sign: ${{ steps.v.outputs.sign }}
+      mac_sign: ${{ steps.v.outputs.mac_sign }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +114,8 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
           GH_TOKEN: ${{ github.token }}
           MS_STORE_PUBLISH: ${{ vars.MS_STORE_PUBLISH }}
+          MAC_STORE_PUBLISH: ${{ vars.MAC_STORE_PUBLISH }}
+          MAC_SIGNING: ${{ vars.MAC_SIGNING }}
           SIGNING_VARS: >-
             ${{ vars.AZURE_SIGNING_TENANT_ID }},${{ vars.AZURE_SIGNING_CLIENT_ID }},${{ vars.AZURE_SIGNING_ENDPOINT }},${{ vars.AZURE_SIGNING_ACCOUNT }},${{ vars.AZURE_SIGNING_PROFILE }}
         run: |
@@ -132,8 +143,12 @@ jobs:
           if [[ "$set_vars" == 5 && "$GITHUB_REF" == refs/heads/master ]]; then sign=azure
           elif [[ "$DRY_RUN" == true ]]; then sign=rehearsal
           else sign=none; fi
+          # macOS signing: the environment with its secrets is limited to master.
+          mac_sign=false
+          [[ "$MAC_SIGNING" == true && "$GITHUB_REF" == refs/heads/master ]] && mac_sign=true
           {
             echo "sign=$sign"
+            echo "mac_sign=$mac_sign"
             echo "run=$run"; echo "publish=$publish"; echo "version=$version"; echo "sha=$sha"; echo "store_version=$store_version"
             echo "rune_rev=$(sed -n 's/^rune  *= .*rev = "\([0-9a-f]*\)".*/\1/p' presenter/Cargo.toml | head -n 1)"
           } >> "$GITHUB_OUTPUT"
@@ -142,6 +157,9 @@ jobs:
             rehearsal) echo $'\nWindows files: **not signed** (rehearsal with a throwaway certificate).' ;;
             none) echo $'\nWindows files: **not signed**, the AZURE_SIGNING_* variables are not set.' ;;
           esac >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$mac_sign" == true ]]; then echo $'\nmacOS files: signed with the Developer ID and notarized.'
+          else echo $'\nmacOS files: **ad hoc signed** (MAC_SIGNING is not `true`, or this is not master).'
+          fi >> "$GITHUB_STEP_SUMMARY"
           if [[ "$run" != true ]]; then
             echo "## Nothing to release"$'\n\n'"$(value reason)" >> "$GITHUB_STEP_SUMMARY"
           else
@@ -151,6 +169,11 @@ jobs:
               echo $'\nMicrosoft Store: version '"$store_version"' will be submitted after a second approval.' >> "$GITHUB_STEP_SUMMARY"
             else
               echo $'\nMicrosoft Store: **skipped** (a dry run, or MS_STORE_PUBLISH is not `true`). The package is the artifact `store-msix`.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+            if [[ "$publish" == true && "$MAC_STORE_PUBLISH" == true ]]; then
+              echo $'\nMac App Store: version '"$store_version"' will be uploaded after its own approval.' >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo $'\nMac App Store: **skipped** (a dry run, or MAC_STORE_PUBLISH is not `true`). The app is the artifact `store-mac`.' >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
 
@@ -175,8 +198,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.plan.outputs.sha }}
-          persist-credentials: false
+          persist-credentials: false # the run's own commit, the one `plan` looked at
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
       - name: Install rune
@@ -192,60 +214,21 @@ jobs:
           awk -v v="${{ needs.plan.outputs.version }}" '!d && /^version = /{print "version = \"" v "\""; d=1; next} {print}' Cargo.toml > Cargo.toml.new
           mv Cargo.toml.new Cargo.toml
           grep -m1 '^version = ' Cargo.toml
-      - name: Developer ID certificate (macOS; only when the secrets exist)
-        id: signing
-        # Without the secrets the app is signed ad hoc and macOS asks people to confirm the first start (the dmg says how). With them
-        # the app and the dmg are signed with the Developer ID and notarized, and Gatekeeper opens them silently.
-        env:
-          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
-          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
-          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
-          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
-        run: |
-          if [ "$RUNNER_OS" != macOS ] || [ -z "$APPLE_CERT_P12_BASE64" ] || [ -z "$APPLE_SIGN_IDENTITY" ]; then
-            echo "signed=false" >> "$GITHUB_OUTPUT"; echo "No Developer ID secrets (or not macOS): ad hoc signature."; exit 0
-          fi
-          keychain="$RUNNER_TEMP/build.keychain-db"; pass="$(uuidgen)"
-          security create-keychain -p "$pass" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$pass" "$keychain"
-          base64 --decode <<< "$APPLE_CERT_P12_BASE64" > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$keychain" >/dev/null
-          security list-keychains -d user -s "$keychain" login.keychain-db
-          rm -f "$RUNNER_TEMP/cert.p12"
-          if [ -n "$APPLE_NOTARY_KEY_P8_BASE64" ]; then
-            base64 --decode <<< "$APPLE_NOTARY_KEY_P8_BASE64" > "$RUNNER_TEMP/notary-key.p8"
-            echo "notary=true" >> "$GITHUB_OUTPUT"
-          fi
-          echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Bundle
-        env:
-          SIGNED: ${{ steps.signing.outputs.signed }}
-          NOTARY: ${{ steps.signing.outputs.notary }}
-          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
+          # macOS: ad hoc here. The Developer ID signature is job `sign-mac`, away from everything cargo builds and runs.
           sign=()
-          if [ "$RUNNER_OS" = macOS ]; then
-            if [ "$SIGNED" = true ]; then sign=(--sign-identity "$APPLE_SIGN_IDENTITY"); else sign=(--sign-identity -); fi
-          fi
+          if [ "$RUNNER_OS" = macOS ]; then sign=(--sign-identity -); fi
           rune bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --version "${{ needs.plan.outputs.version }}" \
             --name plodo --id io.plodo.presenter --icon "${{ matrix.icon }}" \
             --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
             --format "${{ matrix.formats }}" ${sign[@]+"${sign[@]}"} --out-dir "$RUNNER_TEMP/out"
           ls -l "$RUNNER_TEMP/out"
       - name: Disk image (macOS)
-        # The dmg is made here, not by rune: it gets the square logo as the icon of the mounted volume and a link to /Applications, and
-        # with the Developer ID secrets it is signed and notarized (ci/make-dmg.sh).
+        # The dmg is made here, not by rune: it gets the square logo as the icon of the mounted volume and a link to /Applications
+        # (ci/make-dmg.sh). `sign-mac` makes it again from the signed app.
         if: ${{ runner.os == 'macOS' }}
-        env:
-          APPLE_SIGN_IDENTITY: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_SIGN_IDENTITY || '' }}
-          APPLE_NOTARY_KEY: ${{ steps.signing.outputs.notary == 'true' && format('{0}/notary-key.p8', runner.temp) || '' }}
-          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
-          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: |
           ci/make-dmg.sh "$RUNNER_TEMP/out/plodo.app" "$RUNNER_TEMP/out/plodo-macos-${{ matrix.arch }}.dmg" "${{ matrix.icon }}"
           rm -rf "$RUNNER_TEMP/out/plodo.app"
@@ -261,6 +244,47 @@ jobs:
         with:
           name: bundle-${{ matrix.name }}
           path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+      # From here on the Mac App Store variant. It may fail without holding back the release: the GitHub downloads are done.
+      - name: Mac App Store app (both architectures, sandboxed)
+        id: macstore
+        if: ${{ runner.os == 'macOS' }}
+        continue-on-error: true
+        timeout-minutes: 40 # a hang here must not use up the job's time
+        env:
+          VERSION: ${{ needs.plan.outputs.store_version }}
+        run: |
+          rustup target add x86_64-apple-darwin
+          awk -v v="$VERSION" '!d && /^version = /{print "version = \"" v "\""; d=1; next} {print}' Cargo.toml > Cargo.toml.new
+          mv Cargo.toml.new Cargo.toml
+          store="$RUNNER_TEMP/macstore"
+          build() { # the output folder, then what the architecture needs
+            local out="$1"; shift
+            rune bundle --manifest-path crates/plodo-app/Cargo.toml --bin plodo --no-default-features --version "$VERSION" \
+              --name plodo --id io.plodo.presenter --icon packaging/plodo.icns --category public.app-category.productivity \
+              --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
+              --format app --sign-identity - --out-dir "$store/$out" "$@"
+          }
+          build arm64
+          # Without the target the Intel build looks for Swift libraries beside the app, and does not start.
+          MACOSX_DEPLOYMENT_TARGET=13.0 build x86_64 --target x86_64-apple-darwin
+          cargo xtask macapp --version "$VERSION" --arm64 "$store/arm64/plodo.app" --x86_64 "$store/x86_64/plodo.app" \
+            --out "$store/plodo.app"
+          mkdir -p "$store/out"
+          # An ad hoc signed, unsigned package to look at, and the app for the signing job (a tar keeps the executable bit).
+          ci/sign-mac-store.sh "$store/plodo.app" "$store/out/plodo-$VERSION-unsigned.pkg"
+          tar -czf "$store/out/plodo.app.tar.gz" -C "$store" plodo.app
+      - name: Say so when the Mac App Store app failed
+        if: ${{ runner.os == 'macOS' && steps.macstore.outcome == 'failure' }}
+        run: |
+          echo "::warning::the Mac App Store app was not built; the GitHub release is not affected."
+          echo "Mac App Store: **the app was not built** (see the macOS build)." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ runner.os == 'macOS' && steps.macstore.outcome == 'success' }}
+        continue-on-error: true
+        with:
+          name: store-mac
+          path: ${{ runner.temp }}/macstore/out/
           if-no-files-found: error
 
   # Windows signing, in two passes, because the setup carries plodo.exe inside it: sign the program, pack it, sign the setup. The two
@@ -421,6 +445,66 @@ jobs:
           overwrite: true
           if-no-files-found: error
 
+  sign-mac:
+    # Developer ID signature and notarization of the macOS downloads. The secrets live in the environment, which is limited to
+    # master; only the repository's own scripts and Apple's tools run here. No approval of its own: nothing is released without the
+    # approval of `publish`.
+    name: sign and notarize macOS
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.mac_sign == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 120 # Apple's first answers to a new team can take long
+    cache-mode: none
+    environment: macos-signing
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            presenter/ci
+            presenter/packaging
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle-macos-arm64
+          path: ${{ runner.temp }}/bundle
+      - name: Sign, notarize, staple
+        env:
+          APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          for v in APPLE_CERT_P12_BASE64 APPLE_CERT_PASSWORD APPLE_NOTARY_KEY_P8_BASE64 APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID; do
+            [[ -n "${!v}" ]] || { echo "::error::MAC_SIGNING is on and the secret $v is missing from macos-signing."; exit 1; }
+          done
+          keychain="$RUNNER_TEMP/sign.keychain-db"; pass="$(uuidgen)"
+          trap 'security delete-keychain "$keychain" 2>/dev/null; rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary-key.p8"' EXIT
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          base64 --decode <<< "$APPLE_CERT_P12_BASE64" > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_PASSWORD" -f pkcs12 -k "$keychain" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"$/\1/p' | head -n 1)"
+          [[ -n "$identity" ]] || { echo "::error::no valid Developer ID Application identity in the certificate."; exit 1; }
+          echo "::add-mask::$identity"
+          base64 --decode <<< "$APPLE_NOTARY_KEY_P8_BASE64" > "$RUNNER_TEMP/notary-key.p8"
+          APPLE_SIGN_IDENTITY="$identity" APPLE_NOTARY_KEY="$RUNNER_TEMP/notary-key.p8" \
+            presenter/ci/sign-mac-download.sh "$RUNNER_TEMP/bundle" presenter/packaging/plodo.icns
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-macos-arm64 # the signed files take the place of the ad hoc ones for `publish`
+          path: ${{ runner.temp }}/bundle/
+          overwrite: true
+          if-no-files-found: error
+
   msix:
     # The Microsoft Store package. A job of its own, which `publish` does not need: trouble here never holds back a release.
     needs: plan
@@ -511,11 +595,12 @@ jobs:
 
   publish:
     name: publish v${{ needs.plan.outputs.version }}
-    needs: [plan, build, signer, sign-setup]
-    # `sign-setup` is skipped without signing, hence the explicit results: with signing set up, a failed signature stops the release.
+    needs: [plan, build, signer, sign-setup, sign-mac]
+    # The signing jobs are skipped without signing, hence the explicit results: with signing set up, a failed signature stops the release.
     if: >-
       ${{ !cancelled() && needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true' && needs.build.result == 'success'
-      && needs.signer.result == 'success' && (needs.sign-setup.result == 'success' || needs.plan.outputs.sign == 'none') }}
+      && needs.signer.result == 'success' && (needs.sign-setup.result == 'success' || needs.plan.outputs.sign == 'none')
+      && (needs.sign-mac.result == 'success' || needs.plan.outputs.mac_sign != 'true') }}
     runs-on: ubuntu-24.04
     cache-mode: none
     # The approval gate: the environment lists required reviewers, so this job pauses until one approves. It also holds the signing key.
@@ -632,3 +717,108 @@ jobs:
           if (-not $msix) { throw 'no .msix to submit' }
           # --replacePackages: packages of the old Electron app must not stay in the submission.
           msstore publish $msix --appId $env:STORE_PRODUCT_ID --replacePackages
+
+  mac-store:
+    name: Mac App Store ${{ needs.plan.outputs.store_version }}
+    needs: [plan, build, publish]
+    # Off until the owner has the certificates, the profile and the App Store Connect record (docs/presenter/RELEASING.md).
+    # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
+    if: >-
+      ${{ !cancelled() && needs.publish.result == 'success' && needs.build.result == 'success' && vars.MAC_STORE_PUBLISH == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    cache-mode: none
+    # The Apple credentials live here and nowhere else. Nothing that cargo built runs in this job: the app is data to it.
+    environment:
+      name: mac-app-store
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.plan.outputs.store_version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Are the credentials there?
+        id: creds
+        env:
+          APP_CERT: ${{ secrets.MAC_APP_CERT_P12_BASE64 }}
+          INSTALLER_CERT: ${{ secrets.MAC_INSTALLER_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE_BASE64 }}
+          API_KEY: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          APPLE_ID: ${{ vars.MAC_STORE_APPLE_ID }}
+        run: |
+          if [[ -n "$APP_CERT" && -n "$INSTALLER_CERT" && -n "$CERT_PASSWORD" && -n "$PROFILE" && -n "$API_KEY" \
+                && -n "$API_KEY_ID" && -n "$API_ISSUER_ID" && -n "$APPLE_ID" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Mac App Store step skipped: the secrets of the environment mac-app-store are not all set."
+            echo "Mac App Store: **skipped**, the secrets of the environment \`mac-app-store\` are not all set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        with:
+          persist-credentials: false # the run's own commit, the one `plan` looked at
+          sparse-checkout: |
+            presenter/ci
+            presenter/packaging/macos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        with:
+          name: store-mac
+          path: ${{ runner.temp }}/store-mac
+      - name: Sign and package
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        env:
+          APP_CERT: ${{ secrets.MAC_APP_CERT_P12_BASE64 }}
+          INSTALLER_CERT: ${{ secrets.MAC_INSTALLER_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.MAC_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          keychain="$RUNNER_TEMP/store.keychain-db"; pass="$(uuidgen)"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          for cert in "$APP_CERT" "$INSTALLER_CERT"; do
+            base64 --decode <<< "$cert" > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -f pkcs12 -k "$keychain" \
+              -T /usr/bin/codesign -T /usr/bin/productbuild >/dev/null
+            rm -f "$RUNNER_TEMP/cert.p12"
+          done
+          security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          names="$(security find-identity -v -p basic "$keychain" | sed -n 's/.*"\(.*\)".*/\1/p')"
+          app_identity="$(grep -E '^(Apple Distribution|3rd Party Mac Developer Application):' <<< "$names" | head -n 1 || true)"
+          installer_identity="$(grep -E '^(3rd Party Mac Developer Installer|Mac Installer Distribution):' <<< "$names" | head -n 1 || true)"
+          [[ -n "$app_identity" && -n "$installer_identity" ]] \
+            || { echo "the certificates are not an app and an installer distribution certificate"; exit 1; }
+          # The log is public: keep the identities, and the team id in their parentheses, out of it.
+          for id in "$app_identity" "$installer_identity"; do
+            echo "::add-mask::$id"
+            team="${id##*(}"; echo "::add-mask::${team%)}"
+          done
+          base64 --decode <<< "$PROFILE" > "$RUNNER_TEMP/plodo.provisionprofile"
+          tar -xzf "$RUNNER_TEMP/store-mac/plodo.app.tar.gz" -C "$RUNNER_TEMP"
+          MAC_APP_IDENTITY="$app_identity" MAC_INSTALLER_IDENTITY="$installer_identity" MAC_PROFILE="$RUNNER_TEMP/plodo.provisionprofile" \
+            presenter/ci/sign-mac-store.sh "$RUNNER_TEMP/plodo.app" "$RUNNER_TEMP/plodo.pkg"
+      - name: Upload to App Store Connect
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        env:
+          API_KEY: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          APPLE_ID: ${{ vars.MAC_STORE_APPLE_ID }}
+        run: |
+          keys="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$keys"
+          trap 'rm -rf "$keys"' EXIT
+          base64 --decode <<< "$API_KEY" > "$keys/AuthKey_$API_KEY_ID.p8"
+          xcrun altool --upload-package "$RUNNER_TEMP/plodo.pkg" --type macos --apple-id "$APPLE_ID" \
+            --bundle-id io.plodo.presenter --bundle-version "$VERSION" --bundle-short-version-string "$VERSION" \
+            --apiKey "$API_KEY_ID" --apiIssuer "$API_ISSUER_ID"
+      - name: Delete the keychain
+        if: ${{ always() && steps.creds.outputs.ready == 'true' }}
+        run: security delete-keychain "$RUNNER_TEMP/store.keychain-db" || true

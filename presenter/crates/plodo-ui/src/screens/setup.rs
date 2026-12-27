@@ -93,6 +93,25 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
 }
 
 /// The setup screen.
+/// The last line: the site, after the sponsorship link where the build may show one.
+fn site_links(support: bool) -> Vec<Seg<'static>> {
+    let mut line = Vec::new();
+    if support {
+        line.push(Seg::Link(
+            "setup-link-support",
+            st::SETUP_FOOTER_SUPPORT_LINK,
+            st::SETUP_FOOTER_SUPPORT_URL,
+        ));
+        line.push(Seg::Words(" · "));
+    }
+    line.push(Seg::Link(
+        "setup-link-site",
+        st::SETUP_FOOTER_SITE_LINK,
+        st::SETUP_FOOTER_SITE_URL,
+    ));
+    line
+}
+
 pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let mut grid = row()
         .key("setup-grid")
@@ -193,20 +212,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 ),
             ],
         )))
-        .child(col().w_full().items_center().pt(rem(2.0)).child(foot(
-            "setup-foot1",
-            &[
-                Seg::Link(
-                    "setup-link-support",
-                    st::SETUP_FOOTER_SUPPORT_LINK,
-                    st::SETUP_FOOTER_SUPPORT_URL,
-                ),
-                Seg::Words(" · "),
-                Seg::Link(
-                    "setup-link-site",
-                    st::SETUP_FOOTER_SITE_LINK,
-                    st::SETUP_FOOTER_SITE_URL,
-                ),
-            ],
-        )))
+        .child(
+            col()
+                .w_full()
+                .items_center()
+                .pt(rem(2.0))
+                .child(foot("setup-foot1", &site_links(s.support_link))),
+        )
 }

@@ -44,3 +44,23 @@ To test, no account is needed:
 2. Pick up to three reactions and choose Start session.
 3. On a phone, open https://www.plodo.io, enter the code shown in the app, and tap an emoji.
 4. The emoji floats across the computer's screen.
+
+## Mac App Store
+
+The same texts, with these differences. Name `plodo`, category Productivity. Subtitle (30 characters at most): "Emoji reactions
+over your slides". "plodo sits in the system tray and draws over PowerPoint" reads "plodo sits in the menu bar and draws over
+Keynote, PowerPoint". Privacy policy URL `https://www.plodo.io/#/privacy`; support URL `https://www.plodo.io`. Screenshots: 1280x800,
+1440x900, 2560x1600 or 2880x1800, new ones. The *App Privacy* questions are answered from the privacy policy, by the owner.
+
+### Notes for App Review
+
+plodo is a menu bar app. When it starts it shows only its icon in the menu bar, and no window or Dock icon: click the icon to
+open it. It quits from the icon's menu (right-click). It draws a transparent, click-through window over other apps for the
+celebration, which needs no permission. It talks to https://api.plodo.io and downloads no code.
+
+To test, no account is needed:
+
+1. Start plodo and click its icon in the menu bar.
+2. Pick up to three reactions and choose Start session.
+3. On a phone, open https://www.plodo.io, enter the code shown in the app, and tap an emoji.
+4. Switch on *Show celebration*: the emoji floats across the screen.
