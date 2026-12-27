@@ -1,5 +1,7 @@
 # Cloudflare products for usage analytics (2026-12-27)
 
+> Written for the earlier D1 design. PostHog now holds the events, so D1, Access, the stats page and the data table below no longer apply. The monitors, Bot Fight Mode and Network Error Logging advice still does (the stats Worker's monitor moves to `plodo-collector`).
+
 Companion to the usage analytics design. Catalogue: the `cloudflare` skill's product map; checked against current documentation and,
 where marked *seen*, against the account.
 
