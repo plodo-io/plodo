@@ -100,7 +100,7 @@ downloads no code. No account, login or payment is needed.
 
 To test, on the Mac alone:
 
-1. Start plodo. Its window opens.
+1. Start plodo. Its window opens with a short tour; click Next through it, or choose Skip.
 2. Pick up to three reactions and choose Start session.
 3. Choose Open page. The audience page for your session opens in the browser.
 4. Tap an emoji there. It floats across the screen and is counted in the plodo window.
