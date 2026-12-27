@@ -7,4 +7,4 @@
 
 Needs macOS, cargo, Google Chrome and Pillow. The app's window and overlay come from the scenes in
 `crates/plodo-app/src/scenes.rs`; the headlines and the presentation are in `stage.html`.
-The five are one wide picture, so upload them in their numbered order.
+Each slideshow runs into the next shot, so upload them in their numbered order.

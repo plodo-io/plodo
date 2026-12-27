@@ -2,7 +2,7 @@
 """Renders the store screenshots: mac/ (2880x1800, Mac App Store) and windows/ (1920x1080, Microsoft Store).
 
 The app draws its own window and celebration overlay headlessly, from the store variant (--no-default-features);
-stage.html puts them in front of a made-up presentation that runs across all five, in headless Chrome. Needs macOS, cargo, Google Chrome and Pillow.
+stage.html puts them in front of made-up slideshows that run from one shot into the next, in headless Chrome. Needs macOS, cargo, Google Chrome and Pillow.
 Run it from anywhere: python3 presenter/packaging/store-screenshots/render.py
 """
 import os
