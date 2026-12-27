@@ -14,7 +14,7 @@ small cron-only Worker adds GitHub download totals and Cloudflare's daily figure
 **Spec:** `docs/superpowers/specs/2026-12-27-usage-analytics-design.md`; events: `docs/superpowers/specs/2026-12-28-usage-events.md`
 
 **Where:** worktree `.claude/worktrees/usage-analytics`, branch `usage-analytics`. First `npm ci` in `web/`, then `npm run typecheck`
-and `npm test` as the baseline. Steps marked **(owner)** change an account or a store: ask first.
+and `npm test` as the baseline. **Never do, and never stop to ask for, a step marked (owner):** skip it, carry on, and list it in the final report. No push, no deploy, no account change, no remote binding, nothing sent to PostHog.
 
 ## Global Constraints
 - Changes under `presenter/` are only the addresses in Task 3a. No new header, cookie or storage from the app or `web/src/client`. The one new request path is `/go/*`
@@ -65,13 +65,13 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 **The fake PostHog** (one shared test helper for Tasks 1-3; Task 4 sends plain JSON to `/batch/` and uses its own fake fetcher): the library posts gzip to `/i/v1/analytics/events`, so the helper decompresses and parses the body; a leak test that searches raw bytes would pass on a leak. Every `nothing … is sent` test first asserts that a known value is found. It answers `{ "results": { <uuid>: { "result": "ok" } } }`, as anything else counts as not delivered. `$process_person_profile` and `$cookieless_mode` arrive under each event's `options`, not `properties`.
 
 - [ ] **Step 1: Failing tests** against it (spy on `globalThis.fetch`; if the library does not use it, `POSTHOG_HOST` pointing at Miniflare's `outboundService`): `no_token_sends_nothing`; `sends_one_event_after_the_response`; `a_503_or_a_hanging_host_never_rejects`; `adds_nothing_but_lib_properties` (the sent properties are ours plus `$lib`, `$lib_version`, `$is_server`, `$geoip_disable`; `options.process_person_profile` is false); `emojiDim("❤") === "❤️"` and `emojiDim("Anna") === "other"`; context for an iPhone Safari, a Windows Edge and a Googlebot user agent; `hostile_values_are_dropped` (markup in each header and query value, a referrer of `https://www.plodo.io/#/start/ABC-DEF`, `utm_source` with spaces, a referrer of `http://192.168.1.5/`, a `Referer` of `https://www.plodo.io/start/ABC-DEF`) → absent.
-- [ ] **Step 2:** `npx vitest run test/worker/analytics.test.ts` fails. **Step 3: Implement.** **Step 4:** Passes, typecheck passes, `npx wrangler deploy --dry-run` bundles (note the size before and after). **Commit** `Analytics: events and request context`.
+- [ ] **Step 2:** `npx vitest run test/worker/analytics.test.ts` fails. **Step 3: Implement.** **Step 4:** Passes, typecheck passes, `npm run build && npx wrangler deploy --dry-run` bundles (note the size before and after). **Commit** `Analytics: events and request context`.
 
 ---
 
 ### Task 2: Session events
 
-**Files:** Create `web/src/worker/session-analytics.ts`, `web/test/worker/session-analytics.test.ts`; modify `web/src/worker/session-object.ts`, `web/src/worker/index.ts` (`createSession`, `joinSession`).
+**Files:** Create `web/src/worker/session-analytics.ts`, `web/test/worker/session-analytics.test.ts`; modify `web/src/worker/session-object.ts`, `web/src/worker/index.ts` (`createSession`, `joinSession`), `web/src/worker/env.ts` (`ANALYTICS_FLUSH_MS?`).
 
 **Produces:** `class SessionAnalytics { constructor(sql: SqlStorage, env: Env, waitUntil: (p: Promise<unknown>) => void); create(p: { options: string[]; appVersion?: string; country?: string }): void; started(): void; disconnected(): void; join(audienceId: string, context: RequestContext): void; reaction(audienceId: string, option: string): void; refused(): void; ended(reason: "host"|"expired"): void }`
 **Changed:** `SessionObject.create` args gain `appVersion?`, `country?`; `join(audienceId: string, context: RequestContext)`. The Worker makes `audienceId` before calling `join`.
@@ -97,14 +97,14 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 **Rules:**
 - `createAppRouter` defaults to `createWebHistory()`. `forwardHashLink()` (exported, called from `main.ts` before the router is created): only when `location.hash` matches `^#/(?!/)`, `history.replaceState(null, "", location.hash.slice(1))`, inside `try/catch` (`/#//x` would otherwise throw and leave a blank page). A query before the `#` is kept when the hash has none of its own.
-- **Backward compatible (owner, 2026-12-28): every old `#/` address keeps working during a transition period.** `#/start`, `#/start/CODE`, `#/session/CODE`, `#/privacy`, `#/terms`: from printed QR codes, slides, bookmarks and every installed app up to the release that changes its links. Besides the check at start, a `hashchange` listener does the same through `router.replace` (typing `/#/start/CODE` into a tab already on `/` reloads nothing). The forwarding stays until the owner removes it: say so in `docs/web/ARCHITECTURE.md`, with that no date is set and it must not go while released apps still make `#/` links.
+- **Backward compatible (owner, 2026-12-28): every old `#/` address keeps working during a transition period.** `#/start`, `#/start/CODE`, `#/session/CODE`, `#/privacy`, `#/terms`: from printed QR codes, slides, bookmarks and every installed app up to the release that changes its links. Besides the check at start, a `hashchange` listener does the same through `router.replace` (typing `/#/start/CODE` into a tab on the same path reloads nothing). The forwarding stays until the owner removes it: say so in `docs/web/ARCHITECTURE.md`, with that no date is set and it must not go while released apps still make `#/` links.
 - No `href="#/…"` remains. Links that stay in the tab use `RouterLink`; the footer links that open a new tab keep `target="_blank"`. The `scrollTo` links keep `@click.prevent` with `href="/start"`. The FAQ answers are HTML strings (`v-html`), so `FaqItem.vue`'s `onLinkClick` sends plain left clicks on links starting with `/` through `router.push`, leaving modified clicks and `data-scroll` links alone. Comments about `#id` colliding with the hash router are updated.
 - `router.afterEach` sets the canonical link to `{origin}/privacy` or `{origin}/terms` on those pages and leaves it `/` elsewhere, so codes are never indexed as pages. `sitemap.xml` lists `/`, `/privacy`, `/terms`.
 - `run_worker_first` (top level) gains `"/", "/privacy", "/terms", "/start", "/start/*", "/session", "/session/*"`.
 - Presenter: the join link is `{site}/start/{id}`; `SETUP_TERMS_URL` and `SETTINGS_PRIVACY_URL` lose the `#/`. Docs likewise.
 - **Order:** the site is in production before an app build with the new address is released (the old site ignores the path).
 
-- [ ] **Step 1: Failing tests:** `an_old_hash_link_is_forwarded` (`/#/start/ABC-DEF`: one join request for `ABC-DEF`, ending on `/session/ABC-DEF`); `every_old_address_is_forwarded` (each of the five, to its plain form, the code unchanged); `an_old_link_typed_into_an_open_tab_is_forwarded` (`hashchange`); `a_query_before_the_hash_is_kept`; `a_malformed_hash_is_ignored` (`/#//x`, nothing thrown); `direct-link.test.ts` expects `/start`, `/privacy`, `/terms`; the join URL tests in `plodo-core` and `flows.rs` expect `/start/{id}`.
+- [ ] **Step 1: Failing tests:** `an_old_hash_link_is_forwarded` (`/#/start/ABC-DEF`: one join request for `ABC-DEF`, ending on `/session/ABC-DEF`); `every_old_address_is_forwarded` (each of the five, to its plain form, the code unchanged); `an_old_link_typed_into_an_open_tab_is_forwarded` (`hashchange`, from `/start` and from `/privacy`); `a_query_before_the_hash_is_kept`; `a_malformed_hash_is_ignored` (`/#//x`, nothing thrown); `direct-link.test.ts` expects `/start`, `/privacy`, `/terms`; the join URL tests in `plodo-core` and `flows.rs` expect `/start/{id}`.
 - [ ] **Step 2:** They fail. **Step 3: Implement.** **Step 4:** `npm run test:client`, typecheck, `cargo test -p plodo-core`, `cargo test -p plodo-app`, `cargo fmt`. `git grep -nE "(io|site\}|\{\}|5173)?/?#/(start|session|privacy|terms)" -- web presenter docs ':!docs/superpowers'` shows only the forwarding code and its tests.
 - [ ] **Step 5:** `npm run dev`: join a session by `/start/CODE`, reload `/session/CODE`, follow an old `#/` link, use every footer and top bar link. **Commit** `Site: plain addresses`.
 
@@ -112,7 +112,7 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 ### Task 3: Site events
 
-**Files:** Create `web/src/worker/site-events.ts`, `web/test/worker/site-events.test.ts`, extend `web/test/client/download-buttons.test.ts`; modify `web/src/worker/index.ts` (`route`), `web/wrangler.jsonc`, `web/src/client/components/DownloadButtons.vue`, `web/vite.config.ts` only if `/go` is not reached in `npm run dev`.
+**Files:** Create `web/src/worker/site-events.ts`, `web/test/worker/site-events.test.ts`, extend `web/test/client/download-buttons.test.ts`; modify `web/src/worker/index.ts` (`route`), `web/wrangler.jsonc`, `.github/workflows/web-deploy.yml`, `web/src/client/components/DownloadButtons.vue`, `web/vite.config.ts` only if `/go` is not reached in `npm run dev`.
 
 **Produces:** `track(env, ctx, name, properties): void` (random distinct id per call); `trackVisitor(env, ctx, request, name, page, properties): void` (cookieless); `goTo(target: "macos"|"windows", request, env, ctx): Promise<Response>`.
 
@@ -147,8 +147,8 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 - Both jobs always run; after both, any failure (a refused query, a source error, a refused send) is logged with `console.error` and rethrown.
 
 - [ ] **Step 1: Failing tests** with a fake fetcher and binding: asset names in `docs/presenter/RELEASING.md` map as above; the same run twice gives identical uuids and timestamps; a GitHub 403 still sends metrics and rejects; a rejected query still sends the rest and rejects; no query text contains `clientIP`, `userAgent`, `Referer`, `Country`, `logs.` or `rum`, or groups by path; `the_config_exposes_nothing` (no `routes`, `workers_dev` and `preview_urls` false).
-- [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass.
-- [ ] **Step 5:** Once by hand: `wrangler dev --test-scheduled --config <copy>` where the copy has `"remote": true` on `analytics` and `.dev.vars` next to it holds the test project's token (reads the account, writes to PostHog); `curl "http://localhost:8787/__scheduled"`; every metric appears in PostHog. **Commit** `Analytics: nightly downloads and Cloudflare figures`.
+- [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass. **Commit** `Analytics: nightly downloads and Cloudflare figures`.
+- [ ] **Step 5 (owner):** Once by hand: `wrangler dev --test-scheduled --config <copy>` where the copy has `"remote": true` on `analytics` and `.dev.vars` next to it holds the test project's token (reads the account, writes to PostHog); `curl "http://localhost:8787/__scheduled"`; every metric appears in PostHog.
 
 ---
 
@@ -171,7 +171,7 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 ### Task 6: Set-up, CI and release
 
-**Files:** Modify `.github/workflows/web-deploy.yml`, `docs/web/ANALYTICS.md`.
+**Files:** Modify `.github/workflows/{web-ci,web-deploy}.yml`, `docs/web/ANALYTICS.md`.
 
 - [ ] **Step 1 (owner):** PostHog's free plan allows **one project**: do Step 6's test in the existing test project, then delete it and create the production project (new token). PostHog: EU project with IP discard on, GeoIP off and **cookieless tracking on** (Settings → Web analytics); no payment card, or a billing limit of 0; sign the processing agreement; two-factor sign-in.
 - [ ] **Step 2 (owner):** Deploy `plodo-collector` by hand once (a CI token may be refused when creating a Worker), with an uncommitted config copy whose crons are empty. Set its `GITHUB_TOKEN` if wanted.
@@ -182,5 +182,5 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 - [ ] **Step 6a (owner):** The merge also offers an app release (`presenter.yml`). **Do not approve `presenter-release` or the store jobs until production serves the new site and a `/start/CODE` link has joined a session there.** Once such an app is out, do not roll the site back to before Task 3a: its join links would break.
 - [ ] **Step 7 (owner):** Before collection: App Privacy answers (adds Coarse Location) and the store description.
 - [ ] **Step 8 (owner):** Start collection, not during an announced talk (setting a secret deploys): `npx wrangler secret put POSTHOG_TOKEN --name plodo-web` and `--name plodo-collector`. Backfill once: `npx wrangler deploy --config collector/wrangler.json --var DAYS:29`, wait for one nightly run, then deploy again without `--var`.
-- [ ] **Step 9:** Run one session in production; its events appear in PostHog within a few minutes, with no `$ip` or `$raw_user_agent` values, and the front page view appears in PostHog's Web analytics. Build the dashboard. Remove the GitHub source (it imports commits and issues, which nothing uses).
+- [ ] **Step 9 (owner):** Run one session in production; its events appear in PostHog within a few minutes, with no `$ip` or `$raw_user_agent` values, and the front page view appears in PostHog's Web analytics. Build the dashboard. Remove the GitHub source (it imports commits and issues, which nothing uses).
 - [ ] **Step 10 (owner):** The monitors and Bot Fight Mode off (`2026-12-27-cloudflare-products.md`), Network Error Logging off, the zone rate rule, a budget alert.

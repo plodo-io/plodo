@@ -11,6 +11,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-28-usage-events.md`, "App". **Build after** `2026-12-27-usage-analytics.md`.
 
 ## Global Constraints
+- **Never do, and never stop to ask for, a step marked (owner):** skip it, carry on, and list it in the final report. No push, no deploy, no account change, no remote binding, nothing sent to PostHog.
 - Without a yes: no request to `/v1/app/events`, no install ID created or stored, no `X-Install-Id` header. Only "the question was asked" is stored.
 - Yes and No are equal buttons with nothing preselected. The page names PostHog and the purpose and links to the privacy policy.
 - Switching off in Settings stops sending at once and deletes the install ID and anything queued.
@@ -30,7 +31,7 @@
 
 ### Task 1: The answer and the events in the core
 
-**Files:** Create `presenter/crates/plodo-core/src/app/telemetry.rs`; modify `app/{mod,tour,strings,tests}.rs`, `presenter/crates/plodo-core/src/persist.rs` (`Prefs`), `presenter/crates/plodo-app/src/{persist,app,net,overlay_wire}.rs` (saving the answer, the `Clock` timer, `Restored` built field by field). Only the install ID's storage is left to Task 3.
+**Files:** Create `presenter/crates/plodo-core/src/app/telemetry.rs`; modify `app/{mod,tour,strings,tests}.rs`, `presenter/crates/plodo-core/src/persist.rs` (`Prefs`), `presenter/crates/plodo-app/src/{persist,app,net,overlay_wire}.rs` (saving the answer, the `Clock` timer, `Restored` built field by field), `presenter/crates/plodo-app/src/{effects,update}.rs` (`group_of` has no wildcard; `UpdateOutcome`), `presenter/crates/plodo-ui/src/screens/{mod,setup,settings,tour,tests}.rs` (`OpenLink`, `Skip` apart from close, `page()` has no wildcard). Task 1 adds a plain, working question page with both answers; Task 2 gives it its final look and copy tests. `Telemetry` and `ForgetInstall` do nothing until Task 3. `tour::pages()` drops `Support` by slicing off the last element, which stops working once a page follows it: store builds lose `Support` and keep the question. The install ID is left to Task 3.
 
 **Produces:** `enum Share { Unasked, No, Yes }` (in `State` and `Restored`); `Intent::AnswerShare(bool)`, `Intent::SetShare(bool)`; `enum AppEvent` with one variant per catalogue row and typed fields (no `String`); `AppEffect::Telemetry(AppEvent)`, `AppEffect::ForgetInstall`.
 
@@ -47,7 +48,7 @@
 - `failed` with `what: stream`: once when a session's stream fails without ever having opened (a blocked network), then once per lost connection; never per retry.
 
 - [ ] **Step 1: Failing tests:** `nothing_is_emitted_without_a_yes` (drive a whole talk: no `Telemetry` effect for `Unasked` and `No`); `skip_still_asks`; `closing_on_the_question_is_a_no`; `closing_the_tour_is_not_an_answer`; `a_replay_keeps_the_answer`; `quitting_on_the_question_is_not_asked_again` (round trip through preferences); `the_switch_answers_while_unasked`; `a_later_yes_sends_one_app_opened`; `a_stream_that_never_opens_fails_once`; `an_old_install_is_asked_once_and_not_during_a_session` (with and without `tour_seen`); `a_yes_emits_the_held_events`; `a_new_day_opens_again` (through `Clock`, without a session); `an_offline_stream_fails_once`; `switching_off_forgets`; one test per catalogue row with its exact values.
-- [ ] **Step 2:** `cargo test -p plodo-core -p plodo-app` fails. **Step 3: Implement.** **Step 4:** `cargo test -p plodo-core -p plodo-app` passes; clippy, fmt. **Commit** `App: ask to share usage data`.
+- [ ] **Step 2:** `cargo test -p plodo-core -p plodo-app -p plodo-ui` fails. **Step 3: Implement.** **Step 4:** `cargo test -p plodo-core -p plodo-app -p plodo-ui` passes; clippy, fmt. **Commit** `App: ask to share usage data`.
 
 ---
 
@@ -62,24 +63,25 @@
 
 ### Task 3: Sending
 
-**Files:** Create `presenter/crates/plodo-api/src/telemetry.rs`; modify `plodo-api/src/{lib,rest,driver}.rs`, `plodo-app/src/{effects,net,persist,update,app}.rs`.
+**Files:** Create `presenter/crates/plodo-api/src/telemetry.rs`; modify `plodo-api/src/{lib,rest,driver}.rs`, `plodo-app/src/{effects,net,persist,update,app}.rs`; modify `presenter/crates/plodo-core/src/app/{mod,strings,tests}.rs`, `presenter/crates/plodo-ui/src/screens/{settings,tests}.rs`.
 
 **Produces:** `POST {api}/v1/app/events` with `{ "install": uuid, "app_version", "os": "macos|windows|linux", "os_version": "major.minor", "channel": "direct|store", "events": [{ "name", "props", "at" }] }`, `X-App-Version`; `X-Install-Id` on session creation while sharing.
 
 **Rules:**
 - Install ID: a random UUID made at the yes, kept in preferences with the answer (`persist.rs` `KEYS`/`OWNED`), removed on a no.
+- While sharing is `Yes`, Settings shows the install ID under the switch with a button that copies it (row label `Installation ID`, button `Copy`); it disappears on a no. The app layer makes and loads the ID and gives it to the core with `Intent::InstallId(Option<String>)`; `State` holds it for display only.
 - `channel` = `store` when built without `self-update`.
 - `RestClient` is built once at start: the install ID it sends must be settable and clearable while running.
 - A bounded queue in memory (100), at most 50 events per request, sent at most every 30 s and once at quit with a 2 s limit; a failed send is dropped.
 
-- [ ] **Step 1: Failing tests** with a local test server: body and headers; `no_request_without_a_yes`; `no_install_id_header_without_a_yes`; `a_500_changes_nothing`; `switching_off_drops_the_queue`; the preferences round trip.
-- [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** `cargo test -p plodo-api -p plodo-app`, clippy, fmt. **Commit** `App: send usage events`.
+- [ ] **Step 1: Failing tests** with a local test server: body and headers; `no_request_without_a_yes`; `no_install_id_header_without_a_yes`; `a_500_changes_nothing`; `switching_off_drops_the_queue`; `settings_shows_the_install_id_only_while_sharing`; the preferences round trip.
+- [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** `cargo test -p plodo-core -p plodo-ui -p plodo-api -p plodo-app`, clippy, fmt. **Commit** `App: send usage events`.
 
 ---
 
 ### Task 4: The endpoint
 
-**Files:** Create `web/src/worker/app-events.ts`, `web/test/worker/app-events.test.ts`; modify `web/src/worker/{index,env,session-object,session-analytics}.ts`, `web/wrangler.jsonc` (rate limit `RL_EVENTS`).
+**Files:** Create `web/src/worker/app-events.ts`, `web/test/worker/app-events.test.ts`; modify `web/src/worker/{index,env,session-object,session-analytics}.ts`, `web/wrangler.jsonc` (rate limit `RL_EVENTS` in both the top-level and the staging `ratelimits`, ids 1005 and 2005).
 
 **Rules:**
 - `POST /v1/app/events`: JSON, at most 16 KB and 50 events, rate limited per address; unknown names, properties or values are dropped, a malformed envelope is 400, otherwise 204. The install ID must be a UUID. Forwarded with the server plan's client; distinct id = install ID, `$process_person_profile: false`, `$geoip_country_code` from Cloudflare. `at` older than a day or in the future is replaced by now.
@@ -97,7 +99,8 @@
 
 - [ ] **Step 1:** Policy: a section `Usage data from the app (only if you say yes)` with the catalogue's content in plain words, including the country and that the ID is linked to the sessions started and their statistics, legal basis consent (GDPR article 6(1)(a)), withdrawal by the Settings switch, one year, PostHog.
 - [ ] **Step 1a:** Also rewrite what the server plan's copy says about identifiers (`In short`: "no identifier that follows you beyond one session or one day", and the random numbers under `Usage statistics`): both are false for someone who says yes. Re-check the FAQ answer.
-- [ ] **Step 2:** A yes-switch cannot remove what was already sent. Verify in PostHog's documentation and on test data **how events of one distinct id are deleted without person profiles**; write the route into the policy (Settings shows the install ID for such a request). Do not release without a route that was tried.
+- [ ] **Step 2:** A yes-switch cannot remove what was already sent. Read PostHog's documentation on deleting events without person profiles, and write the policy with this default: write to us with the installation ID shown in Settings, and we delete the events sent under it. Note in `docs/web/ANALYTICS.md` how, as documented, and that it is untried. `npm run test:client`, typecheck. **Commit** `Privacy: app usage data`.
+- [ ] **Step 2a (owner):** Try that deletion on test data. **Blocks the app release**, not the build.
 - [ ] **Step 3 (owner):** Have the question and policy wording checked. App Privacy answers and store texts.
 - [ ] **Step 4:** Independent review of the branch.
 - [ ] **Step 5 (owner):** Production gets the site first; only then approve an app release that asks.
