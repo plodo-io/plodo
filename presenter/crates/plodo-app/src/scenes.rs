@@ -32,6 +32,10 @@ pub const SCENES: &[Scene] = &[
     ("overlay-store-full-width", overlay_burst),
     ("overlay-store-bottom-right", overlay_burst),
     ("overlay-store-all-sides", overlay_burst),
+    ("tour-1", tour_1),
+    ("tour-2", tour_2),
+    ("tour-3", tour_3),
+    ("tour-4", tour_4),
 ];
 
 /// What `plodo --list-scenes` prints: one name per line.
@@ -46,6 +50,31 @@ fn reset(s: &mut State) {
     *s = State::new();
     s.support_link = support_link;
     s.site = site;
+}
+
+/// The tour on page `index`.
+fn tour_at(s: &mut State, index: usize) {
+    reset(s);
+    apply(s, Intent::ShowTour);
+    for _ in 0..index {
+        apply(s, Intent::TourNext);
+    }
+}
+
+fn tour_1(s: &mut State) {
+    tour_at(s, 0);
+}
+
+fn tour_2(s: &mut State) {
+    tour_at(s, 1);
+}
+
+fn tour_3(s: &mut State) {
+    tour_at(s, 2);
+}
+
+fn tour_4(s: &mut State) {
+    tour_at(s, 3);
 }
 
 fn setup_empty(s: &mut State) {

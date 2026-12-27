@@ -20,7 +20,7 @@ The colours and the look of the app follow the repository's visual identity: see
 
 ## Layout (`presenter/`)
 `plodo-core` pure logic (no Rune/tokio) · `plodo-api` REST+SSE client · `plodo-mock` stub backend that speaks the same contract
-(use it for development and tests) · `plodo-ui` Rune screens (start, session, recap, settings), theme, overlay · `plodo-app` the shell (tray, windows, overlay, net
+(use it for development and tests) · `plodo-ui` Rune screens (start, session, recap, settings, the first-run tour), theme, overlay · `plodo-app` the shell (tray, windows, overlay, net
 thread, updater; a lib and a thin binary) · `xtask` (ci, assets, notices, pins) · `spikes/` its own workspace (old experiments with their evidence;
 it no longer loads: `p4-update` depends on the removed `plodo-legacy`) · `ci/` scripts
 used by the workflows. Assets and licences: `assets/`.
@@ -53,6 +53,8 @@ waits for approval on that run (`docs/presenter/RELEASING.md`). There are no nig
 pull requests, and a merge takes two (`build-mac`, `sign-mac`). Do not add more.
 
 ## Traps
+- Rune shows a change at once, without transitions, when no input in that window caused it (a timer, another thread, `AppHandle::update`)
+  and on a window's first frame. Call `tx.animated()` for the former; headless tests do not catch it.
 - An Intel macOS build without `MACOSX_DEPLOYMENT_TARGET` (12 or later) links Swift libraries from `@rpath` and dies in dyld at
   start. The release workflow sets it, and `cargo xtask macapp` refuses such a binary.
 - `.cargo/config.toml` only defines the `xtask` alias.

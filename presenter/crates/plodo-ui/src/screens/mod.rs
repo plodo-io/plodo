@@ -26,6 +26,7 @@ pub mod settings;
 pub mod setup;
 #[cfg(test)]
 mod tests;
+pub mod tour;
 
 /// What a screen calls to change the state. The app passes its own; it applies the intent and carries out the
 /// effects.
@@ -326,6 +327,19 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         _ => cx.system_dark(),
     };
     crate::theme::set_dark(dark);
+    // The tour takes the whole window: no tabs, no footer.
+    if let Some(t) = s.tour {
+        set_select_open(None);
+        let mut window = glass::window_surface(
+            col().key("root").w_full().h_full(),
+            T.colors.bg.color(),
+            reduced,
+        );
+        if let Some(veil) = glass::veil(reduced) {
+            window = window.child(veil);
+        }
+        return window.child(tour::view(s, t, dispatch));
+    }
     let tabs = tab_bar(
         "tabs",
         active,

@@ -60,6 +60,29 @@ With the app:
 - The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
   always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
 
+## First-run tour (2026-12-27)
+
+Four pages (three in the Mac App Store build) for a new installation, and "Show the tour" in Settings. New means no settings
+file at all (nor one Rune moved aside as unreadable), so an older installation that never saved anything sees the tour once.
+Seen when shown: closing the window or quitting half way does not bring it back. Hiding the window from the tray keeps it.
+
+Seen on macOS (debug build from a terminal, empty `RUNE_PREFS_DIR`, dark appearance): the first launch shows the tour, all four
+pages animate, forwards and one step back (paged by a temporary timer, not by clicking); the second launch shows New session.
+Both launches opened a window, so opening at launch is not new with the tour.
+
+Not verified:
+
+- In the running app: clicking the buttons, Skip, the close button, a tray hide in the middle, the replay from Settings, dragging
+  the window by the top strip. Tests cover Next, Skip, the replay and the close handler; nothing covers the tray hide or the drag.
+- A bundled app (signed or store variant) on first launch. Windows and Linux: look at the `screens-<os>` renders (`tour-1` to
+  `tour-4`); the taskbar picture and its wording have not been looked at anywhere.
+- Reduce Motion (left to Rune, which turns entrances into a short fade).
+- Store and site pictures of Settings do not show the new "Show the tour" row.
+
+Chosen without the owner: the timings (parts arrive 0.1 to 0.2 s apart; the first page's emoji float up over about 2.5 s; a
+250 ms pause between the window and the first page), the tooltips of the tour and of the settings row, the line breaks of two
+titles, "Page n of m" for screen readers. The page wording is the mockup's, which the owner approved.
+
 ## Store screenshots (2026-12-27)
 
 `presenter/packaging/store-screenshots/` (`render.py`). The headlines and the slide text were written for them, not by the owner.
@@ -141,7 +164,7 @@ review texts in `STORE-LISTING.md`, no export compliance answer in Info.plist.
 
 - Apple Developer ID. Today macOS is ad hoc signed; the signing is built and waits for `ci/setup-apple-signing.sh` (owner).
   Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
-- Mac App Store: whether to open the window at first launch; export compliance (`RELEASING.md`); whether the AGPL text belongs
+- Mac App Store: export compliance (`RELEASING.md`); whether the AGPL text belongs
   in the Store bundle beside Apple's terms.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
 - Store listings. Microsoft Store: see below. Mac App Store: built, nothing uploaded, see below. `../legal/EULA.md` is a draft for them.

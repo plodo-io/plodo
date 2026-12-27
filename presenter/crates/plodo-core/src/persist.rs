@@ -36,7 +36,7 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `talk`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `talk`, `tour_seen`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +53,8 @@ pub struct Prefs {
     pub layout: Layout,
     /// The edge glow (on when missing; a file that says `false` keeps it off).
     pub glow: bool,
+    /// The guide of a new installation has been shown.
+    pub tour_seen: bool,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
@@ -74,6 +76,7 @@ impl Default for Prefs {
             display: None,
             layout: Layout::default(),
             glow: true,
+            tour_seen: false,
             session: None,
             talk: None,
             window: None,
@@ -347,6 +350,7 @@ mod persist_tests {
     #[test]
     fn persist_keys_and_display_round_trip() {
         let prefs = Prefs {
+            tour_seen: true,
             celebrate: true,
             pinned: false,
             display: Some(DisplayKey {
@@ -376,6 +380,7 @@ mod persist_tests {
                 "layout",
                 "pinned",
                 "session",
+                "tour_seen",
                 "window"
             ]
         );

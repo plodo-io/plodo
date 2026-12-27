@@ -452,6 +452,8 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: true,
@@ -486,6 +488,8 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -507,6 +511,8 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -575,6 +581,8 @@ fn app_layout_and_glow_are_set_applied_to_the_overlay_and_saved() {
 fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_does_not() {
     let restored = |glow| {
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -609,6 +617,8 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -666,6 +676,8 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::NAN },
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: true,
@@ -683,6 +695,8 @@ fn all_intents() -> Vec<Intent> {
             t: f64::NAN,
         }),
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -804,6 +818,8 @@ fn stay_on_top_is_saved_and_restored() {
     apply(
         &mut restored,
         Intent::Restore(Restored {
+            tour_seen: true,
+            new_installation: false,
             talk: None,
             celebrate: false,
             pinned: true,
@@ -894,6 +910,8 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
         apply(
             &mut s,
             Intent::Restore(Restored {
+                tour_seen: true,
+                new_installation: false,
                 celebrate: false,
                 pinned: false,
                 layout: Layout::default(),
@@ -941,4 +959,99 @@ fn a_steady_room_is_neither_more_nor_less_than_the_minute_before() {
             }
         }
     }
+}
+
+// --- The tour of a new installation ---
+
+fn restored(new_installation: bool, tour_seen: bool) -> Restored {
+    Restored {
+        celebrate: true,
+        pinned: false,
+        layout: Layout::default(),
+        glow: true,
+        display: None,
+        session: None,
+        talk: None,
+        now: 0,
+        t: f64::NAN,
+        tour_seen,
+        new_installation,
+    }
+}
+
+#[test]
+fn tour_starts_for_a_new_installation_and_counts_as_seen_at_once() {
+    let mut s = State::new();
+    let fx = apply(&mut s, Intent::Restore(restored(true, false)));
+    assert!(s.tour.is_some_and(|t| t.index == 0 && !t.revealed));
+    assert!(s.tour_seen);
+    assert!(fx.contains(&AppEffect::SavePrefs) && fx.contains(&AppEffect::ShowTourWindow));
+    apply(&mut s, Intent::RevealTour);
+    assert!(s.tour.is_some_and(|t| t.revealed));
+}
+
+#[test]
+fn tour_stays_away_from_an_installation_that_has_saved_anything() {
+    for (new_installation, seen) in [(false, false), (false, true), (true, true)] {
+        let mut s = State::new();
+        let fx = apply(&mut s, Intent::Restore(restored(new_installation, seen)));
+        assert_eq!(s.tour, None, "{new_installation} {seen}");
+        assert_eq!(s.tour_seen, seen);
+        assert!(!fx.contains(&AppEffect::ShowTourWindow));
+    }
+}
+
+#[test]
+fn tour_has_four_pages_and_three_without_the_support_link() {
+    for (support_link, count) in [(true, 4), (false, 3)] {
+        let mut s = State::new();
+        s.support_link = support_link;
+        apply(&mut s, Intent::ShowTour);
+        for i in 1..count {
+            apply(&mut s, Intent::TourNext);
+            assert_eq!(s.tour.map(|t| (t.index, t.backwards)), Some((i, false)));
+        }
+        apply(&mut s, Intent::TourBack);
+        assert_eq!(
+            s.tour.map(|t| (t.index, t.backwards)),
+            Some((count - 2, true))
+        );
+        apply(&mut s, Intent::TourNext);
+        apply(&mut s, Intent::TourNext);
+        assert_eq!((s.tour, s.route), (None, Route::Setup));
+    }
+}
+
+#[test]
+fn tour_skip_and_replay_leave_to_the_running_session() {
+    let mut s = State::new();
+    apply(
+        &mut s,
+        Intent::ChooseEmoji {
+            slot: 0,
+            id: PALETTE[0].id.to_string(),
+        },
+    );
+    apply(&mut s, Intent::Start);
+    apply(
+        &mut s,
+        Intent::Session(Event::CreateOk {
+            session_id: "ZIT-JH7".into(),
+            token: "e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig".into(),
+        }),
+    );
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    apply(&mut s, Intent::ShowTour);
+    apply(&mut s, Intent::TourBack);
+    assert_eq!(
+        s.tour.map(|t| t.index),
+        Some(0),
+        "nothing before the first page"
+    );
+    apply(&mut s, Intent::EndTour);
+    assert_eq!((s.tour, s.route), (None, Route::Session));
+    // Without a tour up, leaving it changes nothing.
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    apply(&mut s, Intent::EndTour);
+    assert_eq!(s.route, Route::Settings);
 }

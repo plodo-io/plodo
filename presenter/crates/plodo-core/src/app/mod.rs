@@ -11,6 +11,7 @@ pub mod placement;
 pub mod strings;
 #[cfg(test)]
 mod tests;
+pub mod tour;
 
 use crate::emoji::{PALETTE, PaletteEmoji};
 use crate::layout::Layout;
@@ -20,6 +21,7 @@ use crate::stats::RateHistory;
 use crate::timeline::Timeline;
 pub use display::{DisplayInfo, DisplayKey};
 pub use overlay::{Capability, OverlayReport, OverlayStatus};
+pub use tour::Tour;
 
 /// Most emoji one session can have.
 pub const MAX_OPTIONS: usize = 3;
@@ -119,6 +121,10 @@ pub struct State {
     pub site: String,
     /// Whether the app links to the project's sponsorship page. The Mac App Store version may not.
     pub support_link: bool,
+    /// The guide, while it is up: it takes the whole window.
+    pub tour: Option<Tour>,
+    /// Whether the guide has been shown to this installation (saved).
+    pub tour_seen: bool,
     /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
     talk_origin: Option<f64>,
     /// The sample clock's time of the first sample of these histories: after a restart, later than the talk's start.
@@ -165,6 +171,8 @@ impl State {
             recap: None,
             site: strings::SITE_URL.to_string(),
             support_link: true,
+            tour: None,
+            tour_seen: false,
             talk_origin: None,
             live_since: None,
             celebrate: true,
@@ -329,6 +337,16 @@ pub enum Intent {
     },
     /// Preferences and session restored at start.
     Restore(Restored),
+    /// Show the guide again, from its first page.
+    ShowTour,
+    /// The window of a new installation is open: bring the guide's content in.
+    RevealTour,
+    /// The next page of the guide; on the last one, leave it.
+    TourNext,
+    /// The page before.
+    TourBack,
+    /// Leave the guide: "Skip", or the window was closed.
+    EndTour,
 }
 
 /// What is read back at start.
@@ -352,6 +370,10 @@ pub struct Restored {
     pub now: i64,
     /// Seconds on the sample clock, where the rate histories start.
     pub t: f64,
+    /// Whether the guide has been shown before.
+    pub tour_seen: bool,
+    /// Nothing at all has been saved yet.
+    pub new_installation: bool,
 }
 
 /// Commands for the overlay.
@@ -394,8 +416,10 @@ pub enum AppEffect {
     CopyJoinQr(String),
     /// Open a URL in the browser.
     OpenUrl(String),
-    /// Save the preferences (celebrate, pinned, display, layout, glow).
+    /// Save the preferences (celebrate, pinned, display, layout, glow, whether the guide was shown).
     SavePrefs,
+    /// Open the window for the guide, and reveal it once the window is up.
+    ShowTourWindow,
     /// Save the session and token (the machine's Persist).
     SaveSession,
 }
@@ -546,8 +570,51 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             }
         }
         Intent::Restore(r) => restore(state, r, &mut fx),
+        Intent::ShowTour => {
+            state.tour = Some(Tour {
+                index: 0,
+                backwards: false,
+                revealed: true,
+            });
+        }
+        Intent::RevealTour => {
+            if let Some(t) = &mut state.tour {
+                t.revealed = true;
+            }
+        }
+        Intent::TourNext => {
+            let last = tour::pages(state.support_link).len() - 1;
+            match &mut state.tour {
+                Some(t) if t.index < last => {
+                    t.index += 1;
+                    t.backwards = false;
+                }
+                Some(_) => end_tour(state),
+                None => {}
+            }
+        }
+        Intent::TourBack => {
+            if let Some(t) = &mut state.tour
+                && t.index > 0
+            {
+                t.index -= 1;
+                t.backwards = true;
+            }
+        }
+        Intent::EndTour => end_tour(state),
     }
     fx
+}
+
+/// Leaves the guide, to the session if there is one, else to a new one.
+fn end_tour(state: &mut State) {
+    if state.tour.take().is_some() {
+        state.route = if state.machine.session().is_some() {
+            Route::Session
+        } else {
+            Route::Setup
+        };
+    }
 }
 
 /// Steps the machine and brings route, histories and draft in line with the result.
@@ -716,5 +783,18 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
                 .map(|o| RateHistory::starting_at(state.clock, o.count))
                 .collect();
         }
+    }
+    state.tour_seen = r.tour_seen;
+    // Only for someone new, and never over a session that is running.
+    if r.new_installation && !r.tour_seen && state.machine.session().is_none() {
+        state.tour = Some(Tour {
+            index: 0,
+            backwards: false,
+            revealed: false,
+        });
+        // Seen as soon as it is shown: quitting half way through does not bring it back.
+        state.tour_seen = true;
+        fx.push(AppEffect::SavePrefs);
+        fx.push(AppEffect::ShowTourWindow);
     }
 }

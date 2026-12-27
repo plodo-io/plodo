@@ -65,7 +65,10 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
         }
         AppEffect::Overlay(_) => Some(Group::Overlay),
         AppEffect::SavePrefs | AppEffect::SaveSession => Some(Group::Saving),
-        AppEffect::CopyText(_) | AppEffect::CopyJoinQr(_) | AppEffect::OpenUrl(_) => None,
+        AppEffect::CopyText(_)
+        | AppEffect::CopyJoinQr(_)
+        | AppEffect::OpenUrl(_)
+        | AppEffect::ShowTourWindow => None,
     }
 }
 
@@ -107,6 +110,7 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) -> Option<Intent> {
             Err(err) => log::warn(&format!("could not copy the QR code: {err}")),
         },
         AppEffect::OpenUrl(url) => open_url(url, tx),
+        AppEffect::ShowTourWindow => crate::app::show_tour_window(),
         _ => {
             if let Some(group) = group_of(effect) {
                 run_handler(group, effect, s, tx);

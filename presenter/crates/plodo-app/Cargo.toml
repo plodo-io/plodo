@@ -49,6 +49,8 @@ display-info = "0.5"
 embed-resource = "3.0"
 
 [dev-dependencies]
+# Lets a test read what a handler asked of its `Tx`.
+rune = { workspace = true, features = ["test-support"] }
 plodo-mock.workspace = true
 png = "0.18.1"
 rqrr = "0.11"

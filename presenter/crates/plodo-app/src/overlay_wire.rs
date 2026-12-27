@@ -762,6 +762,8 @@ mod tests {
             r.fake.calls.borrow_mut().clear();
             let list = infos(&r.displays.borrow());
             let restore = Intent::Restore(plodo_core::app::Restored {
+                tour_seen: true,
+                new_installation: false,
                 celebrate: true,
                 pinned: false,
                 layout: Layout::AllSides,

@@ -36,7 +36,7 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 9] = [
     "celebrate",
     "display",
     "glow",
@@ -45,9 +45,11 @@ const KEYS: [&str; 8] = [
     "session",
     "talk",
     "window",
+    "tour_seen",
 ];
 /// The members this module writes. `window` belongs to a later task and is left alone.
-const OWNED: [&str; 7] = [
+const OWNED: [&str; 8] = [
+    "tour_seen",
     "celebrate",
     "display",
     "glow",
@@ -257,6 +259,7 @@ struct PrefsJob {
     display: Option<DisplayKey>,
     layout: Layout,
     glow: bool,
+    tour_seen: bool,
 }
 
 /// A session with its token, or none.
@@ -337,6 +340,7 @@ impl Saver {
                     state.preferred_display().cloned(),
                     state.layout,
                     state.glow,
+                    state.tour_seen,
                 );
             }
             AppEffect::SaveSession => {
@@ -361,6 +365,7 @@ impl Saver {
         display: Option<DisplayKey>,
         layout: Layout,
         glow: bool,
+        tour_seen: bool,
     ) {
         let (m, cv) = &*self.shared;
         let mut g = lock(m);
@@ -370,6 +375,7 @@ impl Saver {
             display,
             layout,
             glow,
+            tour_seen,
         });
         g.urgent = true;
         cv.notify_all();
@@ -477,6 +483,7 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
         new.display = p.display;
         new.layout = p.layout;
         new.glow = p.glow;
+        new.tour_seen = p.tour_seen;
     }
     if let Some(j) = &job.session {
         new.talk = j.talk.clone();
@@ -525,6 +532,13 @@ fn unix_now() -> i64 {
 /// A new installation is restored like any other: the overlay shows nothing until the restore tells it to.
 fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restored {
     let rp = files.open();
+    // No file at all. A file that cannot be read is somebody's, not a new installation's: Rune has by now moved it aside, to
+    // `<name>.bad`.
+    let new_installation = rp.path().is_some_and(|p| {
+        let mut aside = p.as_os_str().to_owned();
+        aside.push(".bad");
+        !p.exists() && !std::path::Path::new(&aside).exists()
+    });
     let (mut prefs, _) = read_prefs(&rp);
     let session = restore_session(&mut prefs, store);
     Restored {
@@ -538,6 +552,8 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         now,
         // Not a finite number: the clock of the app model is left as it is.
         t: f64::NAN,
+        tour_seen: prefs.tour_seen,
+        new_installation,
     }
 }
 
@@ -676,7 +692,7 @@ mod tests {
         };
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, false, Some(display()), Layout::default(), true);
+            s.submit_prefs(true, false, Some(display()), Layout::default(), true, false);
             s.submit_talk(Some((session(1), jwt(4_102_444_800))), Some(talk.clone()));
             s.flush();
         }
@@ -706,7 +722,7 @@ mod tests {
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, false, Some(display()), Layout::default(), true);
+            s.submit_prefs(true, false, Some(display()), Layout::default(), true, false);
             s.flush();
         }
         let got = read_restored(&dir.files(), store.as_ref(), 0);
@@ -715,7 +731,7 @@ mod tests {
         assert!(got.session.is_none());
         // and off, display forgotten: the choice is kept although a new installation starts with it on
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), true);
+        s.submit_prefs(false, false, None, Layout::default(), true, false);
         s.flush();
         let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert!(!got.celebrate, "switched off stays off");
@@ -729,7 +745,7 @@ mod tests {
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
             // The glow switched off: it is on by default, so this is the choice that has to be kept.
-            s.submit_prefs(false, false, None, Layout::FullWidth, false);
+            s.submit_prefs(false, false, None, Layout::FullWidth, false, false);
             s.flush();
         }
         assert!(
@@ -741,7 +757,7 @@ mod tests {
         assert_eq!((got.layout, got.glow), (Layout::FullWidth, false));
         // And back to the default look.
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), true);
+        s.submit_prefs(false, false, None, Layout::default(), true, false);
         s.flush();
         let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert_eq!((got.layout, got.glow), (Layout::default(), true));
@@ -785,7 +801,14 @@ mod tests {
         let creds = TempDir::new("b13c");
         let token = jwt(2_000_000_000);
         let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
-        s.submit_prefs(true, false, Some(display()), Layout::default(), false);
+        s.submit_prefs(
+            true,
+            false,
+            Some(display()),
+            Layout::default(),
+            false,
+            false,
+        );
         s.submit_session(Some((session(1), token.clone())));
         s.flush();
         let text = file_text(&dir);
@@ -816,7 +839,7 @@ mod tests {
         assert!(got.celebrate && got.session.is_none());
         // and saving afterwards works
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), false);
+        s.submit_prefs(false, false, None, Layout::default(), false, false);
         s.flush();
         assert!(!read_restored(&dir.files(), &store, 0).celebrate);
     }
@@ -830,7 +853,7 @@ mod tests {
         )
         .unwrap();
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(true, false, None, Layout::default(), false);
+        s.submit_prefs(true, false, None, Layout::default(), false, false);
         s.flush();
         assert!(file_text(&dir).contains("window"));
     }
@@ -881,7 +904,7 @@ mod tests {
         let dir = TempDir::new("down");
         let store = Arc::new(FallbackStore::new(Box::new(Down)));
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(true, false, None, Layout::default(), false);
+        s.submit_prefs(true, false, None, Layout::default(), false, false);
         s.submit_session(Some((session(2), jwt(2_000_000_000))));
         s.flush();
         // this run still has the token in memory
@@ -903,5 +926,45 @@ mod tests {
         store.delete("a").unwrap();
         store.delete("a").unwrap();
         assert_eq!(store.get("a").unwrap(), None);
+    }
+}
+
+#[cfg(test)]
+mod tour_tests {
+    use super::*;
+    use plodo_core::persist::FileStoreFake;
+
+    fn files(name: &str) -> Files {
+        let dir = std::env::temp_dir().join(format!("plodo-tour-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Files {
+            prefs_file: Some(dir.join("prefs.json")),
+        }
+    }
+
+    #[test]
+    fn only_a_missing_file_is_a_new_installation() {
+        let fresh = files("fresh");
+        let store = FileStoreFake::new(fresh.prefs_file.as_ref().unwrap().parent().unwrap());
+        assert!(read_restored(&fresh, &store, 0).new_installation);
+        for (name, text) in [("old", "{}"), ("broken", "not json")] {
+            let f = files(name);
+            std::fs::write(f.prefs_file.as_ref().unwrap(), text).unwrap();
+            assert!(!read_restored(&f, &store, 0).new_installation, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_seen_tour_is_saved_and_kept() {
+        let dir = files("seen");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(FileStoreFake::new(
+            dir.prefs_file.as_ref().unwrap().parent().unwrap(),
+        ));
+        let saver = Saver::new(dir.clone(), store.clone(), MIN_INTERVAL);
+        saver.submit_prefs(true, false, None, Layout::default(), true, true);
+        saver.flush();
+        let got = read_restored(&dir, store.as_ref(), 0);
+        assert!(got.tour_seen && !got.new_installation);
     }
 }
