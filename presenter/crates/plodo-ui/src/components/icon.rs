@@ -95,6 +95,17 @@ impl Icons {
     }
 }
 
+/// The menu bar and tray icon, the artwork of `assets/brand/tray-template.svg` in the element's colour.
+static TRAY_MARK: Icon = Icon::svg(
+    "plodo-tray-mark",
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="15.52" y="10" width="7.84" height="44" rx="3.92" fill="currentColor"/><path fill="currentColor" fill-rule="evenodd" d="M15.52,26.48a16.48,16.48,0,1,0,32.96,0a16.48,16.48,0,1,0,-32.96,0Z M23.36,26.48a8.64,8.64,0,1,0,17.28,0a8.64,8.64,0,1,0,-17.28,0Z"/></svg>"##,
+);
+
+/// The tray mark, `size_px` square.
+pub fn tray_mark(size_px: f32, colour: Color) -> El {
+    rune_icon(&TRAY_MARK, size_px).color(colour).a11y_hidden()
+}
+
 static THUMBTACK: Icon = Icon::svg(
     "plodo-thumbtack",
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M7 2h10v2h-2v6l3 3v2h-5v6l-1 3-1-3v-6H6v-2l3-3V4H7z"/></svg>"##,

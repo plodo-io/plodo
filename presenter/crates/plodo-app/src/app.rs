@@ -270,7 +270,11 @@ pub(crate) fn model_changed(s: &State) {
 }
 
 /// Close hides the window: with `keep_running` the app stays.
-fn on_close_request(_: &mut State, _: &mut Tx) -> CloseResponse {
+fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
+    // Closing the window leaves the tour; hiding it from the tray does not, so that "click the icon" can be tried.
+    if s.tour.is_some() {
+        dispatch(s, Intent::EndTour, tx);
+    }
     window_shown(false);
     CloseResponse::Close
 }
@@ -283,6 +287,38 @@ fn on_reopen(_: &mut State, _has_visible_windows: bool, _: &mut Tx) -> bool {
         app.open();
     }
     true
+}
+
+/// Seconds from opening the window to bringing the tour's content in: its first frame has been drawn by then.
+const REVEAL_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Brings the tour's content in. No input caused this change, so Rune would show it whole unless asked to animate it.
+fn reveal_tour(s: &mut State, tx: &mut Tx) {
+    tx.animated();
+    dispatch(s, Intent::RevealTour, tx);
+}
+
+/// A new installation: opens the window in the middle of the screen, then reveals the tour.
+pub(crate) fn show_tour_window() {
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let handle = app.clone();
+    // `displays()` answers on the UI thread only, so the placement is computed there.
+    app.update(move |_, _| {
+        window_shown(true);
+        handle.set_position(origin_for(None));
+        handle.open();
+    });
+    let handle = app.clone();
+    let started = rune::task::spawn("plodo-tour", move || {
+        std::thread::sleep(REVEAL_AFTER);
+        handle.update(reveal_tour);
+    });
+    if let Err(e) = started {
+        log::warn(&format!("could not reveal the tour: {e}"));
+        app.update(reveal_tour);
+    }
 }
 
 /// The app without a tray and without the display hook: what `run` runs and the tests start.
@@ -682,5 +718,39 @@ mod tests {
 
     thread_local! {
         static TRACE: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+}
+
+#[cfg(test)]
+mod tour_tests {
+    use super::*;
+
+    fn touring() -> State {
+        let mut s = State::new();
+        plodo_core::app::apply(&mut s, Intent::ShowTour);
+        plodo_core::app::apply(&mut s, Intent::TourNext);
+        s
+    }
+
+    /// No input causes the reveal, so Rune would show the first page whole: this is what makes it animate.
+    #[test]
+    fn the_reveal_asks_to_be_animated() {
+        let mut s = touring();
+        s.tour = s.tour.map(|t| plodo_core::app::Tour {
+            revealed: false,
+            ..t
+        });
+        let mut tx = Tx::default();
+        reveal_tour(&mut s, &mut tx);
+        assert!(s.tour.is_some_and(|t| t.revealed));
+        assert!(tx.requested().animated());
+    }
+
+    #[test]
+    fn closing_the_window_leaves_the_tour() {
+        let mut s = touring();
+        let response = on_close_request(&mut s, &mut Tx::default());
+        assert!(matches!(response, CloseResponse::Close));
+        assert_eq!(s.tour, None);
     }
 }

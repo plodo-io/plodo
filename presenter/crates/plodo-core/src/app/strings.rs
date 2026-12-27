@@ -136,3 +136,42 @@ pub const RECAP_NEW: &str = "New session";
 pub const RECAP_COPY: &str = "Copy summary";
 /// Tooltip of [`RECAP_COPY`].
 pub const RECAP_COPY_TOOLTIP: &str = "Copy the totals and moments as text";
+
+// --- The tour of a new installation (wording approved as a mockup, 2026-12-27) ---
+pub const TOUR_SKIP: &str = "Skip";
+pub const TOUR_NEXT: &str = "Next";
+pub const TOUR_BACK: &str = "Back";
+pub const TOUR_DONE: &str = "Get started";
+/// The row of the settings screen that brings the tour back.
+pub const SETTINGS_TOUR_ROW: &str = "Show the tour";
+pub const TOUR_WHAT_TITLE: &str = "See how your\naudience reacts";
+pub const TOUR_WHAT_TEXT: &str = "In the room or remote, they tap an emoji on their phone or laptop and it floats over your slides.";
+pub const TOUR_HOW_TITLE: &str = "How it works";
+/// The three steps: heading and words.
+pub const TOUR_HOW_STEPS: [(&str, &str); 3] = [
+    ("Pick your reactions", "Up to three, then start a session."),
+    (
+        "Share the code",
+        "Copy the QR code onto a slide. No app or sign-up for the audience.",
+    ),
+    (
+        "Present as usual",
+        "Reactions appear over your slides. When you end, you get a recap.",
+    ),
+];
+/// Where the app is: macOS, then Windows, then Linux.
+pub const TOUR_WHERE_TITLE_MAC: &str = "plodo lives in\nyour menu bar";
+pub const TOUR_WHERE_TITLE_TRAY: &str = "plodo lives in\nyour system tray";
+pub const TOUR_WHERE_TEXT_MAC: &str = "Click the icon to open or hide the window. Closing it keeps plodo running. In a crowded menu bar the icon can be hidden.";
+pub const TOUR_WHERE_TEXT_WINDOWS: &str = "Click the icon to open or hide the window. Closing it keeps plodo running. If you can't see the icon, look behind the ^ arrow.";
+pub const TOUR_WHERE_TEXT_LINUX: &str =
+    "Click the icon to open or hide the window. Closing it keeps plodo running.";
+/// Tooltips of the tour's controls and of the settings row.
+pub const TOUR_SKIP_TOOLTIP: &str = "Leave the tour";
+pub const TOUR_NEXT_TOOLTIP: &str = "Next page";
+pub const TOUR_DONE_TOOLTIP: &str = "Close the tour";
+pub const TOUR_BACK_TOOLTIP: &str = "Previous page";
+pub const SETTINGS_TOUR_TOOLTIP: &str = "What plodo does and where to find it";
+pub const TOUR_WHERE_CLICK: &str = "Click here";
+pub const TOUR_SUPPORT_TITLE: &str = "Free and open source";
+pub const TOUR_SUPPORT_TEXT: &str = "If plodo helps your talks, you can support its development.";

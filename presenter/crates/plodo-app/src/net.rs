@@ -187,6 +187,8 @@ mod tests {
             session: Some((session, "e30.eyJleHAiOjk5OTk5OTk5OTl9.sig".into())),
             now: 0,
             t: f64::NAN,
+            tour_seen: true,
+            new_installation: false,
         };
         dispatch(&mut state, Intent::Restore(restored), &mut ui_tx);
         let mut got = Vec::new();

@@ -448,7 +448,8 @@ fn screens_links_take_focus_and_open() {
 
 #[test]
 fn every_control_has_a_tooltip() {
-    let states = poses();
+    let mut states = poses();
+    states.push(("tour-2", tour(1)));
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
         let bare: Vec<_> = rt
@@ -565,4 +566,110 @@ fn large_totals_are_shortened_and_the_lanes_stay_in_the_window() {
         let [tx, _, tw, _] = info(&rt, "session-total0").unwrap().rect;
         assert!(tx + tw <= cx + cw + 0.5);
     }
+}
+
+// --- The tour ---
+
+fn tour(index: usize) -> State {
+    let mut s = State::new();
+    apply(&mut s, Intent::ShowTour);
+    for _ in 0..index {
+        apply(&mut s, Intent::TourNext);
+    }
+    s
+}
+
+#[test]
+fn tour_every_page_fits_both_window_sizes() {
+    for size in SIZES {
+        for index in 0..4 {
+            let rt = runtime(tour(index), size);
+            assert!(!has(&rt, "tabs") && !has(&rt, "footer"), "the whole window");
+            for key in ["tour-title", "tour-next", "tour-dots"] {
+                let r = info(&rt, key)
+                    .unwrap_or_else(|| panic!("{key} on page {index}"))
+                    .rect;
+                assert!(
+                    r[1] >= 0.0 && r[1] + r[3] <= size.1,
+                    "{key} {r:?} at {size:?}"
+                );
+            }
+            let page = info(&rt, &format!("tour-page{index}")).unwrap().rect;
+            let top = info(&rt, "tour-top").unwrap().rect;
+            let foot = info(&rt, "tour-foot").unwrap().rect;
+            assert!(
+                page[1] >= top[1] + top[3] && page[1] + page[3] <= foot[1],
+                "page {index} {page:?} runs into the bars at {size:?}"
+            );
+            assert_eq!(has(&rt, "tour-skip"), index < 3);
+            assert_eq!(has(&rt, "tour-back"), index > 0);
+        }
+    }
+}
+
+#[test]
+fn tour_by_keyboard_goes_to_the_new_session() {
+    let mut rt = runtime(tour(0), (382.0, 674.0));
+    tab_to(&mut rt, "tour-next");
+    for _ in 0..4 {
+        press(&mut rt, Key::Enter);
+    }
+    assert_eq!(rt.state.tour, None);
+    assert!(has(&rt, "setup-start"));
+}
+
+#[test]
+fn tour_skip_and_the_settings_row_that_brings_it_back() {
+    let mut rt = runtime(tour(0), (382.0, 674.0));
+    click(&mut rt, "tour-skip");
+    assert_eq!(rt.state.tour, None);
+    click(&mut rt, "tabs-settings");
+    click(&mut rt, "settings-tour");
+    assert_eq!(rt.state.tour.map(|t| t.index), Some(0));
+}
+
+#[test]
+fn tour_of_the_mac_store_build_has_no_support_page() {
+    let mut s = tour(0);
+    s.support_link = false;
+    apply(&mut s, Intent::TourNext);
+    apply(&mut s, Intent::TourNext);
+    let rt = runtime(s, (382.0, 674.0));
+    assert!(shows(&rt, st::TOUR_DONE) && !has(&rt, "tour-support") && !has(&rt, "tour-skip"));
+}
+
+/// The first page of a new installation comes in after the window's first frame, which plays no entrance: its reactions
+/// must still rise, and come to rest.
+#[test]
+fn tour_reactions_rise_after_the_reveal() {
+    let mut s = tour(0);
+    s.tour = s.tour.map(|t| plodo_core::app::Tour {
+        revealed: false,
+        ..t
+    });
+    forget();
+    let mut rt = Runtime::new(s, view, (382.0, 674.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(!has(&rt, "tour-float0"), "hidden until revealed");
+    apply(&mut rt.state, Intent::RevealTour);
+    rt.invalidate();
+    rt.frame(0.1);
+    rt.frame(0.2);
+    let early = info(&rt, "tour-float0").unwrap();
+    for i in 0..600 {
+        rt.frame(0.2 + f64::from(i) / 60.0);
+    }
+    let settled = info(&rt, "tour-float0").unwrap();
+    assert!(
+        early.rect[1] > settled.rect[1] + 10.0 || early.opacity < 0.5,
+        "not moving: {:?} then {:?}",
+        early.rect,
+        settled.rect
+    );
+    rt.frame(20.0);
+    assert_eq!(
+        info(&rt, "tour-float0").unwrap().rect,
+        settled.rect,
+        "at rest"
+    );
 }

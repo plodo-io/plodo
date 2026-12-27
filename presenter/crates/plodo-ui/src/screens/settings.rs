@@ -4,7 +4,7 @@ use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, State};
 use rune::{Cx, El, Tx, col, text};
 
-use super::{Dispatch, body, display_select};
+use super::{Dispatch, body, display_select, go};
 use crate::components::icon::{Icons, icon};
 use crate::components::layout_picker::layout_picker;
 use crate::components::list::{grouped, list_block, list_row, section_header};
@@ -105,6 +105,19 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             ),
         );
     }
+    let tour = list_row(
+        body(st::SETTINGS_TOUR_ROW),
+        icon(Icons::Question, ICON_PX, T.colors.muted.color()),
+    )
+    .key("settings-tour")
+    .role("button")
+    .label(st::SETTINGS_TOUR_ROW)
+    .help(st::SETTINGS_TOUR_TOOLTIP)
+    .focusable(true)
+    .press_on_return()
+    .focus_ring(2.0, -2.0, T.colors.focus_ring.color())
+    .on_press(go(dispatch, Intent::ShowTour));
+    rows.insert(0, tour);
     let about = grouped("settings-about-group", rows);
     col()
         .key("settings")
