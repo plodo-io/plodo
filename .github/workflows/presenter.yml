@@ -287,8 +287,10 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           RUSTFLAGS: -A linker-messages
+        # The same packages and targets as the tests above, so that their build is reused: a plain build of the app resolves
+        # other features (Rune without `test-support`) and compiles Rune again.
         run: |
-          cargo build -p plodo-app --locked
+          cargo build --workspace --exclude xtask --all-targets --locked
           ci/render-scenes.sh "$RUNNER_TEMP/screens"
       - name: Upload the scene pictures
         if: ${{ !cancelled() }}
