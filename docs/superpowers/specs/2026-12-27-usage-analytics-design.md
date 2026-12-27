@@ -12,6 +12,9 @@ Collect nothing that needs consent. The current privacy policy does not bind thi
 - The app and the site send nothing new and store nothing new on any device. No analytics code in either.
 - Events are made by our server from what it already does to provide the service.
 - No persistent identifier. Never sent: IP address, user agent, referrer, country, session code, audience id, app version.
+- **Participant number** (owner, 2026-12-27): a random number the server gives each audience link, new in every session, so joins
+  and reactions can be told apart per participant. It is not the audience id and cannot be traced to it after the session. Nothing
+  is stored on a device. It makes the events more personal, so the privacy policy says so.
 - **Residual legal risk (not legal advice):** read strictly, ePrivacy article 5(3) and the Danish guidance (statistics need consent)
   reach server-side statistics too, page loads most plainly. Our basis is GDPR legitimate interest. A judgement, not a certainty.
 - Single timestamped events are less clearly anonymous than totals. Hence: a random id per plodo session, no id across sessions,
@@ -26,8 +29,8 @@ pay-as-you-go). Project settings: discard IP addresses on, GeoIP off. Events are
 |---|---|---|---|
 | `session_started` | session | `option_count`, `emojis` | session object |
 | `session_reconnected` | session | | session object |
-| `join` | session | | session object |
-| `reaction` | session | `emoji` (fixed list or `other`) | session object |
+| `join` | session | `participant` | session object |
+| `reaction` | session | `participant`, `emoji` (fixed list or `other`) | session object |
 | `session_ended` | session | `reason`, `duration_seconds`, `audience`, `joins`, `reactions`, `first_reaction_seconds` | session object |
 | `page_load` | random per load | `page` (fixed list) | Worker |
 | `download_total` | `collector` | `asset`, `version`, `total` so far | nightly job, from GitHub |
