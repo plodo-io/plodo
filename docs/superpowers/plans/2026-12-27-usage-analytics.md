@@ -93,6 +93,7 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 - **finish():** sets `finished`; take the deltas and `persist()` before anything is recorded; afterwards yields `[]` for session-level metrics (join deltas continue). Yields `session_ended`, `session_duration` (`lastSeen - startedAt`), `session_size`, `session_joins`, `session_real` (people ≥ 3), `participants`, `first_reaction` (only if there was one) and `session_reactions`; `reaction` deltas are flushed like joins.
 - A never-activated session, and `end()` on a session that does not exist, yield nothing: junk that never connects costs no D1 write.
 - **terminateAll:** if a stream is open call `seen(now)` first; then take the counts and set flags synchronously, send `terminate`, delete storage as today, **then** `ctx.waitUntil(record(...))`.
+- **No work after the end:** before its first `await`, `terminateAll` takes the deltas, clears the 5 s timer and drops the in-memory tally; from then on joins and votes add nothing and start no timer. The timer callback does nothing without a tally. `persist()` never creates the table; only `Tally.start()` does.
 
 - [ ] **Step 1: Failing tests** (`session-stats.test.ts`, over HTTP with the helpers in `contract-sse.test.ts`; `runDurableObjectAlarm`, `evictDurableObject`):
   - `counts_a_session_from_start_to_end`: options `["👍","Анна"]`, stream, three joins that each vote 👍 once, `DELETE` → `session_started` 1, `option/👍` 1, `option/other` 1, `option_count/2` 1, `join` 3, `session_ended/host` 1, `session_size/3-9` 1, `session_joins/3-9` 1, `session_real` 1, `participants` 3, one `first_reaction`, `reaction/👍` 3, `session_reactions/1-9` 1; every stored `dim` is in the allowed set of its metric (options are lowercased, so searching for `Анна` proves nothing), and no column contains the session code.
@@ -103,6 +104,7 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   - `votes_without_a_stream_survive_eviction`: close the stream, vote, wait past the 5 s timer (shortened by a test setting), **evict, then** run the alarm: the reaction is in D1; the same again after an idle finish.
   - `a_session_writes_at_most_once_a_minute`: open, close and vote ten times within a minute → one write of running counts. Tests that need a second flush age `lastFlush` in the stored row.
   - `a_drop_keeps_the_last_votes`: flush once, vote with the stream open, close within the minute, evict, age `lastFlush`, run the alarm → the votes are in D1.
+  - `a_late_timer_leaves_nothing_behind`: close the stream, vote, `DELETE` at once, wait past the shortened timer → the object has no tables, `getAlarm()` is null, and the reaction is in D1 once.
   - `create_with_a_trailing_slash_is_404`: `POST /v1/sessions/` creates nothing.
   - `never_connected_counts_nothing`: a join, then `DELETE` and the unactivated alarm leave `daily` empty.
   - `the_member_set_is_bounded`: 10 001 distinct member ids into a `Tally` → people 10 000.

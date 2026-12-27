@@ -10,12 +10,12 @@ Collect nothing that needs consent. plodo asks for none. Within that, collect as
 field that only statistics would use. The server counts what it does while providing the service, and keeps totals.
 
 **Residual legal risk, stated plainly (not legal advice):**
-- The clearest example is `cf_front`: it is plainly a visitor statistic, read from Cloudflare's existing record.
 - The EDPB reads ePrivacy article 5(3) widely: information an app is programmed to send, HTTP headers and IP addresses can fall in
   scope (Guidelines 2/2023, paras 33, 43, 55). Being in scope "does not systematically mean that consent needs to be collected"
   (para 56): an exemption may apply. The Danish exemption for technically necessary access requires that the information is not used
   for other purposes (guidance of May 2025, section 3.1), and that guidance says visitor statistics need consent. Read at its
   strictest, this reaches any server-side statistic.
+- The clearest example is `cf_front`: it is plainly a visitor statistic, read from Cloudflare's existing record.
 - Our position: the access happens anyway to provide the service, nothing extra is read or sent, and what is kept is anonymous
   totals. The GDPR basis for making them is legitimate interest (article 6(1)(f)). This is a judgement, not a certainty.
 - **App version is not counted.** The server does not use `X-App-Version` today, so reading it would serve statistics only. Version
