@@ -20,6 +20,10 @@ export interface Env {
   UNACTIVATED_MINUTES?: string;
   /** Set in QA only: every response says not to index it, and robots.txt disallows everything. */
   NOINDEX?: string;
+  /** The PostHog project token. Without it no usage analytics is sent. */
+  POSTHOG_TOKEN?: string;
+  /** Default https://eu.i.posthog.com. */
+  POSTHOG_HOST?: string;
   JWT_SECRET: string;
   JWT_SECRET_PREVIOUS?: string;
 }
