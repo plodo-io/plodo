@@ -41,7 +41,7 @@ fn stand_in(dir: &Path, name: &str, body: &str) -> String {
     fs::create_dir_all(&bin).unwrap();
     let path = bin.join(name);
     fs::write(&path, format!("#!/bin/bash\n{body}\n")).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
     format!("{}:{}", bin.display(), std::env::var("PATH").unwrap())
 }
 
