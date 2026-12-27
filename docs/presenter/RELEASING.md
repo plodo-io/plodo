@@ -188,8 +188,8 @@ joins the two architectures and refuses a binary with the updater or a private A
 ### The owner's part, once
 
 1. **App Store Connect**: check that the old record is still there, under the company's team, with the bundle id
-   `io.plodo.presenter`, and whether its platform is macOS. A removed app can get a new version; a deleted record cannot be
-   recreated with the same bundle id. Note the record's numeric *Apple ID* (*App Information*).
+   `io.plodo.presenter`, and whether its platform is macOS. Check that it still accepts a new version: if the record was deleted
+   rather than removed from sale, find out first whether its bundle id can be used again. Note the record's numeric *Apple ID* (*App Information*).
 2. **Certificates** (developer.apple.com, *Certificates*): *Apple Distribution* and *Mac Installer Distribution*. Export each
    with its private key from Keychain Access as `.p12`, both with the same password.
 3. **Profile** (*Profiles*): distribution, *Mac App Store Connect*, for `io.plodo.presenter` and the *Apple Distribution*

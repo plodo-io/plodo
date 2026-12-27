@@ -52,6 +52,8 @@ Merging releases nothing: `presenter-release` is run by hand on master and waits
 are no nightly runs. macOS runners are scarce: add no macOS job that runs more often than today's (`presenter-ci`, after Ubuntu).
 
 ## Traps
+- An Intel macOS build without `MACOSX_DEPLOYMENT_TARGET` (12 or later) links Swift libraries from `@rpath` and dies in dyld at
+  start. The release workflow sets it, and `cargo xtask macapp` refuses such a binary.
 - `.cargo/config.toml` only defines the `xtask` alias.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
 - The release workflow signs macOS builds ad hoc. Windows builds are signed only once the Azure Artifact Signing variables are set
