@@ -36,7 +36,7 @@ and `PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-
 
 The tests check behaviour (state machine, flows through the real runtime, accessibility, overlay motion, persistence), not pixels or
 layout numbers. To look at the screens, CI renders every scene to PNG (light and dark) and uploads them as the artifacts `screens-<os>`
-of the `presenter-ci` run; locally `ci/render-scenes.sh OUT_DIR`. `cargo deny` and `actionlint` may not be installed: install or skip
+of the `presenter` run on master (macOS) or a pull request (Linux); locally `ci/render-scenes.sh OUT_DIR`. `cargo deny` and `actionlint` may not be installed: install or skip
 and say so.
 
 Environment switches: `PLODO_SHOW_WINDOW=1` opens the window at launch, `PLODO_APPEARANCE=light|dark`, `PLODO_EMOJI=twemoji|native`,
@@ -48,15 +48,16 @@ via a small Swift `CGEvent` helper need Accessibility (`osascript` System Events
 bar: ask the owner to click it.
 
 ## CI and releases
-Merging releases nothing: `presenter-release` is run by hand on master and waits for approval (`docs/presenter/RELEASING.md`). There
-are no nightly runs. macOS runners are scarce: add no macOS job that runs more often than today's (`presenter-ci`, after Ubuntu).
+One workflow, `presenter.yml`: pull requests test on Linux and Windows; a merge to master builds, tests on macOS and signs; publishing
+waits for approval on that run (`docs/presenter/RELEASING.md`). There are no nightly runs. macOS runners are scarce: no macOS job on
+pull requests, and a merge takes two (`build-mac`, `sign-mac`). Do not add more.
 
 ## Traps
 - An Intel macOS build without `MACOSX_DEPLOYMENT_TARGET` (12 or later) links Swift libraries from `@rpath` and dies in dyld at
   start. The release workflow sets it, and `cargo xtask macapp` refuses such a binary.
 - `.cargo/config.toml` only defines the `xtask` alias.
 - Text files are LF on every platform (`.gitattributes`): the asset checksums depend on it.
-- The release workflow signs macOS builds ad hoc unless `MAC_SIGNING` is set (job `sign-mac`; never put Apple secrets in a job
+- The workflow signs macOS builds ad hoc unless `MAC_SIGNING` is set (job `sign-mac`; never put Apple secrets in a job
   that runs cargo or rune). Windows builds are signed only once the Azure Artifact Signing variables are set
   (`docs/presenter/RELEASING.md`); the two signing jobs must never run cargo, npm or rune code.
 

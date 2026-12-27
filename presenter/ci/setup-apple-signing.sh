@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up Apple signing for presenter-release. Run it yourself, on a Mac where `gh` is logged in with admin rights on the
+# Sets up Apple signing for the workflow `presenter`. Run it yourself, on a Mac where `gh` is logged in with admin rights on the
 # repository. You only click in Apple's pages in between.
 #
 #   presenter/ci/setup-apple-signing.sh prepare [DIR]   make private keys and certificate requests

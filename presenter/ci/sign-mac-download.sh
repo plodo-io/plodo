@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signs the macOS downloads of a release with the Developer ID and notarizes them (job `sign-mac` of presenter-release.yml).
+# Signs the macOS downloads of a release with the Developer ID and notarizes them (job `sign-mac` of presenter.yml).
 #
 #   ci/sign-mac-download.sh BUNDLE_DIR ICNS
 #

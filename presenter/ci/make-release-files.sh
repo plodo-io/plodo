@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Collects the files of a presenter release and signs its update manifest (run by the `publish` job of presenter-release.yml).
+# Collects the files of a presenter release and signs its update manifest (run by the `publish` job of presenter.yml).
 #
 #   ci/make-release-files.sh BUNDLES_DIR OUT_DIR VERSION TAG REPOSITORY
 #
