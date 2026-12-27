@@ -1,7 +1,7 @@
 # Store listing text (draft)
 
 For the store submissions (`RELEASING.md`). English only. Check it against the app before you submit: the overlay has
-not been tried on a real Windows machine yet (issue #116).
+not been tried on a real Windows machine yet (issue #121).
 
 ## Short description
 

@@ -78,4 +78,4 @@ thinkability ApS. `../docs/legal/` holds drafts that are not in effect; the term
 
 ## Open owner decisions (do not decide for them)
 Apple Developer ID (macOS is ad hoc signed; Windows signing waits for its Azure setup), a beta channel
-(`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The full list is in issue #117.
+(`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The full list: issues labelled `decision`.

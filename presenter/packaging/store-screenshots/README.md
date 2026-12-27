@@ -1,7 +1,7 @@
 # Store screenshots
 
 `mac/` is for the Mac App Store (2880x1800), `windows/` for the Microsoft Store (1920x1080, provisional: the app was rendered on
-macOS; see issue #102). PNG without alpha, about 3 MB together.
+macOS; see issue #117). PNG without alpha, about 3 MB together.
 
     python3 presenter/packaging/store-screenshots/render.py
 
