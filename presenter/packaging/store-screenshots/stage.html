@@ -121,7 +121,7 @@
     (s.points || []).forEach((p, j) => add(screen, 'div', 'point', { left: px(s.text), top: px(below + j * 50) }, p));
     (s.chart || []).forEach((v, j) => {
       const base = height - 112;
-      add(screen, 'div', 'bar' + (j === 3 ? ' top' : ''), { left: px(s.text + j * 122), top: px(base - v * 1.6), height: px(v * 1.6) });
+      add(screen, 'div', 'bar' + (j === 3 ? ' top' : ''), { left: px(s.text + j * 122), top: px(base - v * (mac ? 1.6 : 1.15)), height: px(v * (mac ? 1.6 : 1.15)) });
       add(screen, 'div', 'year', { left: px(s.text + j * 122), top: px(base + 10) }, String(2023 + j));
     });
 
