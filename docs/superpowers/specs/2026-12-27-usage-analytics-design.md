@@ -20,7 +20,8 @@ with consent later** (issue #110, a separate plan).
 - **Visitors (owner, 2026-12-28):** for the front, privacy and terms pages, download clicks and video plays, the Worker passes
   the IP address and browser string to PostHog in its cookieless mode. PostHog hashes them with a salt that changes daily into
   an anonymous visitor ID and does not store them. This gives daily visitors, visits and visit → download. Never for join or
-  session pages, joins, reactions or app requests.
+  session pages, joins, reactions or app requests. One exception: a join link from an app not yet updated (`/#/start/CODE`)
+  reaches the server as the front page, so it is counted as a visit to it (without the code). Front-page visitors include audience.
 - No other identifier outlives a session, and the visitor ID lasts a day. A **participant number** (hash of the audience id with a secret per session, which is deleted
   with the session) tells participants apart within one session.
 - Events are personal data in a weak sense (single, timestamped): processing agreement with PostHog, PostHog named in the privacy
@@ -39,7 +40,7 @@ the code. PostHog derives no device, browser, OS or campaign from server events,
 ## Parts
 - **`plodo-web`:** builds the events. The session object keeps one library client, which holds events in memory and sends a
   batch every 10 seconds or 200 events; a deploy or crash can lose up to 10 seconds. A failed batch is tried three times with
-  growing delays and then dropped, without an error being reported; the queue is capped at 1,000; at most 20,000 reactions are
+  growing delays and then dropped, and the number lost is logged; the queue is capped at 1,000; at most 20,000 reactions are
   recorded per session; nothing delays or breaks the service. Without the `POSTHOG_TOKEN` secret nothing is sent (QA, tests).
 - **Plain addresses** (owner, 2026-12-27): the site's router moves from `/#/start/CODE` to `/start/CODE`, so the server sees which
   page is loaded. Old links and QR codes are forwarded in the browser and count as `home`. The presenter app's QR code and links
@@ -57,7 +58,7 @@ Cloudflare monitors, Bot Fight Mode off, Network Error Logging off: `2026-12-27-
 App Privacy answers (now also Coarse Location) and store description change **before** collection starts.
 
 ## Limits
-Visitor counts are per day: a returning visitor is new the next day, people sharing an address and browser count once, and
+A reload is a new participant. A session never ended is recorded at 30 days. Visitor counts are per day: a returning visitor is new the next day, people sharing an address and browser count once, and
 PostHog's bot detection does not run in this mode (we mark bots ourselves). Time on page and bounce rate mean little, since
 moving within the site does not reach the server. A scripted flood can use up the month's events (collection stops, the service does not; the account has no card or a billing limit of 0, else it is charged). Running app installs are best read from the `update_check` download total: a normal build checks GitHub, not us. No comparison beyond retention. Data
 leaves Cloudflare. `video_played` is approximate. Bots are included, marked `device: bot` where recognised.
@@ -70,8 +71,8 @@ PostHog with server-side events (chosen); Analytics Engine plus Basin (charts fo
 
 ## Tried (2026-12-27 and 28, synthetic data)
 26,951 events to an EU project, a nine-chart dashboard, re-sent events not counted twice. `posthog-node` 6.13.5 from a local
-Worker and Durable Object: arrives, sends on its own timer, adds only `$lib`, `$lib_version`, `$is_server`, `$geoip_disable`;
-against a server answering 503 or hanging it retries, drops and goes quiet, and the final send does not delay the answer.
+Worker and Durable Object: arrives, sends on its own timer (only without the `waitUntil` option, which sends per event), adds only `$lib`, `$lib_version`, `$is_server`, `$geoip_disable`;
+against a server answering 503 or hanging it retries, drops, reports it to an `error` listener and goes quiet, and the final send does not delay the answer.
 Cookieless mode: one visitor ID per address and browser across pages, IP and browser string not stored, a country set by us
 kept. Weekly retention of made-up installs is correct with person profiles off.
 Not tried: a deployed Worker (Task 6 does, on QA), and PostHog's web analytics

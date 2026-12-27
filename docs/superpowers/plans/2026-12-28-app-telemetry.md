@@ -16,7 +16,7 @@
 - Switching off in Settings stops sending at once and deletes the install ID and anything queued.
 - Events and properties exactly as in the catalogue; every value from a fixed set or a number. No free text, paths, codes, names or log text.
 - Sending never blocks or delays the UI, is never retried across restarts and shows no error.
-- Copy, exact. Title: `Help improve plodo?` Body: `plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation. No names, session codes or anything you type. The data is stored in the EU by PostHog, and you can switch this off in Settings.` Buttons: `No, thanks`, `Share usage data`. Link: `Privacy policy`. Settings row: `Share usage data`.
+- Copy, exact. Title: `Help improve plodo?` Body: `plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, which is also linked to the sessions you start and their statistics. No names, session codes or anything you type. The data is stored in the EU by PostHog, and you can switch this off in Settings.` Buttons: `No, thanks`, `Share usage data`. Link: `Privacy policy`. Settings row: `Share usage data`.
 - CVI, layout and local checks per `CLAUDE.md`: this is the one place two buttons carry equal weight (both tinted chips; no primary).
 
 ## Review Focus
@@ -35,19 +35,23 @@
 **Produces:** `enum Share { Unasked, No, Yes }` (in `State` and `Restored`); `Intent::AnswerShare(bool)`, `Intent::SetShare(bool)`; `enum AppEvent` with one variant per catalogue row and typed fields (no `String`); `AppEffect::Telemetry(AppEvent)`, `AppEffect::ForgetInstall`.
 
 **Rules:**
-- A question page follows the tour's last page, and `Skip` goes to it instead of leaving. Showing it stores `No` (so closing the window is a no and it is not asked again); `AnswerShare` replaces it.
-- With `tour_seen` but `Unasked` (an install from before this), the page is shown once at the next start without a saved session.
-- `tour_done` is kept in memory while `Unasked` and emitted after a yes; dropped on a no. Tour drop-off therefore covers those who said yes.
-- Events are emitted only while `Yes`, from the places named in the catalogue.
+- A question page follows the tour's last page, only while `Unasked` (a replay from Settings never asks again or changes the answer).
+- `Skip` and closing the window are the same intent today (`EndTour`, `screens/tour.rs` and `on_close_request` in `app.rs`): split them. `Skip` goes to the question. Closing on an ordinary tour page leaves it unanswered and unasked, so it is asked at a later start.
+- Showing the question **saves** `No` (closing on it is a no, not asked again) while the state stays `Unasked` until the person answers or closes, so that held events survive.
+- Not a new installation and still `Unasked` (including installs from before the tour existed, where `tour_seen` is false): the page is shown once at the next start without a saved session.
+- `app_opened` and `tour_done` are held in memory while `Unasked`, emitted after a yes, dropped on a no. Without that, the first day is missing from retention.
+- `app_opened`: after both `Restored` and `DisplaysChanged`, and again on the first tick of each new UTC day (the app stays running with its window closed).
+- Events are emitted only while `Yes`. Links are opened by the view today (`tx.open_url`, `.href`): add `Intent::OpenLink(Link)` and use it in `screens/{mod,setup,settings,tour}.rs`. The updater is its own state machine (`plodo-app/src/update.rs`): it reports with `Intent::UpdateOutcome(..)`, so the consent check stays in the core.
+- `failed` with `what: stream` only on connected → retrying.
 
-- [ ] **Step 1: Failing tests:** `nothing_is_emitted_without_a_yes` (drive a whole talk: no `Telemetry` effect for `Unasked` and `No`); `skip_still_asks`; `closing_on_the_question_is_a_no`; `an_old_install_is_asked_once_and_not_during_a_session`; `a_yes_emits_the_held_tour_outcome`; `switching_off_forgets`; one test per catalogue row with its exact values.
+- [ ] **Step 1: Failing tests:** `nothing_is_emitted_without_a_yes` (drive a whole talk: no `Telemetry` effect for `Unasked` and `No`); `skip_still_asks`; `closing_on_the_question_is_a_no`; `closing_the_tour_is_not_an_answer`; `a_replay_keeps_the_answer`; `an_old_install_is_asked_once_and_not_during_a_session` (with and without `tour_seen`); `a_yes_emits_the_held_events`; `a_new_day_opens_again`; `an_offline_stream_fails_once`; `switching_off_forgets`; one test per catalogue row with its exact values.
 - [ ] **Step 2:** `cargo test -p plodo-core` fails. **Step 3: Implement.** **Step 4:** Passes; clippy, fmt. **Commit** `App: ask to share usage data`.
 
 ---
 
 ### Task 2: The screens
 
-**Files:** Modify `presenter/crates/plodo-ui/src/screens/{tour,settings,tests}.rs`, `presenter/crates/plodo-app/src/scenes.rs`.
+**Files:** Modify `presenter/crates/plodo-ui/src/screens/{mod,setup,tour,settings,tests}.rs`, `presenter/crates/plodo-app/src/{app,scenes}.rs`.
 
 - [ ] **Step 1: Failing tests:** the question page has the exact copy, two buttons of the same style and the privacy link; Settings has the switch, off unless `Yes`.
 - [ ] **Step 2:** Fails. **Step 3: Implement** (a grouped card row in Settings). **Step 4:** Passes; render the question and Settings in light and dark (`ci/render-scenes.sh`) and look at them. **Commit** `App: the question and its switch`.
@@ -56,14 +60,15 @@
 
 ### Task 3: Sending
 
-**Files:** Create `presenter/crates/plodo-api/src/telemetry.rs`; modify `plodo-api/src/{lib,rest}.rs`, `plodo-app/src/{effects,net,persist,update,app}.rs`.
+**Files:** Create `presenter/crates/plodo-api/src/telemetry.rs`; modify `plodo-api/src/{lib,rest,driver}.rs`, `plodo-app/src/{effects,net,persist,update,app}.rs`.
 
 **Produces:** `POST {api}/v1/app/events` with `{ "install": uuid, "app_version", "os": "macos|windows|linux", "os_version": "major.minor", "channel": "direct|store", "events": [{ "name", "props", "at" }] }`, `X-App-Version`; `X-Install-Id` on session creation while sharing.
 
 **Rules:**
 - Install ID: a random UUID made at the yes, kept in preferences with the answer (`persist.rs` `KEYS`/`OWNED`), removed on a no.
 - `channel` = `store` when built without `self-update`.
-- A bounded queue in memory (100), sent at most every 30 s and once at quit with a 2 s limit; a failed send is dropped.
+- `RestClient` is built once at start: the install ID it sends must be settable and clearable while running.
+- A bounded queue in memory (100), at most 50 events per request, sent at most every 30 s and once at quit with a 2 s limit; a failed send is dropped.
 
 - [ ] **Step 1: Failing tests** with a local test server: body and headers; `no_request_without_a_yes`; `no_install_id_header_without_a_yes`; `a_500_changes_nothing`; `switching_off_drops_the_queue`; the preferences round trip.
 - [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** `cargo test -p plodo-api -p plodo-app`, clippy, fmt. **Commit** `App: send usage events`.
@@ -76,7 +81,7 @@
 
 **Rules:**
 - `POST /v1/app/events`: JSON, at most 16 KB and 50 events, rate limited per address; unknown names, properties or values are dropped, a malformed envelope is 400, otherwise 204. The install ID must be a UUID. Forwarded with the server plan's client; distinct id = install ID, `$process_person_profile: false`, `$geoip_country_code` from Cloudflare. `at` older than a day or in the future is replaced by now.
-- Create with a UUID in `X-Install-Id` adds `install` to `session_created`, `session_started` and `session_ended` only.
+- Create with a UUID in `X-Install-Id` adds `install` to `session_created`, `session_started` and `session_ended` only. The session object's `analytics` table gets an `install` column; rows stored before this deploy have none and must still work.
 - Forged events can only add noise within the listed values; say so in `docs/web/SECURITY.md`.
 
 - [ ] **Step 1: Failing tests:** `only_listed_values_pass` (free text in every field), `limits`, `install_id_only_on_presenter_events`, `posthog_down_answers_204`.
@@ -88,7 +93,8 @@
 
 **Files:** `web/src/client/views/PrivacyPolicy.vue`, `web/src/client/components/Faq.vue`, `docs/presenter/STORE-LISTING.md`, `docs/web/ANALYTICS.md`.
 
-- [ ] **Step 1:** Policy: a section `Usage data from the app (only if you say yes)` with the catalogue's content in plain words, legal basis consent (GDPR article 6(1)(a)), withdrawal by the Settings switch, one year, PostHog.
+- [ ] **Step 1:** Policy: a section `Usage data from the app (only if you say yes)` with the catalogue's content in plain words, including the country and that the ID is linked to the sessions started and their statistics, legal basis consent (GDPR article 6(1)(a)), withdrawal by the Settings switch, one year, PostHog.
+- [ ] **Step 1a:** Also rewrite what the server plan's copy says about identifiers (`In short`: "no identifier that follows you beyond one session or one day", and the random numbers under `Usage statistics`): both are false for someone who says yes. Re-check the FAQ answer.
 - [ ] **Step 2:** A yes-switch cannot remove what was already sent. Verify in PostHog's documentation and on test data **how events of one distinct id are deleted without person profiles**; write the route into the policy (Settings shows the install ID for such a request). Do not release without a route that was tried.
 - [ ] **Step 3 (owner):** Have the question and policy wording checked. App Privacy answers and store texts.
 - [ ] **Step 4:** Independent review of the branch.
