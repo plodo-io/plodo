@@ -23,7 +23,7 @@
 - Days are UTC `YYYY-MM-DD`.
 - `plodo-stats` has no static assets, no JavaScript in its page, `workers_dev` and `preview_urls` false, and answers 403 unless Access ran for it and for the owner.
 - CI tokens get no D1 or analytics permission.
-- From Cloudflare's analytics only counts by fixed host, status and day: never IP, user agent, referrer, country or a list of paths.
+- From Cloudflare's analytics only counts by fixed host, status and day: never IP, user agent, referrer, country or a list of paths, and never a `logs.` or `rum` dataset.
 - Local checks only, per `CLAUDE.md`: `npm run typecheck` and the test files touched, from `web/`.
 
 ## Review Focus
@@ -149,7 +149,7 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 - A dim is built only from a listed host, a numeric status, or a status matching `^[A-Za-z]+$`; other rows are dropped.
 - For each query that succeeds with at least one row: in one `batch`, delete that metric's rows for the 29 days and insert the new ones (sampled answers differ between runs, so an upsert would mix them). A failed or empty answer leaves the metric as it was; the others still run.
 
-- [ ] **Step 1: Failing tests** with a fake binding: rows become the metrics and dims of the table; running twice with the same answer gives the same values; a dim missing from the second answer is gone; an empty answer keeps the old rows; a rejected query leaves old rows and stores the rest; an unlisted host or a status like `<x>` is dropped; no query text contains `clientIP`, `userAgent`, `Referer`, `Country`, or groups by path.
+- [ ] **Step 1: Failing tests** with a fake binding: rows become the metrics and dims of the table; running twice with the same answer gives the same values; a dim missing from the second answer is gone; an empty answer keeps the old rows; a rejected query leaves old rows and stores the rest; an unlisted host or a status like `<x>` is dropped; no query text contains `clientIP`, `userAgent`, `Referer`, `Country`, `logs.` or `rum`, or groups by path.
 - [ ] **Step 2:** The file fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass.
 - [ ] **Step 5:** Run `collectMetrics` once by hand with `wrangler dev` on a config copy with `"analytics": { "binding": "ANALYTICS_SQL", "remote": true }` and local D1 (reads the real account, writes locally); every metric has rows.
 - [ ] **Step 6: Commit** `Stats: copy Cloudflare's traffic and Worker figures`.
@@ -218,5 +218,5 @@ Rebase on `master` with PR #109 first.
 - [ ] **Step 9:** Independent review of the whole branch by a fresh agent (a release-process change, per `CLAUDE.md`).
 - [ ] **Step 10 (owner):** Open the pull request and merge. Before approving production, run one session against QA and see it with `npx wrangler d1 execute DB --remote --env staging --command "SELECT * FROM daily"`.
 - [ ] **Step 11 (owner):** Approve production; the next morning the page shows downloads, traffic and sessions.
-- [ ] **Step 12 (owner):** One zone rate limiting rule, path `/v1/sessions` or `/v1/sessions/`, 10 requests per 10 s per IP; a budget alert; two-factor sign-in on the account.
+- [ ] **Step 12 (owner):** One zone rate limiting rule, path `/v1/sessions` or `/v1/sessions/`, 10 requests per 10 s per IP; a budget alert; two-factor sign-in on the account; the two monitors in `2026-12-27-cloudflare-products.md`.
 - [ ] **Step 13 (owner):** Before the app is released to the public: enter the new description sentence in App Store Connect and the Microsoft Store listing.

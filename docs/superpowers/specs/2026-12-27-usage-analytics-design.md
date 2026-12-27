@@ -66,6 +66,8 @@ measured without an opt-in, which is not part of this work.
 Store installs stay in the Microsoft and Apple dashboards. Also on the stats page, copied daily from Cloudflare's own analytics:
 
 ## Cloudflare metrics
+The product-by-product assessment is in `2026-12-27-cloudflare-products.md`.
+
 | metric | dim | from |
 |---|---|---|
 | `cf_front` | | `events.httpRequests`: visitor requests for `/` on `www.plodo.io` answered 200 or 304 (page loads, bots included; not people) |
@@ -144,7 +146,7 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 | Attacker text reaches totals | Reaction and option dims only from the fixed list or `other` | Tests |
 | Flood inflates cost | Junk that never connects writes nothing; a session flushes at most once a minute; zone rule | See below |
 | Leaked CI token | Today's token can overwrite any Worker in the account, bind D1 to it, or move `stats.plodo.io` to a Worker without Access; the `qa` environment has no reviewer. Replace it with per-Worker tokens (QA: `plodo-web-staging` only; production: `plodo-web`, `plodo-stats`), plus Workers Routes on the zone, which stays zone-wide | Owner set-up; a QA deploy and a production deploy |
-| The analytics binding reads the whole account's analytics | Only the stats Worker has it; its queries are constants filtered to our hosts and Worker | Tests; review |
+| The analytics binding reads the whole account: other sites' figures, and Worker logs with URLs and IP addresses | Only the stats Worker has it; its queries are constants filtered to our hosts and Worker, never `logs.` or `rum` datasets | Tests; review |
 | Owner's Cloudflare account taken over | Outside this work: two-factor sign-in on the account | Owner |
 | Email address in a public repository | `OWNER_EMAIL` and `ACCESS_AUD` are secrets, not config | Review |
 | Address in logs | Stats Worker: invocation logs off; it logs no identity | Config test |
