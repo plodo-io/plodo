@@ -16,7 +16,7 @@ small cron-only Worker adds GitHub download totals and Cloudflare's daily figure
 and `npm test` as the baseline. Steps marked **(owner)** change an account or a store: ask first.
 
 ## Global Constraints
-- No change under `presenter/`. No new header, cookie or storage from the app or `web/src/client`. The one new request path is `/go/*`
+- Changes under `presenter/` are only the addresses in Task 3a. No new header, cookie or storage from the app or `web/src/client`. The one new request path is `/go/*`
   (download buttons).
 - Never in an event or a log: IP address, user-agent string, full referrer or URL, session code, audience id, free-text option.
 - Analytics never delays, fails or changes a response: sending runs after it (`ctx.waitUntil` or a timer) and never throws.
@@ -87,6 +87,23 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 ---
 
+### Task 3a: Plain addresses (before Task 3)
+
+**Files:** Modify `web/src/client/router/index.ts`, `web/src/client/main.ts`, `web/src/client/{App.vue,components/TopBar.vue,components/Faq.vue,views/Terms.vue}`, `web/wrangler.jsonc`, `web/test/client/{router,direct-link}.test.ts`, `presenter/crates/plodo-core/src/app/{mod,strings}.rs`, `presenter/crates/plodo-app/src/qr.rs` (tests), `docs/legal/EULA.md`, `docs/presenter/{RELEASING,STORE-LISTING}.md`.
+
+**Rules:**
+- `createAppRouter` defaults to `createWebHistory()`. In `main.ts`, before the router is created: if `location.hash` starts with `#/`, `history.replaceState(null, "", location.hash.slice(1))`.
+- No `href="#/…"` remains. Links that stay in the tab use `RouterLink` (no full reload); the footer links that open a new tab keep `target="_blank"`. The `scrollTo` links keep `@click.prevent` with `href="/start"`. `data-scroll` links in `Faq.vue` still scroll.
+- `run_worker_first` (top level) gains `"/", "/privacy", "/terms", "/start", "/start/*", "/session", "/session/*"`.
+- Presenter: the join link is `{site}/start/{id}`; `SETUP_TERMS_URL` and `SETTINGS_PRIVACY_URL` lose the `#/`. Docs likewise.
+- **Order:** the site is in production before an app build with the new address is released (the old site ignores the path).
+
+- [ ] **Step 1: Failing tests:** `an_old_hash_link_is_forwarded` (`#/start/ABC-DEF` ends on `/start/ABC-DEF` with the code filled in); `direct-link.test.ts` expects `/start`, `/privacy`, `/terms`; the join URL test in `plodo-core` expects `/start/{id}`.
+- [ ] **Step 2:** They fail. **Step 3: Implement.** **Step 4:** `npm run test:client`, typecheck, `cargo test -p plodo-core`, `cargo test -p plodo-app`, `cargo fmt`. `git grep '#/'` shows only the forwarding code, its test and release-note text.
+- [ ] **Step 5:** `npm run dev`: join a session by `/start/CODE`, reload `/session/CODE`, follow an old `#/` link, use every footer and top bar link. **Commit** `Site: plain addresses`.
+
+---
+
 ### Task 3: Site events
 
 **Files:** Create `web/src/worker/site-events.ts`, `web/test/worker/site-events.test.ts`, extend `web/test/client/download-buttons.test.ts`; modify `web/src/worker/index.ts` (`route`), `web/wrangler.jsonc`, `web/src/client/components/DownloadButtons.vue`, `web/vite.config.ts` only if `/go` is not reached in `npm run dev`.
@@ -94,15 +111,15 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 **Produces:** `track(env: Env, ctx: ExecutionContext, name: string, properties: Record<string, unknown>): void` (distinct id and uuid random per call); `goTo(target: "macos"|"windows", env: Env, ctx: ExecutionContext): Promise<Response>`.
 
 **Rules:**
-- `run_worker_first` top level gains `"/"` and `"/go/*"` (staging already runs first).
-- `page_load`: `GET` of path `/` whose `Accept` includes `text/html`; properties = `requestContext`. The asset response is returned unchanged.
+- `run_worker_first` top level also gains `"/go/*"` (the page paths are added by Task 3a; staging already runs first).
+- `page_load`: a `GET` whose `Accept` includes `text/html` for `/` or `/start` (`page: "home"`), `/start/<code>` (`"join"`), `/session` and `/session/<code>` (`"session"`), `/privacy`, `/terms`; properties = `requestContext` and `page`. The path itself is never sent. The asset response is returned unchanged.
 - `GET /go/macos|windows`: the matching `path` from `appLatest`'s answer, `302` with `cache-control: no-store`; if unavailable, `302` to `https://github.com/${RELEASE_REPO}/releases`. Records `download_click` (`target`, `country`, `device`, `os`, `referrer_host`; here the referrer is our own site and so absent, which is expected). Other `/go/` paths are 404.
 - `video_played`: a `GET` under `/media/` ending `.mp4` whose `Range` is exactly `bytes=0-` or `bytes=0-1`.
 - `latest_requested`: `from` = `site` if the request has `Origin` or `Sec-Fetch-Mode`, else `app`.
 - The download buttons link to `/go/macos` and `/go/windows`; their order and text are unchanged.
-- A config test asserts `"/"` and `"/go/*"` are in `run_worker_first` (the Worker tests bypass the asset router, so nothing else would notice), and the QA and production smoke tests in `web-deploy.yml` check that `/go/macos` answers 302.
+- A config test asserts the page paths and `"/go/*"` are in `run_worker_first` (the Worker tests bypass the asset router, so nothing else would notice), and the QA and production smoke tests in `web-deploy.yml` check that `/go/macos` answers 302.
 
-- [ ] **Step 1: Failing tests:** `a_page_load_is_recorded_once` (and not for `/favicon.ico` or `Accept: image/*`); `the_query_string_is_not_sent` (only listed `utm_*`); `go_redirects_to_the_release` and `go_falls_back_to_releases`; `video_start_is_recorded_once_per_play` (`bytes=0-` yes, `bytes=100-` no); `latest_from_app_and_site`; `no_token_no_fetch`. Client test: the buttons' `href`s.
+- [ ] **Step 1: Failing tests:** `a_page_load_is_recorded_once` (and not for `/favicon.ico` or `Accept: image/*`); `each_path_gets_its_page` and no batch for `/start/ABC-DEF` or `/session/ABC-DEF` contains `ABC-DEF`; `the_query_string_is_not_sent` (only listed `utm_*`); `go_redirects_to_the_release` and `go_falls_back_to_releases`; `video_start_is_recorded_once_per_play` (`bytes=0-` yes, `bytes=100-` no); `latest_from_app_and_site`; `no_token_no_fetch`. Client test: the buttons' `href`s.
 - [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass; `npm run dev`, load `/`, click a button, play the video. **Commit** `Analytics: page loads, download clicks, video, update checks`.
 
 ---

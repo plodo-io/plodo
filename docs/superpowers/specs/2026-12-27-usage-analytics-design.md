@@ -36,7 +36,7 @@ Every event carries `$geoip_disable` and, for sessions, `session` (a random anal
 | `join` | `participant`, `country`, `device`, `os`, `browser`, `language` | session object |
 | `reaction` | `participant`, `emoji` (listed or `other`) | session object |
 | `session_ended` | `reason` (`host`, `expired`), `duration_seconds` since start, `reactions_dropped`; only for started sessions | session object |
-| `page_load` (`/`) | `country`, `device`, `os`, `browser`, `language`, `referrer_host`, `utm_source`, `utm_medium`, `utm_campaign` | Worker |
+| `page_load` | `page`, `country`, `device`, `os`, `browser`, `language`, `referrer_host`, `utm_source`, `utm_medium`, `utm_campaign` | Worker |
 | `download_click` | `target` (`macos`, `windows`), `country`, `device`, `os`, `referrer_host` | Worker |
 | `video_played` | `country`, `device` | Worker |
 | `latest_requested` | `from` (`app`: an install that cannot update itself asked for a version; `site`: the download buttons loaded), `app_version`, `country` | Worker |
@@ -50,8 +50,11 @@ PostHog's "unique users" means sessions (or single requests), not people.
 - **`plodo-web`:** builds the events. The session object holds them **in memory** and sends a batch every 10 seconds or 200 events;
   a deploy or crash can lose up to 10 seconds. One send runs at a time; a failed batch is retried after a growing delay and dropped after three attempts;
   the buffer is capped; at most 20,000 reactions are recorded per session; nothing delays or breaks the service. Without the `POSTHOG_TOKEN` secret nothing is sent (QA, tests).
-- **The site is hash-routed**, so the server sees only `/`: join, privacy and marketing loads cannot be told apart. Compare with
-  `join`. There are no visitors or visits.
+- **Plain addresses** (owner, 2026-12-27): the site's router moves from `/#/start/CODE` to `/start/CODE`, so the server sees which
+  page is loaded. Old links and QR codes are forwarded in the browser and count as `home`. The presenter app's QR code and links
+  change too; the site ships first. A page load records the page type (`home`, `join`, `session`, `privacy`, `terms`), never the
+  path. The code then appears in Cloudflare's request logs for page loads as well, as it already does for other requests. There are
+  still no visitors or visits. Routing was checked on Cloudflare with a temporary Worker, since deleted.
 - **Download buttons** go through `/go/macos` and `/go/windows`, which redirect to the file. Clicks on GitHub's own pages are not seen.
 - **`plodo-collector`** (new): cron only, no route, no `workers.dev`. Holds the Analytics SQL binding (it reads the whole account,
   so `plodo-web` does not get it). Constant queries, fixed hosts, never `logs.` or `rum`. Event ids are made from day and
