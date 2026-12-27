@@ -50,15 +50,46 @@ To test, no account is needed:
 This is what is on the App Store Connect record (entered 2026-12-27). Name `plodo`, category Productivity, then Business.
 
 - **Subtitle** (30 characters at most): Emoji reactions on your slides
-- **Promotional text:** Your audience taps an emoji on their phone and it floats across your slides. No accounts, and nothing for them to install.
+- **Promotional text:** A talk comes alive when the audience joins in. They tap an emoji on their phone, it floats across your slides, and you can feel how it is going while you speak.
 - **Keywords** (100 at most, no third-party product names): audience,emoji,feedback,presentation,slides,live,reaction,talk,speaker,meeting,event,overlay,qr
 - **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/#/privacy
 
-**Description:** the one above with these differences: a bullet list of the features, "plodo sits in the menu bar and draws on top
-of your slides. Clicks go through to whatever is underneath.", and "plodo is free and open source."
+**Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle):
 
-Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. The *App Privacy* questions
-are answered from the privacy policy, by the owner.
+```text
+A good talk is something you and your audience share. plodo helps you create that connection.
+
+Your audience taps an emoji on their phone, and it floats across your slides for the room to see. Someone sends a heart, others join in, and the energy picks up. Even the quiet ones get to take part.
+
+As the presenter, you get an answer while you are still talking. You see when a story lands and when the room lights up. When you finish, a recap shows how the session went: which reactions you got, how many, and when the biggest moments were.
+
+It works with a room full of people, with an audience on a call, and with both at once.
+
+HOW IT WORKS
+1. Open plodo from the menu bar, pick up to three reactions and start a session.
+2. Show the QR code or the short code to your audience.
+3. They open plodo.io in a browser and start reacting. There is nothing to install and no account to create.
+4. Give your talk. The reactions float over your slides, and your clicks still go to the presentation.
+
+PRESENTING ONLINE
+Share your entire screen, so the people on the call see the reactions too. They are left out if you share a single window.
+
+MAKE IT FIT YOUR SLIDES
+Let the reactions rise from the bottom right, the bottom left, the full width or all sides, on the screen you choose.
+
+WHERE IT CAME FROM
+plodo was first built in 2019. When talks moved online, it became hard to feel any connection with the people on the other end. plodo was made to bring some of it back, and today it is just as much at home in the room.
+
+plodo is free and open source. It has no accounts and no ads, and reactions are not stored. Session codes and request logs are kept briefly.
+
+Contact: hello@thinkability.dk
+```
+
+Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. 
+**App Privacy, as the owner published it (2026-12-27).** Four data types, each *linked to the user's identity* and used for *App
+Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data. This is wider than
+what the service does today (request logs, 7 days), and leaves room for usage totals. The privacy policy does not mention
+analytics yet: update it when usage totals ship.
 
 ### Notes for App Review
 

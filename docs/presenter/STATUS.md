@@ -19,7 +19,8 @@ With the app:
 - 2026-12-20, against the stub, on screens that predate the redesign: the tray opens the window, setup, session and settings work,
   the overlay draws over other apps with click-through, a session resumes after a restart, the reconnect status works.
 - Later: the Dock icon policy in a bundle, the pin over a full-screen test app, the QR picture on the macOS clipboard.
-- `presenter-release` has published v2.0.0 to v2.0.6 (macOS Apple silicon and Windows).
+- Releases v2.0.0 to v2.0.12 are published (macOS Apple silicon and Windows); v2.0.12 (2026-12-27) was the first from the single
+  workflow `presenter.yml`.
 
 ## Never verified
 
@@ -41,8 +42,9 @@ With the app:
   (2026-12-26); Linux without Cantarell falls back to Quicksand for body text.
 - The live test against QA (`plodo-api/tests/live.rs`) is not recorded as run. No workflow runs it: the nightly workflow was removed
   (2026-12-26), and with it the early build against Rune's `dev` branch.
-- The single workflow `presenter.yml` (2026-12-27) replaced `presenter-ci` and `presenter-release`. Not yet run on `master`: the macOS
-  build job, one approval offering the three publish jobs, and `ready` cancelling older runs that wait for approval.
+- The single workflow `presenter.yml` (2026-12-27): the macOS build, signing, approval and publish have run on `master`. Not yet
+  seen: the store jobs, `ready` cancelling an older run that waits for approval, and re-running a failed job after its uploads.
+  GitHub dropped macOS jobs without giving them a runner several times that day.
 - To do by the owner: require the check `presenter ok` on `master`.
 - The restored layout and edge glow at start-up (fixed 2026-12-26: they were dropped when the settings were read before the
   overlay's handler was registered; the saved screen was re-sent by the screen list and was not lost). A debug run on macOS showed
@@ -105,13 +107,13 @@ subject in particular), the role, Microsoft's plug-in signing with `signtool`, t
 and how Smart App Control and SmartScreen treat the signed download. Not looked at either: an update from an unsigned installed
 version to a signed one (the updater's publisher check is off by default, so it should pass).
 
-## Mac App Store (2.0.10 uploaded and tried in TestFlight 2026-12-27, nothing submitted)
+## Mac App Store (2.0.11 submitted for review 2026-12-27)
 
-Preparing the submission (2026-12-27): the listing text, keywords and URLs are entered; the app got a privacy policy link; the site got a contact address. Still open: the overlay over a full-screen slideshow from
-the store build, the rejection message of the old submission, the App Privacy answers, EU trader status, and the developer name
-shown as "Champagne Moments" (Apple has to change it).
+Release is manual. Seen in TestFlight by the owner: the overlay works over a full-screen slideshow. Before releasing: Apple has to
+change the developer name shown in App Store Connect to the company's, and the EU trader status should be checked. After the
+release: the website's link, then `MAC_STORE_PUBLISH`.
 
-Setup: `RELEASING.md`. The owner's list is in the issue "Mac App Store: next steps".
+Setup: `RELEASING.md`. The owner's list is in the issue "Mac App Store: in review; steps to release".
 
 Seen on macOS 27 (Apple silicon), with an **ad hoc signed, sandboxed** store build (sandbox and outgoing connections only)
 against the stub: the window, session setup, a session with live reactions, the overlay window on screen above the normal
@@ -123,10 +125,8 @@ starts on Apple silicon and, for the Intel half, under Rosetta (start only).
 
 Not verified:
 
-- Review by Apple. The CI upload job (`altool` flags included) has not run: the 2.0.10 upload was signed on a developer Mac
+- The result of Apple's review. The CI upload job (`altool` flags included) has not run: the 2.0.10 and 2.0.11 uploads were signed on a developer Mac
   and sent through the App Store Connect API.
-- **The overlay over a full-screen slideshow or another full-screen Space from the sandboxed build**: asked for, not done
-  (the Mac was in use).
 - The menu bar icon's menu and Quit; copying the QR code (the clipboard was left alone); that the browser really opened for a
   link (the app reported no failure).
 - The Intel half on an Intel Mac.
@@ -137,16 +137,28 @@ Chosen without the owner: Intel as well as Apple silicon (Apple allows Apple sil
 Intel; the old Electron app most likely did: its config named no architecture), macOS 13, no "Support plodo" link, the AGPL `LICENSE.txt` left in the bundle, the listing and
 review texts in `STORE-LISTING.md`, no export compliance answer in Info.plist.
 
+## CI configuration still open (recorded 2026-12-27; take it up when Apple's review is done)
+
+The jobs exist in `presenter.yml`; each stays off until its setting is there. Commands: `RELEASING.md`.
+
+| Feature | In place | Still to set | Waits for | Issue |
+|---|---|---|---|---|
+| Mac App Store upload | environment `mac-app-store` (reviewer) and its seven secrets, `MAC_STORE_APPLE_ID` | variable `MAC_STORE_PUBLISH=true` | approval and release of 2.0.11 | #103 |
+| Windows signing | environment `windows-signing`, app registration with federated credential | certificate profile, signer role, the five `AZURE_SIGNING_*` variables | Microsoft's identity validation | #102 |
+| Microsoft Store upload | the `Microsoft Store` job and the package | environment `microsoft-store` (reviewer, master only) with its four secrets, `MS_STORE_PUBLISH=true`; first submission by hand | Partner Center verification | #102 |
+| Required check | the job `presenter ok` | require it on `master` | nothing | |
+
+Done and working: macOS signing and notarization (`MAC_SIGNING`), the GitHub release (`UPDATE_SIGNING_KEY`).
+
 ## Open owner decisions (do not decide for them)
 
-- Apple Developer ID. Today macOS is ad hoc signed; the signing is built and waits for `ci/setup-apple-signing.sh` (owner).
-  Windows signing is chosen (Azure Artifact Signing) and waits for its setup.
-- Mac App Store: whether to open the window at first launch; export compliance (`RELEASING.md`); whether the AGPL text belongs
-  in the Store bundle beside Apple's terms.
+- Windows signing is chosen (Azure Artifact Signing) and waits for Microsoft's validation. macOS downloads are signed and notarized.
+- Mac App Store: whether the AGPL text stays in the Store bundle beside Apple's terms (2.0.11 was submitted with it).
+- Signing the Mac download on Linux (`rcodesign`) to spare a macOS runner: an idea, not tried; the disk image is the unknown.
 - Beta channel: `plodo-beta` does not exist, although a pre-release build would read its feed.
-- Store listings. Microsoft Store: see below. Mac App Store: built, nothing uploaded, see below. `../legal/EULA.md` is a draft for them.
+- Store listings. Microsoft Store: see below. Mac App Store: submitted, see below. `../legal/EULA.md` is a draft for them.
 - Twemoji and Font Awesome attribution sentences differ from the upstream LICENSE files: keep ours or take theirs.
-- Release protection: the branch and tag rulesets are active and `presenter-release` needs a reviewer; immutable releases are off.
+- Release protection: the branch and tag rulesets are active and the environment `presenter-release` needs a reviewer; immutable releases are off.
   Whether the old electron-builder `GH_TOKEN` was revoked is not known.
 - A mirror of the Rune repository and a `cargo vendor` snapshot per release (bus factor of the UI library). Neither exists.
 - Legal: a lawyer's review of `CLA.md`, `BRAND.md`, `docs/legal/` and the privacy policy; a private contact address for the
