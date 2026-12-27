@@ -35,7 +35,7 @@ pub const BAR_TOP: f32 = 8.0;
 const SEGMENT_INSET: f32 = 3.0;
 
 /// Fill of the selected segment in dark appearance (the light one is white).
-pub(crate) const SELECTED_DARK: (u8, u8, u8, u8) = (42, 42, 150, 255);
+pub(crate) const SELECTED_DARK: (u8, u8, u8, u8) = (99, 99, 104, 255);
 
 /// One segment of the control: icon, label and the optional tag; the selected one is a white pill.
 fn tab<S: 'static>(
