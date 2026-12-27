@@ -4,13 +4,14 @@
 
 **Goal:** plodo's server sends one PostHog event per thing that happens, with nothing new stored by the app or the site, and only the download buttons' redirect added.
 
-**Architecture:** `plodo-web` builds events from the requests it already serves; the session object batches its own in memory. A
+**Architecture:** `plodo-web` builds events from the requests it already serves and hands them to `posthog-node`, which batches
+and retries. A
 small cron-only Worker adds GitHub download totals and Cloudflare's daily figures.
 
-**Tech Stack:** Cloudflare Workers, Durable Objects, Cron Triggers, Analytics SQL binding, PostHog capture v1, Vitest with
+**Tech Stack:** Cloudflare Workers, Durable Objects, Cron Triggers, Analytics SQL binding, `posthog-node` (pinned 6.13.5), Vitest with
 `@cloudflare/vitest-plugin`.
 
-**Spec:** `docs/superpowers/specs/2026-12-27-usage-analytics-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-27-usage-analytics-design.md`; events: `docs/superpowers/specs/2026-12-28-usage-events.md`
 
 **Where:** worktree `.claude/worktrees/usage-analytics`, branch `usage-analytics`. First `npm ci` in `web/`, then `npm run typecheck`
 and `npm test` as the baseline. Steps marked **(owner)** change an account or a store: ask first.
@@ -18,7 +19,9 @@ and `npm test` as the baseline. Steps marked **(owner)** change an account or a 
 ## Global Constraints
 - Changes under `presenter/` are only the addresses in Task 3a. No new header, cookie or storage from the app or `web/src/client`. The one new request path is `/go/*`
   (download buttons).
-- Never in an event or a log: IP address, user-agent string, full referrer or URL, session code, audience id, free-text option.
+- Never in an event or a log: full referrer or URL, session code, audience id, free-text option. IP address and user-agent string
+  only as `$ip` and `$raw_user_agent` on cookieless events (`$pageview` for home, privacy, terms; `download_click`;
+  `video_played`), never in a log or on any other event.
 - Analytics never delays, fails or changes a response: sending runs after it (`ctx.waitUntil` or a timer) and never throws.
 - No `POSTHOG_TOKEN`: nothing is sent and no timer is started.
 - The vote path stays synchronous and O(1): no storage write and no fetch per vote.
@@ -29,6 +32,7 @@ and `npm test` as the baseline. Steps marked **(owner)** change an account or a 
 ## Review Focus
 1. PostHog is down, slow, or answers junk: sessions, votes, `DELETE` and pages behave as before (Tasks 1-3).
 2. A session code reaches an event through a path, referrer or query string (Tasks 1, 3).
+2a. An IP address or user-agent string reaches a join, reaction, session or app event (Tasks 1-3).
 3. A hostile header (`Accept-Language`, `utm_*`, `Referer`, `X-App-Version`, a custom option with a name in it) reaches an event as text (Task 1).
 4. The host ends twice, or `DELETE` races the alarm: one `session_ended` (Task 2).
 5. A nightly run is repeated, or one source fails: no double counts, and the failure is visible (Task 4).
@@ -37,15 +41,14 @@ and `npm test` as the baseline. Steps marked **(owner)** change an account or a 
 
 ### Task 1: Events and what a request says
 
-**Files:** Create `web/src/worker/analytics.ts`, `web/src/worker/request-context.ts`, `web/test/worker/analytics.test.ts`; modify `web/src/worker/env.ts` (`POSTHOG_TOKEN?: string`, `POSTHOG_HOST?: string`).
+**Files:** Create `web/src/worker/analytics.ts`, `web/src/worker/request-context.ts`, `web/test/worker/analytics.test.ts`; modify `web/src/worker/env.ts` (`POSTHOG_TOKEN?: string`, `POSTHOG_HOST?: string`), `web/package.json` (`"posthog-node": "6.13.5"`, exact; then `npm run notices`).
 
 **Produces:**
 ```ts
-export interface AnalyticsEvent { event: string; uuid: string; distinct_id: string; timestamp: string; properties: Record<string, unknown> }
-export function makeEvent(name: string, distinctId: string, properties: Record<string, unknown>, at: number, uuid?: string): AnalyticsEvent;
-export function enabled(env: { POSTHOG_TOKEN?: string }): boolean;
-/** Never throws. Returns the events worth sending again. */
-export function send(env: { POSTHOG_TOKEN?: string; POSTHOG_HOST?: string }, events: AnalyticsEvent[], request: { id: string; attempt: number }): Promise<{ unsent: AnalyticsEvent[]; retryAfter?: number }>;
+/** undefined without a token. host = POSTHOG_HOST ?? "https://eu.i.posthog.com". */
+export function createClient(env: { POSTHOG_TOKEN?: string; POSTHOG_HOST?: string }, options?: Partial<PostHogOptions>): PostHog | undefined;
+/** One event from a Worker request, sent after the response. Never throws, never rejects. */
+export function sendNow(env: Env, ctx: ExecutionContext, event: { distinctId: string; event: string; properties: Record<string, unknown>; uuid?: string; timestamp?: Date }): void;
 export function emojiDim(option: string): string;   // compare without U+FE0F; return the listed form, else "other"
 // request-context.ts
 export interface RequestContext { country?: string; device?: "desktop"|"mobile"|"tablet"|"bot"; os?: "windows"|"macos"|"ios"|"android"|"linux"|"other";
@@ -55,13 +58,12 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 ```
 
 **Rules:**
-- `send`: no token or no events → nothing unsent, no fetch. `POST {POSTHOG_HOST ?? "https://eu.i.posthog.com"}/i/v1/analytics/events`, headers `Authorization: Bearer <token>`, `Content-Type: application/json`, `User-Agent: plodo-web`, `PostHog-Sdk-Info: plodo-web/1.0.0`, `PostHog-Request-Id` (random UUID), `PostHog-Attempt: 1`, `PostHog-Request-Timestamp` (now). Body `{ created_at, batch }`; each event gets `options: { process_person_profile: false, disable_skew_correction: true }` and `properties.$geoip_disable: true`. 10 s timeout (`AbortSignal.timeout`).
-- `send(env, events, request: { id: string; attempt: number })`: the caller resends only the `unsent` events, with the same request id and `attempt` + 1.
-- Return all events on a thrown fetch or status 404, 408, 429, 500, 502, 503, 504 (with `Retry-After` in seconds when given: return `{ unsent, retryAfter }`); on 2xx those whose `results[uuid].result` is `retry`; otherwise nothing. A dropped or refused answer logs the status only.
+- Every client: `captureMaxRetries: 2`, `requestTimeout: 10000`, `disableGeoip: true`, no feature flags, no exception capture, no person profiles (`$process_person_profile: false` on every event).
+- `sendNow`: `createClient(env, { flushAt: 1, flushInterval: 0 })`, `capture`, `ctx.waitUntil(client.shutdown())`, all inside `try/catch` with the rejection caught. One client per request.
 - Context: every value from a fixed set or a strict pattern, else absent. `country` = `request.cf.country` matching `^([A-Z]{2}|T1)$`. `language` = primary subtag of the first `Accept-Language`, `^[a-z]{2,3}$`. `referrer_host` = hostname of `Referer` if it parses, matches `^[a-z0-9.-]{1,100}$`, has a dot and a last label containing a letter (never an IP address), and is not `plodo.io` or a subdomain. `utm_*` from the query, `^[A-Za-z0-9_.-]{1,40}$`. `device` is `bot` for crawlers and for `curl` (the deploy smoke tests).
 
-- [ ] **Step 1: Failing tests** (spy on `globalThis.fetch`): `no_token_sends_nothing`; `sends_capture_v1` (URL, headers, body options); `a_failed_fetch_returns_the_events` (throw, 503); `a_400_returns_nothing`; `retry_results_are_returned`; `emojiDim("❤") === "❤️"` and `emojiDim("Anna") === "other"`; context for an iPhone Safari, a Windows Edge and a Googlebot user agent; `hostile_values_are_dropped` (markup in each header and query value, a referrer of `https://www.plodo.io/#/start/ABC-DEF`, `utm_source` with spaces, a referrer of `http://192.168.1.5/`, a `Referer` of `https://www.plodo.io/start/ABC-DEF`) → absent.
-- [ ] **Step 2:** `npx vitest run test/worker/analytics.test.ts` fails. **Step 3: Implement.** **Step 4:** Passes, typecheck passes. **Commit** `Analytics: events and request context`.
+- [ ] **Step 1: Failing tests** against a fake PostHog (spy on `globalThis.fetch`; if the library does not use it, `POSTHOG_HOST` pointing at Miniflare's `outboundService`): `no_token_sends_nothing`; `sends_one_event_after_the_response`; `a_503_or_a_hanging_host_never_rejects`; `adds_nothing_but_lib_properties` (the sent properties are ours plus `$lib`, `$lib_version`, `$is_server`, `$geoip_disable`, `$process_person_profile`); `emojiDim("❤") === "❤️"` and `emojiDim("Anna") === "other"`; context for an iPhone Safari, a Windows Edge and a Googlebot user agent; `hostile_values_are_dropped` (markup in each header and query value, a referrer of `https://www.plodo.io/#/start/ABC-DEF`, `utm_source` with spaces, a referrer of `http://192.168.1.5/`, a `Referer` of `https://www.plodo.io/start/ABC-DEF`) → absent.
+- [ ] **Step 2:** `npx vitest run test/worker/analytics.test.ts` fails. **Step 3: Implement.** **Step 4:** Passes, typecheck passes, `npx wrangler deploy --dry-run` bundles (note the size before and after). **Commit** `Analytics: events and request context`.
 
 ---
 
@@ -69,20 +71,20 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 **Files:** Create `web/src/worker/session-analytics.ts`, `web/test/worker/session-analytics.test.ts`; modify `web/src/worker/session-object.ts`, `web/src/worker/index.ts` (`createSession`, `joinSession`).
 
-**Produces:** `class SessionAnalytics { constructor(sql: SqlStorage, env: Env, waitUntil: (p: Promise<unknown>) => void); create(p: { options: string[]; appVersion?: string; country?: string }): void; started(): void; disconnected(): void; join(audienceId: string, context: RequestContext): void; reaction(audienceId: string, option: string): void; ended(reason: "host"|"expired"): void; flush(): void }`
+**Produces:** `class SessionAnalytics { constructor(sql: SqlStorage, env: Env, waitUntil: (p: Promise<unknown>) => void); create(p: { options: string[]; appVersion?: string; country?: string }): void; started(): void; disconnected(): void; join(audienceId: string, context: RequestContext): void; reaction(audienceId: string, option: string): void; refused(): void; ended(reason: "host"|"expired"): void }`
 **Changed:** `SessionObject.create` args gain `appVersion?`, `country?`; `join(audienceId: string, context: RequestContext)`. The Worker makes `audienceId` before calling `join`.
 
 **Rules:**
 - Own table `analytics (id TEXT, salt TEXT, created_at INTEGER, started_at INTEGER)`, one row, created only in `create()`. A session from before this deploy has **no table**: read inside `try/catch` as `live()` does, never create it on a read, and nothing is recorded. The row is created with or without a token. Every public method catches everything. `deleteAll` removes it.
 - `participant` = first 16 hex characters of SHA-256(`salt|audienceId`) with `node:crypto` (synchronous).
 - `started()` at each stream open: the first sets `started_at` and records `session_started`; later ones `session_reconnected`. `disconnected()` from `dropStream` when the last stream goes, not from `terminateAll`.
-- Buffer in memory; waiting plus in-flight events are at most 1000 (drop the oldest waiting, log the number). **One send in flight at a time.** Healthy: flush when 200 wait, else by one `setTimeout` of 10 s started when the buffer becomes non-empty. After a failure the `unsent` events wait apart and **only the timer** may send them, after 10 s then 30 s (or `Retry-After` if longer, at most 60 s), with the same request id; after 3 attempts it is dropped and logged. No timer exists when nothing waits.
+- One client per object, made at the first event: `createClient(env, { flushAt: 200, flushInterval: env.ANALYTICS_FLUSH_MS ?? 10000, maxQueueSize: 1000, waitUntil })`. The library batches, retries, drops the oldest when full and leaves no timer when idle; we write no queue or retry code.
 - At most 20 000 reactions are recorded per session; further ones are counted and sent as `reactions_dropped` on `session_ended`.
 - `join` records nothing when less than a second of the session is left (the Worker then answers 404).
-- `ended()` sets an in-memory `ended` flag synchronously before anything else (two `end()` calls can both reach `terminateAll`); `create()` resets the flag and any cached row. `ended()` records `session_ended` only if `started_at` is set, clears the timer and starts one final promise under `waitUntil` that nothing waits for: (1) await the send in flight; (2) resend any failed events once, with their request id and the next attempt; (3) send the rest, `session_ended` included, with at most one immediate retry; (4) drop what is left. No timer afterwards. Called from `terminateAll` **before its first `await`**: `host` when called from `end()`, `expired` from the alarm at the hard limit; the unactivated deadline records nothing. After it, the object records nothing for that session, and no row is recreated.
-- `join` records only when the session exists; `reaction` only for a vote that returned `ok`, after `broadcast`.
+- `ended()` sets an in-memory `ended` flag synchronously before anything else (two `end()` calls can both reach `terminateAll`); `create()` resets the flag and any cached row. `ended()` records `session_ended` only if `started_at` is set, then `waitUntil(client.flush().catch(() => {}))`, which nothing waits for. Called from `terminateAll` **before its first `await`**: `host` when called from `end()`, `expired` from the alarm at the hard limit; the unactivated deadline records nothing. After it, the object records nothing for that session, and no row is recreated.
+- `join` records only when the session exists; `reaction` only for a vote that returned `ok`, after `broadcast`; `refused()` counts a vote that returned `tooFast`, sent as `votes_refused` on `session_ended`.
 
-- [ ] **Step 1: Failing tests** over HTTP with `helpers.ts`, `env.POSTHOG_TOKEN = "phc_test"`, a `fetch` spy collecting batches, a test override for the 10 s (`env.ANALYTICS_FLUSH_MS`). If the spy does not see the object's fetch, use Miniflare's `outboundService`. Tests: `a_session_from_start_to_end` (create with `["👍","Анна"]`; the API refuses ASCII options and lowercases the rest, stream, two joins, three votes, `DELETE` → one each of created/started/ended, two joins, three reactions, two distinct `participant`s, `emojis` `["👍","other"]`, neither `Анна` nor `анна` in any batch, `reason` `host`); `nothing_identifying_is_sent` (no batch body contains the session code, any audience id, the test IP or `анна`); `ending_twice_sends_one_ended` (concurrent `DELETE`s with a stream that is not read); `a_session_from_before_this_deploy` (drop the table, then stream, join, vote and `DELETE` work); `a_fast_503_does_not_fetch_per_vote`; `gives_up_after_three_attempts`; `reactions_are_capped`; `ending_during_a_send_still_sends_ended` (hold the first fetch open, `DELETE` answers before it is released, then exactly one `session_ended` arrives); `a_reconnect_is_one_start` (close and reopen); `never_presented_has_no_ended`; `posthog_down_changes_nothing` (fetch never resolves: create, stream, vote, `DELETE` answer 200 and the stream gets `terminate`); `the_buffer_is_capped`; `no_token_starts_no_timer`; `no_row_is_recreated_after_the_end`.
+- [ ] **Step 1: Failing tests** over HTTP with `helpers.ts`, `env.POSTHOG_TOKEN = "phc_test"`, a `fetch` spy collecting batches, a test override for the 10 s (`env.ANALYTICS_FLUSH_MS`). If the spy does not see the object's fetch, use Miniflare's `outboundService`. Tests: `a_session_from_start_to_end` (create with `["👍","Анна"]`; the API refuses ASCII options and lowercases the rest, stream, two joins, three votes, `DELETE` → one each of created/started/ended, two joins, three reactions, two distinct `participant`s, `emojis` `["👍","other"]`, neither `Анна` nor `анна` in any batch, `reason` `host`); `nothing_identifying_is_sent` (no batch body contains the session code, any audience id, the test IP or `анна`); `ending_twice_sends_one_ended` (concurrent `DELETE`s with a stream that is not read); `a_session_from_before_this_deploy` (drop the table, then stream, join, vote and `DELETE` work); `a_fast_503_does_not_fetch_per_vote`; `reactions_are_capped`; `refused_votes_are_counted`; `ending_during_a_send_still_sends_ended` (hold the first fetch open, `DELETE` answers before it is released, then exactly one `session_ended` arrives); `a_reconnect_is_one_start` (close and reopen); `never_presented_has_no_ended`; `posthog_down_changes_nothing` (fetch never resolves: create, stream, vote, `DELETE` answer 200 and the stream gets `terminate`); `no_token_makes_no_client`; `no_row_is_recreated_after_the_end`.
 - [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** All of `test/worker` and typecheck pass. **Commit** `Analytics: session events`.
 
 ---
@@ -109,18 +111,20 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 **Files:** Create `web/src/worker/site-events.ts`, `web/test/worker/site-events.test.ts`, extend `web/test/client/download-buttons.test.ts`; modify `web/src/worker/index.ts` (`route`), `web/wrangler.jsonc`, `web/src/client/components/DownloadButtons.vue`, `web/vite.config.ts` only if `/go` is not reached in `npm run dev`.
 
-**Produces:** `track(env: Env, ctx: ExecutionContext, name: string, properties: Record<string, unknown>): void` (distinct id and uuid random per call); `goTo(target: "macos"|"windows", env: Env, ctx: ExecutionContext): Promise<Response>`.
+**Produces:** `track(env, ctx, name, properties): void` (random distinct id per call); `trackVisitor(env, ctx, request, name, page, properties): void` (cookieless); `goTo(target: "macos"|"windows", request, env, ctx): Promise<Response>`.
 
 **Rules:**
 - `run_worker_first` top level also gains `"/go/*"` (the page paths are added by Task 3a; staging already runs first).
-- `page_load`: a `GET` whose `Accept` includes `text/html` for `/` or `/start` (`page: "home"`), `/start/` plus exactly one segment, whatever it holds (`"join"`), `/session` and `/session/` plus one segment (`"session"`); the segment is never read or logged, `/privacy`, `/terms`; properties = `requestContext` and `page`. The path itself is never sent. The asset response is returned unchanged.
-- `GET /go/macos|windows`: the matching `path` from `appLatest`'s answer, `302` with `cache-control: no-store`; if unavailable, `302` to `https://github.com/${RELEASE_REPO}/releases`. Records `download_click` (`target`, `country`, `device`, `os`, `referrer_host`; here the referrer is our own site and so absent, which is expected). Other `/go/` paths are 404.
-- `video_played`: a `GET` under `/media/` ending `.mp4` whose `Range` is exactly `bytes=0-` or `bytes=0-1`.
+- Pages: a `GET` whose `Accept` includes `text/html`. `/`, `/start` (`home`), `/privacy`, `/terms` → `$pageview` with `trackVisitor`. `/start/` plus exactly one segment (`join`), `/session` and `/session/` plus one segment (`session`) → `page_load` with `track`, properties `page` and `requestContext` without `referrer_host` and `utm_*`; the segment is never read or logged. The asset response is returned unchanged.
+- `trackVisitor`: distinct id `$posthog_cookieless`, `$cookieless_mode: true`, `$ip` = `CF-Connecting-IP`, `$raw_user_agent`, `$host: "www.plodo.io"`, `$current_url` and `$pathname` **built from the page type** (`https://www.plodo.io/`, `/privacy`, `/terms`), `$referring_domain` and `$referrer` (`https://<referrer_host>/`) only for an external referrer, `utm_*`, `$geoip_country_code`, `$browser`, `$os`, `$device_type` from `requestContext`. Without an IP or user agent, nothing is sent.
+- `GET /go/macos|windows`: the matching `path` from `appLatest`'s answer, `302` with `cache-control: no-store`; if unavailable, `302` to `https://github.com/${RELEASE_REPO}/releases`. Records `download_click` with `trackVisitor` (page `home`, plus `target`), so that PostHog can join it to that visitor's page view. Other `/go/` paths are 404.
+- `video_played` (`trackVisitor`, page `home`): a `GET` under `/media/` ending `.mp4` whose `Range` is exactly `bytes=0-` or `bytes=0-1`.
+- `join_failed` (`country`, `device`): when `joinSession` answers 404, inside the miss limit; never for 429. `session_create_refused` (`app_version`, `country`): when create answers 400. Both with `track`.
 - `latest_requested`: `from` = `site` if the request has `Origin` or `Sec-Fetch-Mode`, else `app`.
 - The download buttons link to `/go/macos` and `/go/windows`; their order and text are unchanged.
 - A config test asserts the page paths and `"/go/*"` are in `run_worker_first` (the Worker tests bypass the asset router, so nothing else would notice), and the QA and production smoke tests in `web-deploy.yml` check that `/go/macos` answers 302.
 
-- [ ] **Step 1: Failing tests:** `a_page_load_is_recorded_once` (and not for `/favicon.ico` or `Accept: image/*`); `each_path_gets_its_page` and no batch for `/start/ABC-DEF` or `/session/ABC-DEF` contains `ABC-DEF`; `the_query_string_is_not_sent` (only listed `utm_*`); `go_redirects_to_the_release` and `go_falls_back_to_releases`; `video_start_is_recorded_once_per_play` (`bytes=0-` yes, `bytes=100-` no); `latest_from_app_and_site`; `no_token_no_fetch`. Client test: the buttons' `href`s.
+- [ ] **Step 1: Failing tests:** `a_page_load_is_recorded_once` (and not for `/favicon.ico` or `Accept: image/*`); `each_path_gets_its_page`; `only_the_three_pages_and_downloads_carry_ip_and_agent` (join and session pages, `join_failed`, `latest_requested` and every session event have neither); `join_failed_has_no_code`; and no batch for `/start/ABC-DEF` or `/session/ABC-DEF` contains `ABC-DEF`; `the_query_string_is_not_sent` (only listed `utm_*`); `go_redirects_to_the_release` and `go_falls_back_to_releases`; `video_start_is_recorded_once_per_play` (`bytes=0-` yes, `bytes=100-` no); `latest_from_app_and_site`; `no_token_no_fetch`. Client test: the buttons' `href`s.
 - [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass; `npm run dev`, load `/`, click a button, play the video. **Commit** `Analytics: page loads, download clicks, video, update checks`.
 
 ---
@@ -136,7 +140,8 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 - Event uuid = first 32 hex of SHA-256(`day|event|dim values`) written as a UUID; `timestamp` = `<day>T12:00:00.000Z`; `distinct_id` `collector`.
 - Downloads: `GET https://api.github.com/repos/${RELEASE_REPO}/releases?per_page=100` (`User-Agent: plodo-web`, `Accept: application/vnd.github+json`, bearer when set). `.dmg` → `macos_dmg`, `-setup.exe` → `windows_setup`, `.app.zip` → `macos_update`, `windows….zip` → `windows_zip`, `latest.json` → `update_check`, else skipped. One `download_total` per asset per day (yesterday). No recognised asset is a failure.
 - Metrics, for each of the last `DAYS` (default 3) completed UTC days: `front` (`events.httpRequests`, path `/`, host `www.plodo.io`, status 200/304), `requests` (hosts `plodo.io`, `www.plodo.io`, `api.plodo.io` by status class), `errors` (same hosts by status ≥ 400), `worker` (`events.workersInvocations`, `scriptName = 'plodo-web'` by status), `object_calls` (`events.durableObjectsInvocations`, same script). HTTP queries add `requestSource = 'eyeball'`. Group by `toStartOfInterval(timestamp, INTERVAL '1' DAY)`, selected `AS day` and repeated in full in `GROUP BY`; no `ORDER BY`; no account predicate. Rows with an unlisted host or a non-matching status are skipped.
-- Both jobs always run; after both, any failure (a refused query, a source error, events left unsent) is logged with `console.error` and rethrown.
+- Sending: one plain `fetch` per job, `POST {POSTHOG_HOST}/batch/` with `{ api_key, batch }` (not the library, which does not report a refused send; re-sent events with the same uuid were not counted twice on this endpoint). A non-2xx answer is a failure.
+- Both jobs always run; after both, any failure (a refused query, a source error, a refused send) is logged with `console.error` and rethrown.
 
 - [ ] **Step 1: Failing tests** with a fake fetcher and binding: asset names in `docs/presenter/RELEASING.md` map as above; the same run twice gives identical uuids and timestamps; a GitHub 403 still sends metrics and rejects; a rejected query still sends the rest and rejects; no query text contains `clientIP`, `userAgent`, `Referer`, `Country`, `logs.` or `rum`, or groups by path; `the_config_exposes_nothing` (no `routes`, `workers_dev` and `preview_urls` false).
 - [ ] **Step 2:** Fails. **Step 3: Implement.** **Step 4:** Tests and typecheck pass.
@@ -149,13 +154,13 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 **Files:** Modify `web/src/client/views/PrivacyPolicy.vue`, `web/src/client/components/Faq.vue`, `docs/web/{ARCHITECTURE,SECURITY,STATUS}.md`, `docs/presenter/STORE-LISTING.md`; create `docs/web/ANALYTICS.md`.
 
 - [ ] **Step 1: Privacy policy copy (exact).**
-  - "In short": `There are no accounts and no advertising. We record how plodo is used, without names, and no identifier that follows you beyond one session. We do not sell data.`
+  - "In short": `There are no accounts and no advertising. We record how plodo is used, without names, and no identifier that follows you beyond one session or one day. We do not sell data.`
   - Reactions item: `<strong>Reactions.</strong> They are passed on to the presenter's screen. We also record that a reaction was sent, which one and when, with a random number that tells participants apart within that session only.`
-  - New section `Usage statistics`: `To see whether plodo is useful and how to improve it, our server records events: a session created, started, disconnected, reconnected and ended; a join and a reaction; a page load and which kind of page it was (the front page, a join link, a session, the privacy policy or the terms), a click on a download button, a play of the video, and a request for the latest version. Depending on the event it records the time, the country, the kind of device, operating system and browser, the language, the site you came from, campaign tags in the link, the app's version, the reactions a presenter offered, and how long a session lasted and how it ended. A random number links the events of one session, and another tells its participants apart. These records do not contain your IP address, your browser's full description, session codes or anything you type. The one thing added for this is that a download button passes through our server on its way to the file. We also read download figures from GitHub and daily request and error counts from Cloudflare.`
+  - New section `Usage statistics`: `To see whether plodo is useful and how to improve it, our server records events: a session created, started, disconnected, reconnected and ended; a join and a reaction; a page load and which kind of page it was (the front page, a join link, a session, the privacy policy or the terms), a click on a download button, a play of the video, and a request for the latest version. Depending on the event it records the time, the country, the kind of device, operating system and browser, the language, the site you came from, campaign tags in the link, the app's version, the reactions a presenter offered, and how long a session lasted and how it ended. A random number links the events of one session, and another tells its participants apart. These records do not contain your IP address, your browser's full description, session codes or anything you type. To count visitors to the front, privacy and terms pages, their download clicks and video plays, our server also passes your IP address and browser description to PostHog, which turns them, with a key that changes every day, into an anonymous number and does not keep them. We set no cookie, and the number cannot follow you to another day. The one thing added for this is that a download button passes through our server on its way to the file. We also read download figures from GitHub and daily request and error counts from Cloudflare.`
   - `The records are processed for us by PostHog and stored in the EU (Germany) for one year. Our legal basis is our legitimate interest in knowing whether and how the service is used (GDPR article 6(1)(f)). <strong>You may object</strong> by writing to us. The records contain nothing that directly identifies you, so we normally cannot tell which are yours.`
   - Add PostHog wherever the policy lists who processes data, including the section on processing outside the EU.
 - [ ] **Step 2: FAQ copy (exact):** `There are no accounts. The service passes each reaction on to the presenter's app and records how plodo is used, without names. The <a href='/privacy'>privacy policy</a> has the details.`
-- [ ] **Step 3: `ANALYTICS.md`:** the event table, never-sent list, the legitimate-interest assessment (purpose, necessity, balance, safeguards, residual risk in the spec's words), limits of the numbers, how to stop collection (`wrangler secret delete POSTHOG_TOKEN --name plodo-web` and the same for `plodo-collector`; this deploys, so not during an announced talk); filter `session_created` on `app_version` being set and `download_click` on `device` not being `bot`, because the deploy smoke tests create a session and click a download.
+- [ ] **Step 3: `ANALYTICS.md`:** the event table (from the catalogue), never-sent list, the visitor counting, the legitimate-interest assessment (purpose, necessity, balance, safeguards, residual risk in the spec's words), limits of the numbers, how to stop collection (`wrangler secret delete POSTHOG_TOKEN --name plodo-web` and the same for `plodo-collector`; this deploys, so not during an announced talk); filter `session_created` on `app_version` being set and `download_click` on `device` not being `bot`, because the deploy smoke tests create a session and click a download.
 - [ ] **Step 4:** `ARCHITECTURE.md`: the collector, PostHog, the cost. `SECURITY.md`: threats (token leak allows junk events only; the binding reads the whole account; floods use up the event quota; CI token scope), **remove the Bot Fight Mode advice** there and in `STATUS.md` (it injects a script and may block the app's API calls), and limit the zone rate rule to `POST /v1/sessions` (a venue shares one address). `STORE-LISTING.md`: `reactions are not stored` → `reactions are recorded without names`; App Privacy adds Coarse Location; marked "owner enters before release".
 - [ ] **Step 5:** `npm run test:client` and typecheck pass. **Commit** `Privacy: say what is recorded`.
 
@@ -165,7 +170,7 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 
 **Files:** Modify `.github/workflows/web-deploy.yml`, `docs/web/ANALYTICS.md`.
 
-- [ ] **Step 1 (owner):** PostHog: EU project with IP discard on and GeoIP off; no payment card, or a billing limit of 0; sign the processing agreement; two-factor sign-in.
+- [ ] **Step 1 (owner):** PostHog: EU project with IP discard on, GeoIP off and **cookieless tracking on** (Settings → Web analytics); no payment card, or a billing limit of 0; sign the processing agreement; two-factor sign-in.
 - [ ] **Step 2 (owner):** Deploy `plodo-collector` by hand once (a CI token may be refused when creating a Worker), with an uncommitted config copy whose crons are empty. Set its `GITHUB_TOKEN` if wanted.
 - [ ] **Step 3: Workflow.** In `web-ci.yml` add `wrangler deploy --dry-run --config collector/wrangler.json`, so a broken collector fails on the pull request. In `web-deploy.yml`, after "Smoke test production": `jq -e` checks of `collector/wrangler.json` (name, no `routes`, `workers_dev` and `preview_urls` false), then `wrangler deploy --config collector/wrangler.json`. actionlint and shellcheck as in `CLAUDE.md`. **Commit** `CI: deploy the collector`.
 - [ ] **Step 4:** Independent review of the branch by a fresh agent (release-process change).
@@ -174,5 +179,5 @@ export function appVersion(request: Request): string | undefined; // ^\d+\.\d+\.
 - [ ] **Step 6a (owner):** The merge also offers an app release (`presenter.yml`). **Do not approve `presenter-release` or the store jobs until production serves the new site and a `/start/CODE` link has joined a session there.** Once such an app is out, do not roll the site back to before Task 3a: its join links would break.
 - [ ] **Step 7 (owner):** Before collection: App Privacy answers (adds Coarse Location) and the store description.
 - [ ] **Step 8 (owner):** Start collection, not during an announced talk (setting a secret deploys): `npx wrangler secret put POSTHOG_TOKEN --name plodo-web` and `--name plodo-collector`. Backfill once: `npx wrangler deploy --config collector/wrangler.json --var DAYS:29`, wait for one nightly run, then deploy again without `--var`.
-- [ ] **Step 9:** Run one session in production; its events appear in PostHog within a few minutes, with no `$ip` or `$geoip_*` values. Build the dashboard.
+- [ ] **Step 9:** Run one session in production; its events appear in PostHog within a few minutes, with no `$ip` or `$raw_user_agent` values, and the front page view appears in PostHog's Web analytics. Build the dashboard. Remove the GitHub source (it imports commits and issues, which nothing uses).
 - [ ] **Step 10 (owner):** The monitors and Bot Fight Mode off (`2026-12-27-cloudflare-products.md`), Network Error Logging off, the zone rate rule, a budget alert.
