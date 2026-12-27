@@ -137,6 +137,19 @@ Chosen without the owner: Intel as well as Apple silicon (Apple allows Apple sil
 Intel; the old Electron app most likely did: its config named no architecture), macOS 13, no "Support plodo" link, the AGPL `LICENSE.txt` left in the bundle, the listing and
 review texts in `STORE-LISTING.md`, no export compliance answer in Info.plist.
 
+## CI configuration still open (recorded 2026-12-27; take it up when Apple's review is done)
+
+The jobs exist in `presenter.yml`; each stays off until its setting is there. Commands: `RELEASING.md`.
+
+| Feature | In place | Still to set | Waits for | Issue |
+|---|---|---|---|---|
+| Mac App Store upload | environment `mac-app-store` (reviewer) and its seven secrets, `MAC_STORE_APPLE_ID` | variable `MAC_STORE_PUBLISH=true` | approval and release of 2.0.11 | #103 |
+| Windows signing | environment `windows-signing`, app registration with federated credential | certificate profile, signer role, the five `AZURE_SIGNING_*` variables | Microsoft's identity validation | #102 |
+| Microsoft Store upload | the `Microsoft Store` job and the package | environment `microsoft-store` (reviewer, master only) with its four secrets, `MS_STORE_PUBLISH=true`; first submission by hand | Partner Center verification | #102 |
+| Required check | the job `presenter ok` | require it on `master` | nothing | |
+
+Done and working: macOS signing and notarization (`MAC_SIGNING`), the GitHub release (`UPDATE_SIGNING_KEY`).
+
 ## Open owner decisions (do not decide for them)
 
 - Windows signing is chosen (Azure Artifact Signing) and waits for Microsoft's validation. macOS downloads are signed and notarized.
