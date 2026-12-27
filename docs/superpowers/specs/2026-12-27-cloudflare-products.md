@@ -18,6 +18,7 @@ where marked *seen*, against the account.
 | Alerts → Platform notifications, budget alert | Money | Dashboard |
 | Observability: Workers Logs (in use) | Looking into a fault, 7 days | Keep on for `plodo-web`; invocation logs off for `plodo-stats` |
 | WAF rate limiting | One rule on session creation | Zone |
+| Turn **off** Network Error Logging | `www.plodo.io` sends `report-to`/`nel` headers (*seen*), so visitors' browsers report network failures to Cloudflare. We use none of it and the privacy policy does not name it | One zone toggle |
 | Zone HTTP, Worker, D1 and Access dashboards | Detail beyond the page | Nothing to set up |
 
 ## Optional, the owner decides
@@ -25,7 +26,6 @@ where marked *seen*, against the account.
 |---|---|---|
 | Workers Issues on `plodo-web` too | The same for the public service | Occurrences keep request details 7 days, which can include URLs with session codes (the policy's 7 days for request logs). Never add session ids as attributes or connect outside automations |
 | Email Service | A weekly summary by email. Sending to a verified address of the account is free | A sending domain or routing on plodo.io, a binding, a small piece of code |
-| Turn **off** Network Error Logging | `www.plodo.io` sends `report-to`/`nel` headers (*seen*), so visitors' browsers report network failures to Cloudflare. We use none of it and the privacy policy does not name it | One zone toggle |
 
 ## Not now
 | Product | Why |

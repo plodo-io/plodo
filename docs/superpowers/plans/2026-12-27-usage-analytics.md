@@ -145,7 +145,7 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 **Rules:**
 - Metrics and dims as in the spec's "Cloudflare metrics" table. Columns (seen on the account): `timestamp`, `clientRequestHttpHost`, `clientRequestPath`, `edgeResponseStatus`, `requestSource`; `scriptName`, `status`.
-- Each query groups by `toStartOfInterval(timestamp, INTERVAL '1' DAY) AS day` (no `ORDER BY`), with `timestamp >= $start AND timestamp < $end`: start = 00:00 UTC 29 days before today, end = 00:00 today. HTTP queries add `requestSource = 'eyeball'` and the fixed host list; Worker and object queries `scriptName = 'plodo-web'`. No account or zone predicate (the binding adds it).
+- Each query groups by `toStartOfInterval(timestamp, INTERVAL '1' DAY)`, selected `AS day` but repeated in full in `GROUP BY` (grouping by an alias failed on the account; no `ORDER BY`), with `timestamp >= $start AND timestamp < $end`: start = 00:00 UTC 29 days before today, end = 00:00 today. HTTP queries add `requestSource = 'eyeball'` and the fixed host list; Worker and object queries `scriptName = 'plodo-web'`. No account or zone predicate (the binding adds it).
 - A dim is built only from a listed host, a numeric status, or a status matching `^[A-Za-z]+$`; other rows are dropped.
 - For each query that succeeds with at least one row: in one `batch`, delete that metric's rows for the 29 days and insert the new ones (sampled answers differ between runs, so an upsert would mix them). A failed or empty answer leaves the metric as it was; the others still run.
 
@@ -218,5 +218,5 @@ Rebase on `master` with PR #109 first.
 - [ ] **Step 9:** Independent review of the whole branch by a fresh agent (a release-process change, per `CLAUDE.md`).
 - [ ] **Step 10 (owner):** Open the pull request and merge. Before approving production, run one session against QA and see it with `npx wrangler d1 execute DB --remote --env staging --command "SELECT * FROM daily"`.
 - [ ] **Step 11 (owner):** Approve production; the next morning the page shows downloads, traffic and sessions.
-- [ ] **Step 12 (owner):** One zone rate limiting rule, path `/v1/sessions` or `/v1/sessions/`, 10 requests per 10 s per IP; a budget alert; two-factor sign-in on the account; the three monitors in `2026-12-27-cloudflare-products.md`. **Leave Bot Fight Mode off** (and check it is off).
+- [ ] **Step 12 (owner):** One zone rate limiting rule, path `/v1/sessions` or `/v1/sessions/`, 10 requests per 10 s per IP; a budget alert; two-factor sign-in on the account; the three monitors in `2026-12-27-cloudflare-products.md`. **Leave Bot Fight Mode off** (and check it is off). **Turn Network Error Logging off** for the zone (before public release it is either off or named in the privacy policy).
 - [ ] **Step 13 (owner):** Before the app is released to the public: enter the new description sentence in App Store Connect and the Microsoft Store listing.
