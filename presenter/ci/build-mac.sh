@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The macOS release build, as job `build-mac` of presenter.yml runs it and as `ci/preflight.sh` runs it on your own Mac.
-# One script for both, so that a broken build shows before a push.
+# The macOS release build of job `build-mac` (presenter.yml). Slow (release builds): CI's job, not a step of the local loop. It can
+# be run by hand on a Mac to chase a failure.
 #
 #   ci/build-mac.sh download VERSION OUT     the app zip and the dmg of the GitHub release (ad hoc signed)
 #   ci/build-mac.sh store    VERSION OUT     the Mac App Store app, both architectures, sandboxed (ad hoc signed)

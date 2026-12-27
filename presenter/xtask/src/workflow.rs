@@ -38,22 +38,37 @@ fn needs(job: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The job's own `if:`, without the conditions of its steps.
+fn condition(job: &str) -> String {
+    let lines = job.lines().skip_while(|l| !l.starts_with("    if:"));
+    lines
+        .enumerate()
+        .take_while(|(n, l)| *n == 0 || l.starts_with("      "))
+        .map(|(_, l)| l)
+        .collect()
+}
+
 #[test]
 fn macos_jobs_never_run_on_a_pull_request() {
-    for (name, job) in jobs() {
-        if job.contains("runs-on: macos") {
-            // `mac` is false and `mac_sign` is off master on a pull request (see the plan test); the store follows a release.
-            assert!(
-                [
-                    "needs.plan.outputs.mac ==",
-                    "needs.plan.outputs.mac_sign ==",
-                    "needs.publish.result"
-                ]
-                .iter()
-                .any(|gate| job.contains(gate)),
-                "{name} has no gate that keeps it off pull requests"
-            );
-        }
+    // `mac` is false and `mac_sign` is off master on a pull request (see the plan test); the store follows a release.
+    let gates = [
+        ("build-mac", "needs.plan.outputs.mac == 'true'"),
+        ("mac-store", "needs.publish.result == 'success'"),
+        ("sign-mac", "needs.plan.outputs.mac_sign == 'true'"),
+    ];
+    let jobs = jobs();
+    let macos: Vec<&str> = jobs
+        .iter()
+        .filter(|(_, job)| job.contains("macos-latest") || job.contains("runs-on: macos"))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(
+        macos,
+        gates.map(|(name, _)| name),
+        "a macOS job came or went"
+    );
+    for (name, gate) in gates {
+        assert!(condition(&jobs[name]).contains(gate), "{name}: {gate}");
     }
 }
 
