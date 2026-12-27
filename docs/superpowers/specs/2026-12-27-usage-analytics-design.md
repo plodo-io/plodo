@@ -10,6 +10,7 @@ Collect nothing that needs consent. plodo asks for none. Within that, collect as
 field that only statistics would use. The server counts what it does while providing the service, and keeps totals.
 
 **Residual legal risk, stated plainly (not legal advice):**
+- The clearest example is `cf_front`: it is plainly a visitor statistic, read from Cloudflare's existing record.
 - The EDPB reads ePrivacy article 5(3) widely: information an app is programmed to send, HTTP headers and IP addresses can fall in
   scope (Guidelines 2/2023, paras 33, 43, 55). Being in scope "does not systematically mean that consent needs to be collected"
   (para 56): an exemption may apply. The Danish exemption for technically necessary access requires that the information is not used
@@ -106,12 +107,11 @@ Reading the numbers, to be repeated in `ANALYTICS.md`:
 | Keep totals | D1, `eu` | Workers Logs keep 7 days, Analytics Engine 3 months |
 | Count | Our code in the Worker and session object | No product knows what a session or reaction is |
 | Show | **Our one HTML page** | Custom Dashboards read GraphQL datasets, Workers logs and traces, Log Explorer; not D1. Basin has SQL but no viewer |
-| Traffic and Worker figures | Cloudflare's analytics, through the Analytics SQL binding | Nothing to collect ourselves |
+| Traffic and Worker figures | Cloudflare's analytics, through the Analytics SQL binding | Nothing to collect ourselves. Web Analytics would run JavaScript in the visitor's browser: outside the red line |
 | CI access | Per-Worker API tokens | |
 | Sign-in | Access on the Worker (free up to 50 users) | Nothing of our own: no passwords, sessions or token checks to write |
 | Daily job | Cron Trigger | |
 | Flood protection | One zone rate limiting rule, budget alert | Provisioned, no code |
-| Site and API traffic | Zone and Worker metrics (already there) | Web Analytics would run JavaScript in the visitor's browser: outside the red line |
 | Backups | D1 Time Travel; a deleted database can be restored for 7 days | |
 
 Everything runs on Cloudflare. Download figures are read from GitHub's API, where the releases are.
@@ -125,7 +125,7 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 - Counting never changes, delays or breaks the service: writes happen after the response and failures are logged and dropped.
 - A session counts as ended when the host ends it, after 30 minutes with no presenter connected, or at its 30-day limit.
 - A session writes its running counts to D1 at most once a minute. Unwritten counts are kept in the session object's storage
-  within 5 seconds; audience ids never are, so after a quiet gap with no presenter a person can be counted twice.
+  within 5 seconds (with a presenter connected: within one keepalive, 20 s, and when the stream drops); audience ids never are, so after a quiet gap with no presenter a person can be counted twice.
 - **Migrations are applied by hand** (owner, with `wrangler login`), so no CI token gets D1 access. Deploying a Worker with a D1
   binding needs no D1 permission (Cloudflare's roles documentation); the first deploy confirms it for our token.
 - The privacy policy, the FAQ line and collection ship in the same web deploy.
@@ -152,11 +152,13 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 **Accepted:**
 - D1 has no read-only binding that we found, so the page's Worker could write; its code does one SELECT and the daily job's writes.
 - A compromised `plodo-web` could change the totals. They are anonymous and not money.
-- **Cost of a scripted flood (estimate, not measured):** a connected fake session writes about 27 D1 rows at most to start and end,
-  then at most about 11 a minute while requests keep coming. At 20 new sessions a minute, one address can write about 23 million
-  rows a month; 50 million are included on Workers Paid, then $1 per million, so each further address is up to about $23 a month.
-  A budget alert only informs, and spending limits do not cover D1. The off switch is removing the `DB` binding and deploying.
-  On the Free plan the daily row limit stops counting, never the service.
+- **Cost of a scripted flood (estimate from the plan, not measured):** the flood is bounded by request volume, not per address:
+  sessions live up to 30 days and one address can keep many of them active. A fake session writes about 31 D1 rows at most to
+  start and end, and counting then adds up to about one D1 row per vote request, plus the session object's own storage writes
+  (each $1 per million after 50 million on Workers Paid). A budget alert only informs, and spending limits do not cover D1. The
+  off switch is removing the `DB` binding and deploying.
+- **Workers Paid is a condition for shipping this.** On the Free plan, passing the daily Durable Object row limit stops session
+  objects from starting, so counting could help stop sessions. A Durable Objects spending limit, if set, could likewise.
 - A Free zone plan allows **one** rate limiting rule, by path and IP, 10 s window and 10 s block. Use it on `POST /v1/sessions`
   (path rule, with and without a trailing slash; the Worker answers 404 to a create with a trailing slash)
   only: a venue shares one address, so a tight rule on joining would block an audience. This corrects the advice in `SECURITY.md`.
@@ -181,8 +183,9 @@ Everything runs on Cloudflare. Download figures are read from GitHub's API, wher
 | GitHub: 60 unauthenticated requests an hour per IP; assets have `download_count` | [rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), [release assets](https://docs.github.com/en/rest/releases/assets) |
 | The app checks for an update once after each start | `docs/presenter/RELEASING.md`, "How the app updates" |
 | GitHub environment `qa` deploys only from `master` | `gh api repos/plodo-io/plodo/environments/qa/deployment-branch-policies` |
+| Analytics SQL binding, its scope and limits | [Workers binding](https://developers.cloudflare.com/analytics/sql-api/workers-binding/), [limits](https://developers.cloudflare.com/analytics/sql-api/limits/) |
+| Web requests kept 32 days, Worker data 90 | Measured on the account, 2026-12-27 |
 
 **Not verified:** whether Zero Trust is on (turning it on may ask for payment details); the account's Workers plan
 (`ARCHITECTURE.md` assumes Paid); that a CI token can deploy the second Worker and its analytics binding; per-Worker tokens;
 which rule operators a Free zone offers; how often GitHub refuses requests from Workers.
-plan (`ARCHITECTURE.md` assumes Paid); the CI deploy of a second Worker.
