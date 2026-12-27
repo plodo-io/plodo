@@ -43,7 +43,8 @@ the code. PostHog derives no device, browser, OS or campaign from server events,
   growing delays and then dropped, and the number lost is logged; the queue is capped at 1,000; at most 20,000 reactions are
   recorded per session; nothing delays or breaks the service. Without the `POSTHOG_TOKEN` secret nothing is sent (QA, tests).
 - **Plain addresses** (owner, 2026-12-27): the site's router moves from `/#/start/CODE` to `/start/CODE`, so the server sees which
-  page is loaded. Old links and QR codes are forwarded in the browser and count as `home`. The presenter app's QR code and links
+  page is loaded. **Backward compatible:** old `#/` links and QR codes keep working for a transition period (owner, 2026-12-28): they are
+  forwarded in the browser and count as `home`. The presenter app's QR code and links
   change too; the site ships first. A page load records the page type (`home`, `join`, `session`, `privacy`, `terms`), never the
   path: the address sent to PostHog is built from the type. The code then appears in Cloudflare's request logs for page loads as well, as it already does for other requests. Routing was checked on Cloudflare with a temporary Worker, since deleted.
 - **Download buttons** go through `/go/macos` and `/go/windows`, which redirect to the file. Clicks on GitHub's own pages are not seen.
