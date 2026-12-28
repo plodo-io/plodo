@@ -5,8 +5,8 @@
 // Call `vi.restoreAllMocks()` after each test.
 import { vi } from "vitest";
 
-/** ok: every event accepted. 503: unavailable. hang: never answers. */
-export type Reply = "ok" | "503" | "hang";
+/** ok: every event accepted. 503: unavailable. hang: never answers, until it is aborted. unreachable: the connection fails. */
+export type Reply = "ok" | "503" | "hang" | "unreachable";
 
 export interface SentEvent {
   event: string;
@@ -33,7 +33,8 @@ async function decode(body: unknown, encoding: string | undefined): Promise<stri
   return new Response(new Response(body as BodyInit).body!.pipeThrough(new DecompressionStream("gzip"))).text();
 }
 
-export function fakePostHog(reply: Reply = "ok"): FakePostHog {
+/** With `hold`, a request is recorded at once and answered when that promise resolves. */
+export function fakePostHog(reply: Reply = "ok", hold?: Promise<void>): FakePostHog {
   const realFetch = globalThis.fetch.bind(globalThis);
   const requests: FakePostHog["requests"] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -46,7 +47,11 @@ export function fakePostHog(reply: Reply = "ok"): FakePostHog {
     const headers = new Headers(init?.headers);
     const body = await decode(init?.body, headers.get("content-encoding") ?? undefined);
     requests.push({ url, body });
-    if (reply === "hang") return new Promise<Response>(() => {});
+    await hold;
+    if (reply === "unreachable") throw new TypeError("connection refused");
+    if (reply === "hang") {
+      return new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(new DOMException("aborted", "AbortError"))));
+    }
     if (reply === "503") return new Response("unavailable", { status: 503 });
     const batch = (JSON.parse(body) as { batch: SentEvent[] }).batch;
     return Response.json({ results: Object.fromEntries(batch.map((e) => [e.uuid, { result: "ok" }])) });

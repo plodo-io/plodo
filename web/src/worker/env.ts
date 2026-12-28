@@ -24,6 +24,8 @@ export interface Env {
   POSTHOG_TOKEN?: string;
   /** Default https://eu.i.posthog.com. */
   POSTHOG_HOST?: string;
+  /** Set in tests only: how long a session keeps its events before it sends them (default 10 seconds). */
+  ANALYTICS_FLUSH_MS?: number;
   JWT_SECRET: string;
   JWT_SECRET_PREVIOUS?: string;
 }

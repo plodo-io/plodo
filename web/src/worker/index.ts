@@ -13,6 +13,7 @@ import {
   problem,
   validationProblem,
 } from "./problem";
+import { appVersion, requestContext } from "./request-context";
 import { isJsonContentType, parseOptions, parseVote, readJson } from "./validate";
 
 import type { SessionObject } from "./session-object";
@@ -102,9 +103,10 @@ async function createSession(request: Request, env: Env): Promise<Response> {
   const epoch = crypto.randomUUID();
   const expiresAt = Date.now() + sessionTtlMs(env);
   const lifetime = Math.min(lifetimeSeconds(env), Math.floor(sessionTtlMs(env) / 1000));
+  const origin = { appVersion: appVersion(request), country: requestContext(request).country };
   for (let attempt = 0; attempt < 6; attempt++) {
     const sessionId = generateSessionId();
-    const r = await stubFor(env, sessionId).create({ sessionId, hostId, options: parsed.value, epoch, expiresAt });
+    const r = await stubFor(env, sessionId).create({ sessionId, hostId, options: parsed.value, epoch, expiresAt, ...origin });
     if (r === "exists") continue;
     const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId: hostId, role: "Host", epoch }, lifetime);
     return json({ sessionId, userId: hostId, accessToken: { token, type: "Bearer", expires: lifetime } });
@@ -121,12 +123,12 @@ async function joinSession(request: Request, env: Env, sessionId: string): Promi
   // miss limit because a whole hall can share one address.
   if (!(await env.RL_JOIN.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
   if (!ID_RE.test(sessionId)) return miss();
-  const r = await stubFor(env, sessionId).join();
+  const audienceId = crypto.randomUUID();
+  const r = await stubFor(env, sessionId).join(audienceId, requestContext(request));
   if (r.status !== "ok") return miss();
   // A token never outlives its session.
   const lifetime = Math.min(lifetimeSeconds(env), Math.floor((r.expiresAt - Date.now()) / 1000));
   if (lifetime < 1) return miss();
-  const audienceId = crypto.randomUUID();
   const token = await issueToken(env.JWT_SECRET, { sessionId, audienceId, role: "Audience", epoch: r.epoch }, lifetime);
   return json({ votingOptions: r.options, userId: audienceId, accessToken: { token, type: "Bearer", expires: lifetime } });
 }

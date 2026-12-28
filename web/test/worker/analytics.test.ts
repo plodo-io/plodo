@@ -77,7 +77,7 @@ describe("sendNow", () => {
       await expect(settled()).resolves.toBeDefined();
       expect(posthog.requests, reply).toHaveLength(3);
       // Only the count: no URL, no event, no response text.
-      expect(log.mock.calls, reply).toEqual([["analytics: 1 event(s) lost"]]);
+      expect(log.mock.calls, reply).toEqual([["analytics: at least 1 event(s) lost"]]);
     }
   });
 
@@ -95,6 +95,19 @@ describe("sendNow", () => {
 });
 
 describe("createClient", () => {
+  // The library itself would keep the events of a failed connection and send them again on its timer, for ever.
+  it.each(["hang", "unreachable"] as const)("gives up after three tries when PostHog is down (%s)", async (reply) => {
+    const posthog = fakePostHog(reply);
+    fastTimers();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = createClient(ENV, { flushAt: 200, flushInterval: 1000 })!;
+    client.capture(EVENT);
+    await vi.waitFor(() => expect(log.mock.calls).toEqual([["analytics: at least 1 event(s) lost"]]), 5000);
+    await new Promise((ok) => setTimeout(ok, 50_000)); // half a second: fifty intervals
+    expect(posthog.requests).toHaveLength(3);
+    await client.shutdown();
+  });
+
   it("adds_nothing_but_lib_properties", async () => {
     const posthog = fakePostHog();
     const { ctx, settled } = fakeContext();
