@@ -14,7 +14,7 @@ use plodo_api::config::Endpoints;
 use plodo_api::error::ApiError;
 use plodo_api::latest::fetch_latest;
 use plodo_api::rest::DEFAULT_TIMEOUT;
-use plodo_core::app::State;
+use plodo_core::app::{Intent, State, UpdateOutcome, UpdateStep};
 use plodo_core::channel::{Channel, build_channel};
 use rune::{AppHandle, Tx};
 use rune_update::config::UpdaterConfig;
@@ -28,6 +28,7 @@ use rune_update::transport::{Transport, UreqTransport};
 use rune_update::trust::{SignatureMode, TrustPolicy};
 
 use crate::app::{Install, set_tray_menu, set_tray_update_action};
+use crate::effects::dispatch;
 use crate::log;
 use crate::tray::{self, UpdateMenuState};
 
@@ -383,6 +384,29 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
     (next, acts)
 }
 
+/// What an event says about how updating goes, given the model it meets: a failure, or an answer of the presenter's. A late
+/// event, which [`step`] ignores, says nothing.
+#[must_use]
+fn outcome_of(model: &Model, event: &Event) -> Option<UpdateOutcome> {
+    let answered = |step, accept| UpdateOutcome::Answered { step, accept };
+    match (&model.state, event) {
+        (UpdateState::Checking, Event::CheckFailed { .. }) => Some(UpdateOutcome::CheckFailed),
+        (UpdateState::Available(_), Event::InstallAnswer { accept }) => {
+            Some(answered(UpdateStep::Install, *accept))
+        }
+        (UpdateState::Downloading { .. }, Event::DownloadFailed(_)) => {
+            Some(UpdateOutcome::DownloadFailed)
+        }
+        (UpdateState::ReadyToRestart(_), Event::RestartAnswer { accept }) => {
+            Some(answered(UpdateStep::Restart, *accept))
+        }
+        (UpdateState::ReadyToRestart(_), Event::RestartFailed(_)) => {
+            Some(UpdateOutcome::RestartFailed)
+        }
+        _ => None,
+    }
+}
+
 /// The tray menu's view of a state.
 #[must_use]
 pub fn menu_state(state: &UpdateState) -> UpdateMenuState {
@@ -633,16 +657,20 @@ struct Flow {
 
 static FLOW: OnceLock<Arc<Flow>> = OnceLock::new();
 
-/// Runs one event on the UI thread: step, new tray menu, then the actions.
-fn apply(flow: &Arc<Flow>, event: Event, s: &State, tx: &mut Tx) {
+/// Runs one event on the UI thread: step, new tray menu, the report to the app model, then the actions.
+fn apply(flow: &Arc<Flow>, event: Event, s: &mut State, tx: &mut Tx) {
     let session = s.session().is_some();
-    let (next, actions) = {
+    let (next, actions, outcome) = {
         let mut model = flow.model.lock().unwrap_or_else(|e| e.into_inner());
+        let outcome = outcome_of(&model, &event);
         let (next, actions) = step(&model, event, session);
         model.clone_from(&next);
-        (next, actions)
+        (next, actions, outcome)
     };
     set_tray_menu(&tray::menu_items(Some(&menu_state(&next.state)), VERSION));
+    if let Some(outcome) = outcome {
+        dispatch(s, Intent::UpdateOutcome(outcome), tx);
+    }
     for action in actions {
         run_action(flow, action, tx);
     }
@@ -1057,6 +1085,58 @@ mod tests {
             let (m, a) = step(&idle, ev, false);
             assert_eq!(m, idle);
             assert!(a.is_empty());
+        }
+    }
+
+    #[test]
+    fn update_outcomes_are_reported_once_and_never_for_a_late_event() {
+        let answered = |step, accept| Some(UpdateOutcome::Answered { step, accept });
+        let failed_check = || Event::CheckFailed {
+            reason: "offline".into(),
+            silent: true,
+        };
+        let available = UpdateState::Available("2.1.0".into());
+        let ready = UpdateState::ReadyToRestart("2.1.0".into());
+        let cases = [
+            (
+                UpdateState::Checking,
+                failed_check(),
+                Some(UpdateOutcome::CheckFailed),
+            ),
+            (
+                available.clone(),
+                Event::InstallAnswer { accept: true },
+                answered(UpdateStep::Install, true),
+            ),
+            (
+                available,
+                Event::InstallAnswer { accept: false },
+                answered(UpdateStep::Install, false),
+            ),
+            (
+                downloading(),
+                Event::DownloadFailed("disk full".into()),
+                Some(UpdateOutcome::DownloadFailed),
+            ),
+            (
+                ready.clone(),
+                Event::RestartAnswer { accept: false },
+                answered(UpdateStep::Restart, false),
+            ),
+            (
+                ready,
+                Event::RestartFailed("busy".into()),
+                Some(UpdateOutcome::RestartFailed),
+            ),
+            (UpdateState::Checking, found("2.1.0", false), None),
+        ];
+        for (state, event, want) in cases {
+            assert_eq!(outcome_of(&model(state), &event), want, "{event:?}");
+            assert_eq!(
+                outcome_of(&model(UpdateState::Idle), &event),
+                None,
+                "late: {event:?}"
+            );
         }
     }
 

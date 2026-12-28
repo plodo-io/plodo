@@ -57,7 +57,8 @@ pub fn register(group: Group, handler: Handler) {
     REGISTRY.with(|r| *r.borrow_mut().slot(group) = Some(handler));
 }
 
-/// The group an effect goes to; `None` for the two the dispatcher carries out itself.
+/// The group an effect goes to; `None` for those the dispatcher carries out itself, and for the usage data, which nothing
+/// sends yet.
 pub fn group_of(effect: &AppEffect) -> Option<Group> {
     match effect {
         AppEffect::Net(_) | AppEffect::StartRetryTimer { .. } | AppEffect::CancelRetryTimer => {
@@ -68,7 +69,9 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
         AppEffect::CopyText(_)
         | AppEffect::CopyJoinQr(_)
         | AppEffect::OpenUrl(_)
-        | AppEffect::ShowTourWindow => None,
+        | AppEffect::ShowTourWindow
+        | AppEffect::Telemetry(_)
+        | AppEffect::ForgetInstall => None,
     }
 }
 

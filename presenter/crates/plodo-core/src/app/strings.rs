@@ -68,6 +68,9 @@ pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/n
 pub const SETTINGS_PRIVACY_LINK: &str = "Privacy policy";
 /// Target of [`SETTINGS_PRIVACY_LINK`].
 pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/privacy";
+/// The attributions and licence texts of everything the app contains.
+pub const SETTINGS_LICENCES_URL: &str =
+    "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.
@@ -175,3 +178,12 @@ pub const SETTINGS_TOUR_TOOLTIP: &str = "What plodo does and where to find it";
 pub const TOUR_WHERE_CLICK: &str = "Click here";
 pub const TOUR_SUPPORT_TITLE: &str = "Free and open source";
 pub const TOUR_SUPPORT_TEXT: &str = "If plodo helps your talks, you can support its development.";
+
+// --- The question about usage data, after the tour ---
+pub const QUESTION_TITLE: &str = "Help improve plodo?";
+pub const QUESTION_TEXT: &str = "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, which is also linked to the sessions you start and their statistics. No names, session codes or anything you type. The data is stored in the EU by PostHog, and you can switch this off in Settings.";
+pub const QUESTION_NO: &str = "No, thanks";
+pub const QUESTION_YES: &str = "Share usage data";
+/// Tooltips of the two answers. The wording is ours.
+pub const QUESTION_NO_TOOLTIP: &str = "Nothing is sent";
+pub const QUESTION_YES_TOOLTIP: &str = "You can switch this off in Settings";

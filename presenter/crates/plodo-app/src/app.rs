@@ -258,6 +258,8 @@ fn window_shown(shown: bool) {
     // After a restart the pin is restored before there is a window, and opening it changes no icon.
     if shown && let Some(app) = APP.get() {
         reapply_pin(app.clone());
+        // The hourly clock stands still while the machine sleeps: whoever opens the window is here today.
+        app.update(tell_time);
     }
 }
 
@@ -271,7 +273,8 @@ pub(crate) fn model_changed(s: &State) {
 
 /// Close hides the window: with `keep_running` the app stays.
 fn on_close_request(s: &mut State, tx: &mut Tx) -> CloseResponse {
-    // Closing the window leaves the tour; hiding it from the tray does not, so that "click the icon" can be tried.
+    // Closing the window leaves the tour, and on the question about usage data it is a no; hiding it from the tray does not, so
+    // that "click the icon" can be tried.
     if s.tour.is_some() {
         dispatch(s, Intent::EndTour, tx);
     }
@@ -319,6 +322,32 @@ pub(crate) fn show_tour_window() {
         log::warn(&format!("could not reveal the tour: {e}"));
         app.update(reveal_tour);
     }
+}
+
+/// How often the app model is told the time.
+const CLOCK_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Tells the app model the time, so that it notices a new day: also with the window closed and without a session, when no
+/// frame is drawn. Nothing in a headless run.
+fn install_clock(ctx: &Install) {
+    if !ctx.headless {
+        clock_later(ctx.app.clone());
+    }
+}
+
+fn clock_later(app: AppHandle<State>) {
+    let started = rune::task::spawn_after("plodo-clock", CLOCK_INTERVAL, move || {
+        app.update(tell_time);
+        clock_later(app);
+    });
+    if let Err(e) = started {
+        log::warn(&format!("the clock stopped: {e}"));
+    }
+}
+
+fn tell_time(s: &mut State, tx: &mut Tx) {
+    let now = crate::persist::unix_now();
+    dispatch(s, Intent::Clock { now }, tx);
 }
 
 /// The app without a tray and without the display hook: what `run` runs and the tests start.
@@ -480,6 +509,7 @@ const INSTALLERS: &[Installer] = &[
     #[cfg(feature = "self-update")]
     ("update", crate::update::install),
     ("overlay_wire", crate::overlay_wire::install),
+    ("clock", install_clock),
     // Last: what it reads goes to the handlers the steps above register.
     ("restore", crate::persist::restore),
 ];
@@ -744,6 +774,37 @@ mod tour_tests {
         reveal_tour(&mut s, &mut tx);
         assert!(s.tour.is_some_and(|t| t.revealed));
         assert!(tx.requested().animated());
+    }
+
+    /// The picture of the last page is the guide as "Show the tour" plays it, without the question behind it.
+    #[test]
+    fn the_scene_of_the_last_page_ends_the_tour() {
+        let mut rt = build_app().headless_runtime(CONTENT, rune::Env::new(true, 1.0));
+        // The Mac App Store build has a page less.
+        let last = plodo_core::app::tour::pages(rt.state.support_link, false).len();
+        let name = format!("tour-{last}");
+        let (_, pose) = scenes::SCENES.iter().find(|(n, _)| *n == name).unwrap();
+        pose(&mut rt.state);
+        rt.frame(0.0);
+        let done = plodo_core::app::strings::TOUR_DONE;
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(done))
+        );
+    }
+
+    #[test]
+    fn closing_the_window_on_the_question_is_a_no() {
+        let mut s = State::new();
+        plodo_core::app::apply(
+            &mut s,
+            Intent::Restore(plodo_core::app::Restored::default()),
+        );
+        plodo_core::app::apply(&mut s, Intent::SkipTour);
+        assert!(s.asking());
+        on_close_request(&mut s, &mut Tx::default());
+        assert_eq!((s.tour, s.share), (None, plodo_core::app::Share::No));
     }
 
     #[test]

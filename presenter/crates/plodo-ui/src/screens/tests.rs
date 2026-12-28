@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Copied, DisplayInfo, Intent, Route, State, apply};
+use plodo_core::app::{
+    AppEffect, Copied, DisplayInfo, Intent, Link, Restored, Route, Share, State, apply,
+};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -20,10 +22,14 @@ thread_local! {
     static RECORDED: RefCell<Vec<Intent>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The dispatch of the tests: records the intent, then applies it.
-fn recording(state: &mut State, intent: Intent, _: &mut Tx) {
+/// The dispatch of the tests: records the intent, then applies it and opens what it asks to open.
+fn recording(state: &mut State, intent: Intent, tx: &mut Tx) {
     RECORDED.with(|r| r.borrow_mut().push(intent.clone()));
-    apply(state, intent);
+    for effect in apply(state, intent) {
+        if let AppEffect::OpenUrl(url) = effect {
+            tx.open_url(&url).unwrap();
+        }
+    }
 }
 
 fn recorded() -> Vec<Intent> {
@@ -309,7 +315,7 @@ fn notice_is_shown_and_dismissed() {
 }
 
 #[test]
-fn settings_links_do_not_go_through_dispatch() {
+fn settings_links_go_through_dispatch() {
     let mut rt = runtime(poses().remove(4).1, SIZES[0]);
     let issue = info(&rt, "settings-issue").unwrap();
     assert_eq!(
@@ -317,7 +323,7 @@ fn settings_links_do_not_go_through_dispatch() {
         Some(st::SETTINGS_ISSUE_BUTTON)
     );
     let _ = rt.try_click("settings-issue");
-    assert!(recorded().is_empty());
+    assert_eq!(recorded(), [Intent::OpenLink(Link::Issue)]);
 }
 
 #[test]
@@ -397,21 +403,21 @@ fn a_build_without_the_support_link_shows_it_nowhere() {
 #[test]
 fn screens_links_take_focus_and_open() {
     let cases = [
-        (
-            State::new(),
-            "setup-link-support",
-            st::SETUP_FOOTER_SUPPORT_URL,
-        ),
-        (State::new(), "setup-link-site", st::SETUP_FOOTER_SITE_URL),
-        (State::new(), "setup-link-terms", st::SETUP_TERMS_URL),
+        (State::new(), "setup-link-support", Link::Support),
+        (State::new(), "setup-link-site", Link::Site),
+        (State::new(), "setup-link-terms", Link::Terms),
+        (tour(3), "tour-support", Link::Support),
+        (tour(4), "question-privacy", Link::Privacy),
     ];
-    for (state, key, url) in cases {
+    for (state, key, link) in cases {
+        let url = link.url();
         for how in [Key::Enter, Key::Text(" ".into())] {
             let mut rt = runtime(state.clone(), SIZES[0]);
             tab_to(&mut rt, key);
             assert_eq!(info(&rt, key).unwrap().role, "link", "{key}");
             rt.take_url_requests();
             press(&mut rt, how.clone());
+            assert_eq!(recorded(), [Intent::OpenLink(link)], "{key}");
             let asked = rt.take_url_requests();
             assert_eq!(asked.len(), 1, "{key}: one request");
             assert!(
@@ -421,15 +427,14 @@ fn screens_links_take_focus_and_open() {
         }
     }
     // Settings: the GitHub link and the `Open issue` button-link.
-    for (key, url) in [
-        ("settings-link-github", st::SETTINGS_INVOLVED_URL),
-        ("settings-issue", st::SETTINGS_ISSUE_URL),
-        (
-            "settings-link-licenses",
-            crate::screens::settings::CREDITS_LICENSES_URL,
-        ),
-        ("settings-link-privacy", st::SETTINGS_PRIVACY_URL),
+    for (key, link) in [
+        ("settings-link-github", Link::Source),
+        ("settings-issue", Link::Issue),
+        ("settings-link-licenses", Link::Licences),
+        ("settings-link-privacy", Link::Privacy),
+        ("settings-link-support", Link::Support),
     ] {
+        let url = link.url();
         let mut state = State::new();
         apply(&mut state, Intent::GoTab(Route::Settings));
         let mut rt = runtime(state, SIZES[0]);
@@ -437,6 +442,7 @@ fn screens_links_take_focus_and_open() {
         assert_eq!(info(&rt, key).unwrap().role, "link", "{key}");
         rt.take_url_requests();
         press(&mut rt, Key::Enter);
+        assert_eq!(recorded(), [Intent::OpenLink(link)], "{key}");
         let asked = rt.take_url_requests();
         assert_eq!(asked.len(), 1, "{key}: one request");
         assert!(
@@ -450,6 +456,7 @@ fn screens_links_take_focus_and_open() {
 fn every_control_has_a_tooltip() {
     let mut states = poses();
     states.push(("tour-2", tour(1)));
+    states.push(("question", tour(4)));
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
         let bare: Vec<_> = rt
@@ -570,12 +577,21 @@ fn large_totals_are_shortened_and_the_lanes_stay_in_the_window() {
 
 // --- The tour ---
 
+/// The tour of a new installation.
 fn tour(index: usize) -> State {
     let mut s = State::new();
-    apply(&mut s, Intent::ShowTour);
+    apply(&mut s, Intent::Restore(Restored::default()));
+    apply(&mut s, Intent::RevealTour);
     for _ in 0..index {
         apply(&mut s, Intent::TourNext);
     }
+    s
+}
+
+/// The tour shown again to someone who has answered the question.
+fn answered_tour(index: usize) -> State {
+    let mut s = tour(index);
+    s.share = Share::No;
     s
 }
 
@@ -602,6 +618,11 @@ fn tour_every_page_fits_both_window_sizes() {
                 "page {index} {page:?} runs into the bars at {size:?}"
             );
             assert_eq!(has(&rt, "tour-skip"), index < 3);
+            assert!(!shows(&rt, st::TOUR_DONE), "the question comes next");
+            assert_eq!(
+                shows(&runtime(answered_tour(index), size), st::TOUR_DONE),
+                index == 3
+            );
             assert_eq!(has(&rt, "tour-back"), index > 0);
         }
     }
@@ -609,7 +630,7 @@ fn tour_every_page_fits_both_window_sizes() {
 
 #[test]
 fn tour_by_keyboard_goes_to_the_new_session() {
-    let mut rt = runtime(tour(0), (382.0, 674.0));
+    let mut rt = runtime(answered_tour(0), (382.0, 674.0));
     tab_to(&mut rt, "tour-next");
     for _ in 0..4 {
         press(&mut rt, Key::Enter);
@@ -618,9 +639,56 @@ fn tour_by_keyboard_goes_to_the_new_session() {
     assert!(has(&rt, "setup-start"));
 }
 
+/// Return pressed once too often must not answer the question.
+#[test]
+fn the_question_is_answered_only_on_purpose() {
+    let mut rt = runtime(tour(0), (382.0, 674.0));
+    tab_to(&mut rt, "tour-next");
+    for _ in 0..8 {
+        press(&mut rt, Key::Enter);
+    }
+    assert!(rt.state.asking());
+    assert_eq!(rt.state.share, Share::Unasked);
+}
+
+#[test]
+fn the_question_has_two_equal_answers_that_both_work() {
+    for size in SIZES {
+        for (key, share) in [("question-no", Share::No), ("question-yes", Share::Yes)] {
+            let mut rt = runtime(tour(4), size);
+            assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_TEXT));
+            for gone in ["tour-next", "tour-skip", "tour-back", "tour-dots"] {
+                assert!(!has(&rt, gone), "{gone}");
+            }
+            let no = info(&rt, "question-no").unwrap().rect;
+            let yes = info(&rt, "question-yes").unwrap().rect;
+            assert!((no[2] - yes[2]).abs() < 0.5 && no[3] == yes[3] && no[1] == yes[1]);
+            for (button, label) in [(no, st::QUESTION_NO), (yes, st::QUESTION_YES)] {
+                let words = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| !e.exiting && e.text.as_deref() == Some(label))
+                    .unwrap()
+                    .rect;
+                assert!(
+                    words[0] >= button[0] + 4.0
+                        && words[0] + words[2] <= button[0] + button[2] - 4.0,
+                    "{label}: {words:?} in {button:?}"
+                );
+            }
+            click(&mut rt, key);
+            assert_eq!(rt.state.share, share);
+            assert!(has(&rt, "setup-start"));
+        }
+    }
+}
+
 #[test]
 fn tour_skip_and_the_settings_row_that_brings_it_back() {
     let mut rt = runtime(tour(0), (382.0, 674.0));
+    click(&mut rt, "tour-skip");
+    assert!(rt.state.asking(), "the question first");
+    let mut rt = runtime(answered_tour(0), (382.0, 674.0));
     click(&mut rt, "tour-skip");
     assert_eq!(rt.state.tour, None);
     click(&mut rt, "tabs-settings");
@@ -630,7 +698,7 @@ fn tour_skip_and_the_settings_row_that_brings_it_back() {
 
 #[test]
 fn tour_of_the_mac_store_build_has_no_support_page() {
-    let mut s = tour(0);
+    let mut s = answered_tour(0);
     s.support_link = false;
     apply(&mut s, Intent::TourNext);
     apply(&mut s, Intent::TourNext);

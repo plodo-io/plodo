@@ -6,6 +6,7 @@
 //! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
 
 use crate::app::display::DisplayKey;
+use crate::app::telemetry::Share;
 use crate::layout::Layout;
 use crate::session::Session;
 use crate::timeline::Timeline;
@@ -36,7 +37,7 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `talk`, `tour_seen`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +56,9 @@ pub struct Prefs {
     pub glow: bool,
     /// The guide of a new installation has been shown.
     pub tour_seen: bool,
+    /// The answer about usage data; nothing is written before there is one.
+    #[serde(skip_serializing_if = "Share::is_unasked")]
+    pub share: Share,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
@@ -77,6 +81,7 @@ impl Default for Prefs {
             layout: Layout::default(),
             glow: true,
             tour_seen: false,
+            share: Share::Unasked,
             session: None,
             talk: None,
             window: None,
@@ -351,6 +356,7 @@ mod persist_tests {
     fn persist_keys_and_display_round_trip() {
         let prefs = Prefs {
             tour_seen: true,
+            share: Share::Yes,
             celebrate: true,
             pinned: false,
             display: Some(DisplayKey {
@@ -380,11 +386,17 @@ mod persist_tests {
                 "layout",
                 "pinned",
                 "session",
+                "share",
                 "tour_seen",
                 "window"
             ]
         );
         assert_eq!(v["layout"], "all-sides");
+        assert_eq!(v["share"], "yes");
+        assert!(
+            !write_prefs(&Prefs::default()).contains("share"),
+            "nothing before the question"
+        );
         assert_eq!(v["display"]["name"], "DP-1");
         assert_eq!(v["session"]["id"], "sess-1");
         let (back, e) = parse_prefs(&text);

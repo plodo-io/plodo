@@ -65,6 +65,9 @@ With a yes, the install ID also travels with session creation, so that session's
 It is not written on joins or reactions, but they belong to the same session, so **with a yes they can be linked to the
 install**. The question and the policy say so.
 
+`first_run` is true only when the yes comes during the first run. Someone who closes the guide before the question and says yes at
+a later start reports `first_run: false`, so count new installs by the first event of an `install`, not by `first_run`.
+
 ## Never recorded
 Session codes, audience ids, names (including display names), log text, error messages or anything typed, file paths.
 Left out as noise: emoji slot clicks before Start, tab switches, stats samples.

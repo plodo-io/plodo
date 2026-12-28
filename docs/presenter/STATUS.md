@@ -62,6 +62,13 @@ With the app:
 - The edge glow is on by default (owner decision, 2026-12-26). A settings file that says `"glow": false` keeps it off: the app
   always wrote the key, so an installation that saved its settings before this change keeps the glow off until it is switched on.
 
+## Usage data (in progress, 2026-12-28)
+
+The app asks after the tour (an older installation: once, at a start without a saved session) whether it may share usage data. The
+answer, the events and the rules are in `plodo-core/src/app/telemetry.rs`; nothing sends them yet. Unverified in the running app: the
+question on a real first start and on an older installation, and the hourly clock (`plodo-app/src/app.rs`), which no test runs.
+The tooltips of the two answers are our wording.
+
 ## First-run tour (2026-12-27)
 
 Four pages (three in the Mac App Store build) for a new installation, and "Show the tour" in Settings. New means no settings
