@@ -8,8 +8,10 @@ import { JOIN_WAITS, QUIET_TRIES, VOTE_WAITS, isPassing, sleep, waitMs, whenBack
 const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0);
 /** Reactions on their way at once, at most (those waiting for another try too): the rest are dropped without a word. */
 const MAX_VOTES_IN_FLIGHT = 6;
-/** This many reactions lost in a row are no longer a hiccup: the person is told, and only one at a time is tried until one arrives. */
+/** This many reactions lost in a row are no longer a hiccup: only one at a time is tried until one arrives. */
 const LOST_BEFORE_TOLD = 3;
+/** The person hears of it only when it is serious: nothing has arrived for this long either. Said once for each such spell. */
+const LOST_FOR_MS = 30_000;
 /** Between two silent joins after a refused reaction. */
 const REJOIN_SPACING_MS = 30_000;
 
@@ -109,6 +111,8 @@ export const useSessionStore = defineStore("session", () => {
 
   let votesInFlight = 0;
   let lost = 0;
+  let lostSince = 0;
+  let told = false;
   let rejoining: Promise<boolean> | null = null;
   let rejoinedAt = -Infinity;
 
@@ -187,7 +191,12 @@ export const useSessionStore = defineStore("session", () => {
         if (session.value !== current) return false;
       }
     }
-    if (++lost % LOST_BEFORE_TOLD === 0) {
+    if (++lost === 1) {
+      lostSince = Date.now();
+      told = false;
+    }
+    if (!told && lost >= LOST_BEFORE_TOLD && Date.now() - lostSince >= LOST_FOR_MS) {
+      told = true;
       const offline = navigator.onLine === false;
       toast.show(offline ? "You're offline, so reactions aren't getting through." : "Your reactions aren't getting through.", "📡");
     }

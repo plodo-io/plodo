@@ -263,7 +263,7 @@ fn wait(s: &mut State, from: f64, seconds: u32) {
 /// The stream has been away long enough for the alert.
 fn session_lost(s: &mut State) {
     session_reconnecting(s);
-    wait(s, 600.0, 6);
+    wait(s, 600.0, 12);
 }
 
 fn session_not_connected(s: &mut State) {

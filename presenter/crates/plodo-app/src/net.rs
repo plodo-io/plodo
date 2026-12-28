@@ -410,7 +410,7 @@ mod tests {
         let mut tx = Tx::default();
         deliver_event(&mut s, Event::StreamEnded { jitter: 0.5 }, &mut tx);
         assert_eq!(s.alert(), None, "not yet: it may be back in a moment");
-        for t in 0..8 {
+        for t in 0..12 {
             apply(&mut s, Intent::Sample { t: f64::from(t) });
         }
         assert_eq!(s.alert(), Some("Connection lost"));

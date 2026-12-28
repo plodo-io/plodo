@@ -66,12 +66,12 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 ## Deploying while sessions run
 
 - **The object is not restarted by a deploy while it is in use.** A code update is deferred (`code_update_strategy` in
-  `wrangler.jsonc`): an object with an open stream keeps its code for up to 12 hours, an idle one starts on the new code at its
+  `wrangler.jsonc`): an object with an open stream keeps its code for up to 4 hours, an idle one starts on the new code at its
   next request. So both ways round must work, for as long as that: the Worker's calls to the object (methods, arguments, answers,
   the `x-plodo-*` headers) and the stored rows. Add; do not rename or retype. A new table or a column with a default is safe, and
   an older version, also after a rollback, must go on reading what a newer one wrote.
   A fix that must reach running sessions at once: deploy with `--durable-objects-code-update-mode immediate`.
-- **A restart can still come** (the platform's own updates, the 12 hours, an immediate deploy). Session, activation, alarm and
+- **A restart can still come** (the platform's own updates, the 4 hours, an immediate deploy). Session, activation, alarm and
   tokens are stored. The presenter's app reconnects after about a second and shows that reactions may be missing; the new
   instance holds votes until then. A call that did not reach the object is retried by the platform, a failed vote or join by the
   audience's page.

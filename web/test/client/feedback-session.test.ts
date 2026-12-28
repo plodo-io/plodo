@@ -68,7 +68,7 @@ describe("FeedbackSession", () => {
   };
   const timers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
-  it("says nothing about one lost reaction, and tells after three in a row", async () => {
+  it("says nothing until reactions have been lost for a long while, and then only once", async () => {
     timers();
     let status = 400;
     mockFetch(() => ({ status, json: status === 204 ? undefined : { title: "Nope." } }));
@@ -81,10 +81,16 @@ describe("FeedbackSession", () => {
     status = 400;
     await tap(store, 10);
     await tap(store, 10);
-    expect(useToast().state.visible).toBe(false);
+    await tap(store, 10);
+    expect(useToast().state.visible).toBe(false); // three in a row, but only for a moment
+    await vi.advanceTimersByTimeAsync(30_000);
     await tap(store, 10);
     expect(useToast().state.message).toBe(TOLD);
     expect(useToast().state.mark).toBe("📡");
+    useToast().state.visible = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await tap(store, 10);
+    expect(useToast().state.visible).toBe(false);
   });
 
   it("tries a reaction again when the failure may pass, but not when busy", async () => {
@@ -114,7 +120,7 @@ describe("FeedbackSession", () => {
     for (let i = 0; i < 20; i++) await tap(store);
     expect(votes()).toBe(6);
     await vi.advanceTimersByTimeAsync(6_000); // all six time out
-    expect(useToast().state.message).toBe(TOLD);
+    expect(useToast().state.visible).toBe(false);
     for (let i = 0; i < 20; i++) await tap(store);
     expect(votes()).toBe(7);
   });

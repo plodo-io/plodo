@@ -2180,7 +2180,7 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
     assert_eq!((s.alert(), s.copied()), (None, None));
 
     apply(&mut s, lost.clone());
-    wait(&mut s, 6.0);
+    wait(&mut s, 11.0);
     assert_eq!(s.alert(), Some("Connection lost"));
     apply(&mut s, Intent::DismissNotice);
     assert_eq!(s.alert(), None);
@@ -2189,12 +2189,12 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
     apply(&mut s, Intent::CopyExpired);
     // Opened and dropped at once: the same outage, so neither the alert that was put away nor the news again.
     apply(&mut s, lost.clone());
-    wait(&mut s, 6.0);
+    wait(&mut s, 11.0);
     apply(&mut s, Intent::Session(Event::StreamOpened));
     assert_eq!((s.alert(), s.copied()), (None, None));
     apply(&mut s, Intent::Session(Event::StreamProved));
     apply(&mut s, lost);
-    wait(&mut s, 6.0);
+    wait(&mut s, 11.0);
     assert_eq!(s.alert(), Some("Connection lost"), "the next loss");
     apply(&mut s, Intent::Session(Event::StreamOpened));
     assert_eq!(s.alert(), None);

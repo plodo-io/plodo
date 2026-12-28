@@ -127,7 +127,7 @@ impl Recap {
 }
 
 /// Seconds a lost stream has to stay away before the presenter is told.
-pub const LOST_ALERT_AFTER_S: f64 = 5.0;
+pub const LOST_ALERT_AFTER_S: f64 = 10.0;
 
 /// Seconds a new session may be without its first stream, and Start without its answer, before the presenter is told.
 pub const SLOW_AFTER_S: f64 = 8.0;

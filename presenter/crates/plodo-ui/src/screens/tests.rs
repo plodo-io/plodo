@@ -364,7 +364,7 @@ fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
         &mut rt.state,
         Intent::Session(Event::StreamEnded { jitter: 0.5 }),
     );
-    for half_second in 0..20 {
+    for half_second in 0..24 {
         let t = 1000.0 + f64::from(half_second) / 2.0;
         apply(&mut rt.state, Intent::Sample { t });
     }
