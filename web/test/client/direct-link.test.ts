@@ -32,6 +32,21 @@ async function open(path: string) {
   return { wrapper, router, store: useSessionStore() };
 }
 
+/** Lets the pending requests and renders finish while `setTimeout` is faked. */
+async function tick(ms = 0) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flushPromises();
+}
+
+async function openWithFakeTimers(path: string) {
+  window.scrollTo = () => {};
+  const { pinia, router } = setup();
+  await router.push(path);
+  const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+  for (let i = 0; i < 6; i++) await tick();
+  return { wrapper, router, store: useSessionStore() };
+}
+
 const title = (w: Awaited<ReturnType<typeof open>>["wrapper"]) => w.get("h1").text();
 const button = (w: Awaited<ReturnType<typeof open>>["wrapper"], text: string) =>
   w.findAll("button").find((b) => b.text() === text)!;
@@ -64,13 +79,39 @@ describe("join link /start/<code>", () => {
 
   it.each([
     [404, "We can't find that session"],
-    [429, "Hang on a moment"],
     [500, "We couldn't connect"],
   ])("explains a %i and does not retry by itself", async (status, expected) => {
     const calls = mockFetch(() => ({ status }));
     const { wrapper } = await open("/start/ABC-DEF");
     expect(title(wrapper)).toBe(expected);
     expect(joins(calls)).toHaveLength(1);
+  });
+
+  it("keeps trying by itself when the server is busy, and stops after a while", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let status = 429;
+      const calls = mockFetch(() => ({ status }));
+      const { wrapper } = await openWithFakeTimers("/start/ABC-DEF");
+      expect(title(wrapper)).toBe("Hang on a moment");
+      expect(joins(calls)).toHaveLength(1);
+      expect(wrapper.text()).toContain("We'll keep trying.");
+      for (let i = 0; i < 20; i++) await tick(15_000);
+      expect(joins(calls)).toHaveLength(5);
+      expect(title(wrapper)).toBe("Hang on a moment");
+      expect(wrapper.text()).toContain("Wait a minute, then try again.");
+      expect(wrapper.text()).not.toContain("keep trying");
+
+      // Asking again starts over, and a different answer ends the retries.
+      status = 404;
+      await button(wrapper, "Try again").trigger("click");
+      await tick(60_000);
+      expect(title(wrapper)).toBe("We can't find that session");
+      expect(joins(calls)).toHaveLength(6);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("tries again when asked, and after no network at all", async () => {

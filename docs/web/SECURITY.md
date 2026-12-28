@@ -8,7 +8,7 @@ tested**: the capacity figures below are derived from the code and from Cloudfla
 
 | Actor | Gets | Can do |
 | --- | --- | --- |
-| Anyone on the internet | `POST /v1/sessions`, `POST .../audience` (needs a valid code), `GET /v1/app/*`, `POST /v1/app/events`, the static site | Create sessions (20 a minute per address), join a session whose code they know, add made-up app usage events (see "Usage analytics") |
+| Anyone on the internet | `POST /v1/sessions`, `POST .../audience` (needs a valid code), `GET /v1/app/*`, `POST /v1/app/events`, the static site | Create sessions (10 a minute per address), join a session whose code they know, add made-up app usage events (see "Usage analytics") |
 | Audience member | An Audience token: vote in one session | Send votes (10 a second each) |
 | Presenter | A Host token: read the stream and end one session | Open up to 100 streams |
 
@@ -27,8 +27,8 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 
     | Route | Needs | Wrong role / wrong session | Also checked |
     | --- | --- | --- | --- |
-    | `POST /v1/sessions` | nothing (anonymous) | n/a | 20 a minute per client key |
-    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 600 attempts and 30 misses a minute per client key |
+    | `POST /v1/sessions` | nothing (anonymous) | n/a | 10 a minute per client key |
+    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 3,000 attempts and 30 misses a minute per client key |
     | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 401 | 10 a second per member, 800 a second per session |
     | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 401 | |
     | `GET /session-stream` | `Host`, epoch | 403 | 60 a minute per client key, 100 streams per session |
@@ -64,24 +64,26 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | 10 | Low | The README told developers to use `local-secret-change-me` as `JWT_SECRET`, which is not valid base64, so every token request failed. | It now generates one with `openssl rand -base64 48`. |
 | 11 | Low | A release build would send its bearer token over plain `http` if `PLODO_API` or `PLODO_STREAM` said so. | Release builds accept `http` only for this machine (`localhost`, `127.0.0.1`, `::1`); debug builds are unchanged. |
 | 12 | High (availability) | **The production download buttons broke.** GitHub made the `web-v1.0.0` release "latest" even with `--latest=false`, and `/v1/app/latest` reads the repo's latest release. | `v1.0.1` was set as latest again; web deploys no longer create GitHub releases at all; both smoke tests check `/v1/app/latest`. |
-| 13 | Medium (accepted) | **Session codes are short enough to find by guessing with enough sources.** An 8-character code (1.8e12) was implemented and then reverted by decision: usability over security. | Kept at 6 characters. The guessing is limited by the per-client-key join limit (600 attempts a minute, counted before the code is looked up, per /64 for IPv6; see finding 19), by what a code allows (voting only, at 10 a second per member and 800 a second per session), and by the other measures in this table. If abuse shows up: raise `CODE_LENGTH` to 8 (a one-line change in two places), lower the join limit, or add a presenter-set PIN. |
+| 13 | Medium (accepted) | **Session codes are short enough to find by guessing with enough sources.** An 8-character code (1.8e12) was implemented and then reverted by decision: usability over security. | Kept at 6 characters. The guessing is limited by the per-client-key join limit (3,000 attempts a minute, counted before the code is looked up, per /64 for IPv6; see finding 19), by what a code allows (voting only, at 10 a second per member and 800 a second per session), and by the other measures in this table. If abuse shows up: raise `CODE_LENGTH` to 8 (a one-line change in two places), lower the join limit, or add a presenter-set PIN. |
 | 14 | Medium | **The audience could be filled.** Anyone with a code could join 5,000 times and every later person got "not found". | The audience is no longer stored at all: a token is valid if it is signed, names the session and carries its epoch. Joining writes nothing and no number of joins fills anything. The per-member bucket map is bounded (10,000, oldest dropped) and the session vote budget still holds when ids are rotated. |
 | 15 | Medium | **Rate limits per IPv6 address limit nobody**: one subscriber holds a /64 (2^64 addresses). | Client keys are the /64 for IPv6 (and the IPv4 address for IPv4 and IPv4-mapped IPv6). |
 | 16 | Medium | **Junk sessions stayed until their expiry** (60 hours), so a flood of creates could pile up storage and alarms. | A session whose presenter never opens the stream is deleted after 15 minutes (`UNACTIVATED_MINUTES`); a real presenter does that within seconds. |
 | 17 | Low | A token header of `null` (valid JSON) caused an unauthenticated 500. | Header and payload must be objects. |
 | 18 | Info | Sessions were never kept longer than the token lifetime and there was no separate bound. | A hard session lifetime of 30 days (`SESSION_TTL_DAYS`) from creation, enforced by the alarm and by every request, after which the Durable Object's storage and alarm are deleted. |
-| 19 | Medium | **The miss limit did not limit guessing** (audit of 2026-12-22): it was consulted only after a miss, so a correct code was still answered once the limit was reached. The figures given here before were wrong. | A second limit of 600 attempts a minute per client key is counted before the code is looked up. A test asserts that a valid code gets 429 past it. More than 600 joins a minute behind one address are refused. |
+| 19 | Medium | **The miss limit did not limit guessing** (audit of 2026-12-22): it was consulted only after a miss, so a correct code was still answered once the limit was reached. The figures given here before were wrong. | A second limit of attempts per client key (3,000 a minute since finding 22) is counted before the code is looked up. A test asserts that a valid code gets 429 past it. |
 | 20 | Medium | **A failed signed update check fell back to the unsigned download list.** | It now fails closed (see Algorithms). |
 | 21 | High | **Build code ran next to deploy secrets and write tokens in CI**, and release builds restored shared Actions caches. | `web-deploy` is split into build and deploy jobs (no install scripts; the build is checked for the Worker and hosts it names) with no write access to the repository; actions are pinned by SHA; release builds use no cache; the `presenter` workflow publishes only what it built and tested on `master`, and only after a reviewer approves; the Apple and Windows signing keys are in jobs that run nothing cargo built (the update key is used by the signer built from a pinned source). |
+| 22 | Medium (availability) | **A large hall behind one address could not join**: 600 joins a minute, and the join page waited for the person after a 429. | 3,000 a minute, and the page retries by itself. Guessing from one address is five times faster for it (see "Code guessing"). |
+| 23 | Low | **A flood with one audience token reached the session object every time**, which had to be woken to refuse it. | The Worker limits votes per member (200 per 10 s, above the 120 the member's own bucket allows) before asking the object. It does not stop someone using many tokens. |
 
 ## Accepted or open
 
 - **The token travels in a header only**: the stream no longer reads `?access_token=` (it existed for the old presenter), so no token ends up in a URL or in the request logs.
-- **Joining is anonymous**, and its limit per address (600 a minute) is high because a conference shares one address among hundreds. Someone who knows a
+- **Joining is anonymous**, and its limit per address (3,000 a minute; the join page retries a 429 by itself) is high because a townhall or a conference shares one address among thousands. Someone who knows a
   code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
   audience prove something there is no better answer; the length of the code is the defence.
-- **Code guessing**: 30.5 bits, so this is a real limit and not a wall. At 600 attempts a minute per client key and 100 live sessions (about 15
-  million guesses on average for one hit): a single address needs about 18 days; an attacker holding 100,000 distinct keys (a botnet, or
+- **Code guessing**: 30.5 bits, so this is a real limit and not a wall. At 3,000 attempts a minute per client key and 100 live sessions (about 15
+  million guesses on average for one hit): a single address needs about 3.5 days; an attacker holding 100,000 distinct keys (a botnet, or
   IPv6 /64s) hits a live session about every 15 seconds. What they get is the right to vote in that session, within the limits above; the
   presenter's screen shows the votes and the presenter can end the session. That is the price of a code people can type; see finding 13 for
   the levers.

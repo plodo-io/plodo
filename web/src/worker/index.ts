@@ -152,6 +152,8 @@ async function castVote(request: Request, env: Env, sessionId: string): Promise<
   const parsed = parseVote(await readJson(request));
   if (!parsed.ok) return validationProblem("vote", "The field Vote is invalid.");
   if (claims.session_id !== sessionId) return forbiddenForSession();
+  // The session object limits each member too, but it has to be woken to say no; this stops a flood with one token before it.
+  if (!(await env.RL_VOTE.limit({ key: claims.audience_id })).success) return problem(429, "Too many votes. Slow down.");
   const r = await stubFor(env, sessionId).vote(claims.audience_id, claims.epoch, parsed.value);
   switch (r) {
     case "ok":

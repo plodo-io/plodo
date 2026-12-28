@@ -11,7 +11,7 @@
     <div v-else class="join-card glass">
       <Emoji class="join-mark" :emoji="SCREENS[state].mark" size="3.5rem" />
       <h1 ref="heading" tabindex="-1">{{ SCREENS[state].title }}</h1>
-      <p>{{ SCREENS[state].text }}</p>
+      <p>{{ state === "busy" && retrying ? "It's busy right now. We'll keep trying." : SCREENS[state].text }}</p>
       <SessionConnect v-if="state === 'code' || state === 'notFound'" :id="code" />
       <template v-else-if="state === 'ended'">
         <p>Have a new code?</p>
@@ -52,7 +52,23 @@ const heading = ref<HTMLElement | null>(null);
 
 // Only the latest attempt may change the screen: the address can change, or the screen be left, while a join is on its way.
 let attempt = 0;
-onBeforeUnmount(() => attempt++);
+let timer: ReturnType<typeof setTimeout> | undefined;
+let retries = 0;
+const retrying = ref(false);
+onBeforeUnmount(() => {
+  attempt++;
+  clearTimeout(timer);
+});
+
+// A whole hall behind one address can be more than the server takes in a minute (429). Those are tried again by themselves,
+// spread out at random and further apart each time: [shortest, longest] wait in seconds, 95 to 150 s in all, so more than one of
+// the server's one-minute windows. Few on purpose: a hall that opens a dead link gets 429 too, and every try costs a request.
+const RETRY_WAITS: [number, number][] = [
+  [5, 15],
+  [15, 30],
+  [30, 45],
+  [45, 60],
+];
 
 async function show(next: typeof state.value) {
   state.value = next;
@@ -62,12 +78,21 @@ async function show(next: typeof state.value) {
 
 const enter = () => router.replace({ name: "Session", params: { id: code.value } });
 
-/** One try per call: a failure waits for the person, it is never retried by itself. */
-async function connect() {
+/** The person asks, or a new code arrives: the retries start over. */
+function connect() {
+  retries = 0;
+  retrying.value = false;
+  return tryJoin();
+}
+
+/** One try. Only "busy" is tried again by itself; every other failure waits for the person. */
+async function tryJoin(quietly = false) {
+  clearTimeout(timer);
   const mine = ++attempt;
   const id = code.value;
   store.clearNotice();
-  void show("connecting");
+  // A retry leaves the busy screen as it is: no flicker, and the focus stays where the person put it.
+  if (!quietly) void show("connecting");
   try {
     const res = await api.joinSession(id);
     if (mine !== attempt) return;
@@ -76,7 +101,11 @@ async function connect() {
   } catch (e) {
     if (mine !== attempt) return;
     const status = e instanceof ApiError ? e.status : 0;
-    void show(status === 404 ? "notFound" : status === 429 ? "busy" : "offline");
+    const next = status === 404 ? "notFound" : status === 429 ? "busy" : "offline";
+    if (next !== state.value) void show(next);
+    const wait = next === "busy" ? RETRY_WAITS[retries++] : undefined;
+    retrying.value = wait !== undefined;
+    if (wait) timer = setTimeout(() => void tryJoin(true), (wait[0] + Math.random() * (wait[1] - wait[0])) * 1_000);
   }
 }
 
@@ -84,6 +113,7 @@ watch(
   () => props.id,
   (id) => {
     attempt++;
+    clearTimeout(timer);
     code.value = formatCode(id);
     if (store.notice?.id === code.value) void show(store.notice.kind);
     else if (code.value.length !== CODE_LENGTH) void show("code");

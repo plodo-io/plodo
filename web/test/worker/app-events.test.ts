@@ -417,3 +417,18 @@ it("a row stored when there was an install column still records, without the ID"
   expect(events.map((e) => e.event)).toEqual(WITH_INSTALL.map(([name]) => name));
   for (const e of events) expect(e.properties).not.toHaveProperty("install");
 });
+
+it("neither Worker has a workers.dev address or preview URLs, which rules on the plodo.io zone would not cover", () => {
+  const config = JSON.parse(wranglerConfig.replace(/^\s*\/\/.*$/gm, "")) as Record<string, any>;
+  for (const c of [config, config.env.staging]) expect([c.workers_dev, c.preview_urls]).toEqual([false, false]);
+});
+
+it("the join and vote limits are the documented ones in both environments", () => {
+  const config = JSON.parse(wranglerConfig.replace(/^\s*\/\/.*$/gm, "")) as Record<string, any>;
+  for (const c of [config, config.env.staging]) {
+    const simple = (name: string) => (c.ratelimits as { name: string; simple: unknown }[]).find((r) => r.name === name)?.simple;
+    expect(simple("RL_JOIN")).toEqual({ limit: 3000, period: 60 });
+    // Above what a member's own vote bucket lets through in 10 s (120), so it only ever stops a flood.
+    expect(simple("RL_VOTE")).toEqual({ limit: 200, period: 10 });
+  }
+});

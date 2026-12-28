@@ -1,3 +1,7 @@
+import { env } from "cloudflare:workers";
+import { fakeContext } from "./fake-posthog";
+import type { Env } from "../../src/worker/env";
+import worker from "../../src/worker/index";
 /** Black-box contract of the REST API, as the presenter and the audience page see it. */
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import downloadsJson from "../fixtures/downloads.json?raw";
@@ -289,14 +293,19 @@ describe("rate limits (5c)", () => {
     expect(last).toBe(429);
   });
 
-  it("past 600 join attempts in a minute from one address, even a valid code is refused (guessing cannot continue past a 429)", async () => {
+  it("past the join limit even a valid code is refused (guessing cannot continue past a 429)", async () => {
     const { sessionId } = await createSession();
-    const addr = ip();
-    const join = (code: string) => call(`/v1/sessions/${code}/audience`, { method: "POST", headers: { "CF-Connecting-IP": addr } });
-    for (let i = 0; i < 600; i++) await join("ZZZ-ZZZ");
-    expect((await join(sessionId)).status).toBe(429);
-    // Another address is not affected.
-    expect((await call(`/v1/sessions/${sessionId}/audience`, { method: "POST" })).status).toBe(200);
+    const keys: string[] = [];
+    const RL_JOIN = {
+      limit: async ({ key }: { key: string }) => {
+        keys.push(key);
+        return { success: false };
+      },
+    };
+    const request = new Request(`https://api.plodo.io/v1/sessions/${sessionId}/audience`, { method: "POST", headers: { "CF-Connecting-IP": "198.51.100.77" } });
+    const res = await worker.fetch(request, { ...(env as unknown as Env), RL_JOIN }, fakeContext().ctx);
+    expect(res.status).toBe(429);
+    expect(keys).toEqual(["198.51.100.77"]);
   });
 
   it("500 successful joins from one address in a minute are all 200", async () => {
@@ -402,3 +411,24 @@ describe("CORS (8)", () => {
   });
 });
 
+
+it("a flood with one token is refused before the session object is asked", async () => {
+  const { sessionId } = await createSession(["👍"]);
+  const a = await joinSession(sessionId);
+  const keys: string[] = [];
+  const RL_VOTE = {
+    limit: async ({ key }: { key: string }) => {
+      keys.push(key);
+      return { success: false };
+    },
+  };
+  const request = new Request(`https://api.plodo.io/v1/sessions/${sessionId}/votes`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${a.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ vote: "👍" }),
+  });
+  const SESSIONS = { idFromName: () => { throw new Error("the session object was asked"); } };
+  const res = await worker.fetch(request, { ...(env as unknown as Env), RL_VOTE, SESSIONS } as unknown as Env, fakeContext().ctx);
+  expect(res.status).toBe(429);
+  expect(keys).toHaveLength(1);
+});

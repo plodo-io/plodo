@@ -149,17 +149,17 @@ describe("a slow reader of the stream is cut, and does not take the others with 
 describe("limits per client", () => {
   const addr = () => `198.18.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250) + 1}`;
 
-  it("creating sessions is limited to 20 a minute per address (the 21st is 429)", async () => {
+  it("creating sessions is limited to 10 a minute per address (the 11th is 429)", async () => {
     const ip = addr();
     const statuses: number[] = [];
-    for (let i = 0; i < 22; i++) statuses.push((await postJson("/v1/sessions", { votingOptions: ["👍"] }, { headers: { "CF-Connecting-IP": ip } })).status);
-    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(200));
-    expect(statuses.slice(20)).toContain(429);
+    for (let i = 0; i < 12; i++) statuses.push((await postJson("/v1/sessions", { votingOptions: ["👍"] }, { headers: { "CF-Connecting-IP": ip } })).status);
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(200));
+    expect(statuses.slice(10)).toContain(429);
   });
 
   it("another address is not affected by that limit", async () => {
     const busy = addr();
-    for (let i = 0; i < 22; i++) await postJson("/v1/sessions", { votingOptions: ["👍"] }, { headers: { "CF-Connecting-IP": busy } });
+    for (let i = 0; i < 12; i++) await postJson("/v1/sessions", { votingOptions: ["👍"] }, { headers: { "CF-Connecting-IP": busy } });
     expect((await postJson("/v1/sessions", { votingOptions: ["👍"] }, { headers: { "CF-Connecting-IP": addr() } })).status).toBe(200);
   });
 });
