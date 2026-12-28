@@ -62,7 +62,7 @@ impl Density {
     #[must_use]
     pub const fn per_second(self) -> f64 {
         match self {
-            Density::Calm => 6.0,
+            Density::Calm => 4.5,
             Density::Lively => 15.0,
             Density::Full => 30.0,
         }
@@ -72,7 +72,7 @@ impl Density {
     #[must_use]
     pub const fn share(self) -> f64 {
         match self {
-            Density::Calm => 0.75,
+            Density::Calm => 0.5625,
             Density::Lively | Density::Full => 1.0,
         }
     }
@@ -109,8 +109,8 @@ impl Sampler {
             admission: Admission::new(BURST),
             limit: limit.max(1),
             density: Density::default(),
-            // So that the very first is drawn.
-            credit: 0.25,
+            // A whole one, so that the very first is drawn.
+            credit: 1.0,
             drawn: HashMap::new(),
         }
     }
@@ -346,14 +346,14 @@ mod tests {
     }
 
     #[test]
-    fn calm_draws_three_of_four_in_a_small_session() {
+    fn calm_draws_nine_of_sixteen_in_a_small_session() {
         let mut s = Sampler::new(100);
         s.set_density(Density::Calm);
         assert!(s.take(0.0, "a"), "the first is seen");
         let drawn = (1..=400)
             .filter(|i| s.take(f64::from(*i) / 2.0, "a"))
             .count();
-        assert_eq!(drawn, 300);
+        assert_eq!(drawn, 225);
         // Reactions far apart are calm as they are: a kind not seen for a while is drawn.
         assert!((1..=8).all(|i| s.take(200.0 + f64::from(i) * 15.0, "a")));
     }
@@ -361,9 +361,9 @@ mod tests {
     #[test]
     fn each_choice_draws_its_own_rate_of_a_flood() {
         for (density, expected) in [
-            (Density::Calm, 6),
-            (Density::Lively, 15),
-            (Density::Full, 30),
+            (Density::Calm, 4.5_f64),
+            (Density::Lively, 15.0),
+            (Density::Full, 30.0),
         ] {
             let mut s = Sampler::new(100);
             s.set_density(density);
@@ -374,7 +374,8 @@ mod tests {
                 .filter(|i| s.take(f64::from(*i) / 800.0, "a"))
                 .count();
             assert!(
-                (expected * 10 - 3..=expected * 10 + 3).contains(&drawn),
+                (expected * 10.0 - 3.0..=expected * 10.0 + 3.0)
+                    .contains(&f64::from(u32::try_from(drawn).unwrap_or(0))),
                 "{density:?}: {drawn}"
             );
         }

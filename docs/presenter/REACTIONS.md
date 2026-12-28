@@ -27,11 +27,11 @@ A token bucket: up to `BURST` (60) at once, then a steady rate a second, the low
 
 The machine's limit never takes it below `FLOOR_PER_S` (8).
 
-*Calm* also draws only three of every four reactions (`Density::share`), flood or not.
+*Calm* also draws only nine of every sixteen reactions (`Density::share`), flood or not.
 
 | Choice | Reactions a second in a flood | Roughly on screen |
 | --- | --- | --- |
-| Calm | 6 | 20 |
+| Calm | 4.5 | 15 |
 | Lively | 15 | 50 |
 | Full (default) | 30 | 90 to 100 |
 
