@@ -1,6 +1,9 @@
-//! A slider with a few fixed stops, between a word for each end: pressed or dragged, or stepped with the arrow keys.
+//! A slider with a few fixed stops, between a word for each end, looking as the system's own: pressed or dragged, or
+//! stepped with the arrow keys.
 
-use rune::{El, Phase, Tx, el, row, text};
+use rune::{El, Phase, Shadow, Tx, el, row, text};
+
+use super::glass::ink;
 
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
@@ -8,8 +11,6 @@ use crate::theme::{T, rem};
 const TRACK_W: f32 = 96.0;
 const LINE_H: f32 = 4.0;
 const THUMB: f32 = 18.0;
-/// The stops' dots on the line.
-const DOT: f32 = 4.0;
 
 /// Left edge of the thumb inside the track, at stop `i` of `stops`.
 pub fn thumb_x(i: usize, stops: usize) -> f32 {
@@ -45,7 +46,7 @@ fn end(t: &str) -> El {
         .a11y_hidden()
 }
 
-/// The slider. `on_change` runs with the new stop, only when it differs.
+/// The slider. `on_change` runs with the stop pressed, dragged to or stepped to, which may be the one it is at.
 pub fn slider<S: 'static>(
     s: Slider<'_>,
     on_change: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
@@ -53,6 +54,13 @@ pub fn slider<S: 'static>(
     let n = s.stops.len().max(2);
     let at = s.at.min(n - 1);
     let top = (THUMB - LINE_H) / 2.0;
+    let line = |w: f32, fill| {
+        el().size(w, LINE_H)
+            .absolute(0.0, top)
+            .radius(T.radius.pill)
+            .fill(fill)
+            .a11y_hidden()
+    };
     let mut track = el()
         .key(s.key.to_string())
         .role("slider")
@@ -63,30 +71,29 @@ pub fn slider<S: 'static>(
         .a11y_value(s.stops.get(at).copied().unwrap_or_default().to_string())
         .size(TRACK_W, THUMB)
         .radius(T.radius.pill)
+        .child(line(TRACK_W, T.colors.switch_off.color()))
+        .child(line(
+            thumb_x(at, n) + THUMB / 2.0,
+            T.colors.secondary.color(),
+        ))
+        // The system's knob: white in both appearances, lifted by a soft shadow.
         .child(
-            el().size(TRACK_W, LINE_H)
-                .absolute(0.0, top)
+            el().key(format!("{}-thumb", s.key))
+                .size(THUMB, THUMB)
+                .absolute(thumb_x(at, n), 0.0)
                 .radius(T.radius.pill)
-                .fill(T.colors.switch_off.color())
+                .fill(ink((255, 255, 255, 255), (229, 229, 234, 255)))
+                .border(1.0, ink((0, 0, 0, 30), (0, 0, 0, 60)))
+                .box_shadow(Shadow {
+                    x: 0.0,
+                    y: 1.0,
+                    blur: 3.0,
+                    spread: 0.0,
+                    color: ink((0, 0, 0, 60), (0, 0, 0, 110)),
+                    inset: false,
+                })
                 .a11y_hidden(),
         );
-    for i in 0..n {
-        track = track.child(
-            el().size(DOT, DOT)
-                .absolute(thumb_x(i, n) + (THUMB - DOT) / 2.0, (THUMB - DOT) / 2.0)
-                .radius(T.radius.pill)
-                .fill(T.colors.muted.color())
-                .a11y_hidden(),
-        );
-    }
-    track = track.child(
-        el().key(format!("{}-thumb", s.key))
-            .size(THUMB, THUMB)
-            .absolute(thumb_x(at, n), 0.0)
-            .radius(T.radius.pill)
-            .fill(T.colors.primary.color())
-            .a11y_hidden(),
-    );
     if !s.enabled {
         track = track.disabled(true).opacity(T.control.disabled_opacity);
     } else {
@@ -102,7 +109,7 @@ pub fn slider<S: 'static>(
             })
             .on_drag(move |state: &mut S, d, tx: &mut Tx| {
                 let to = stop_at(d.x, d.w, n);
-                if to != at && !matches!(d.phase, Phase::Up) {
+                if !matches!(d.phase, Phase::Up) {
                     drag(state, to, tx);
                 }
             });
@@ -172,5 +179,33 @@ mod tests {
             press(&mut rt, key.clone());
             assert_eq!(rt.state, at, "{key:?}");
         }
+    }
+
+    #[test]
+    fn a_press_and_a_drag_move_it_and_back_again() {
+        let mut rt = Runtime::new(2_usize, view, T.window.win_linux, Env::new(true, 1.0));
+        rt.frame(0.0);
+        let [x, y, w, h] = rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("s"))
+            .expect("the slider")
+            .rect;
+        let (left, right, mid) = (x + 2.0, x + w - 2.0, y + h / 2.0);
+        // A click on the left end.
+        rt.pointer_down(left, mid);
+        rt.pointer_up(left, mid);
+        rt.frame(0.0);
+        assert_eq!(rt.state, 0);
+        // One gesture: from there to the right end, back to the left and right again.
+        rt.pointer_down(left, mid);
+        for (px, at) in [(right, 2), (left, 0), (right, 2)] {
+            rt.pointer_move(px, mid);
+            rt.frame(0.0);
+            assert_eq!(rt.state, at);
+        }
+        rt.pointer_up(right, mid);
+        rt.frame(0.0);
+        assert_eq!(rt.state, 2);
     }
 }

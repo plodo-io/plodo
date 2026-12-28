@@ -2127,6 +2127,7 @@ fn the_number_of_reactions_is_kept_and_handed_to_the_overlay() {
             AppEffect::SavePrefs
         ]
     );
+    assert_eq!(apply(&mut s, Intent::SetDensity(Density::Less)), vec![]);
     let mut again = State::default();
     apply(
         &mut again,

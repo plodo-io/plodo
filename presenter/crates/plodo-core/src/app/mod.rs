@@ -674,6 +674,8 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             fx.push(AppEffect::SavePrefs);
             setting(state, changed, Setting::Glow(on), &mut fx);
         }
+        // The slider says where it is on every move of a drag.
+        Intent::SetDensity(density) if density == state.density => {}
         Intent::SetDensity(density) => {
             state.density = density;
             fx.push(AppEffect::Overlay(OverlayCmd::Density(density)));

@@ -37,12 +37,13 @@ pub const MEAN_LIFE_S: f64 = 3.3;
 /// the time at the full rate; at a lower one it is longer in proportion, so that it does not undo the choice.
 pub const REPRESENT_S: f64 = 2.0;
 /// New emoji that may start at once, when the screen has been quiet.
-pub const BURST: usize = 40;
-/// A small session: this many reactions a second, and bursts of [`BURST`] above it, are always drawn in full, whatever
-/// the presenter chose and however the machine does.
-pub const SMALL_PER_S: f64 = 5.0;
+pub const BURST: usize = 60;
+/// The fewest reactions a second of a flood that are drawn, whatever the presenter chose and however the machine does. A
+/// small session, about five reactions a second with a round of applause of some forty now and then, is below it with
+/// room to spare, so that the burst is there again for the next round: it is never sampled.
+pub const FLOOR_PER_S: f64 = 8.0;
 
-/// How many reactions the presenter wants on screen when a flood keeps going. It changes nothing below [`SMALL_PER_S`].
+/// How many reactions the presenter wants on screen when a flood keeps going. It changes nothing below [`FLOOR_PER_S`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Density {
@@ -60,8 +61,8 @@ impl Density {
     #[must_use]
     pub const fn per_second(self) -> f64 {
         match self {
-            Density::Less => SMALL_PER_S,
-            Density::Medium => 12.0,
+            Density::Less => FLOOR_PER_S,
+            Density::Medium => 15.0,
             Density::More => 30.0,
         }
     }
@@ -114,7 +115,7 @@ impl Sampler {
     fn rate(&self) -> f64 {
         (self.limit as f64 / MEAN_LIFE_S)
             .min(self.density.per_second())
-            .max(SMALL_PER_S)
+            .max(FLOOR_PER_S)
     }
 
     /// Whether the reaction `kind` that came at `now` (seconds) is one to draw.
@@ -314,16 +315,22 @@ mod tests {
         // The worst the settings and the machine can do.
         let mut s = Sampler::new(1);
         s.set_density(Density::Less);
-        // A burst, then five a second for ten minutes, all of one kind.
-        assert!((0..BURST).all(|_| s.take(0.0, "a")));
-        assert!((1..=3000).all(|i| s.take(8.0 + f64::from(i) / 5.0, "a")));
+        // Ten minutes: five a second on average, unevenly, and a round of applause every twenty seconds.
+        let mut now = 0.0;
+        for i in 0..3000_u32 {
+            if i % 100 == 0 {
+                assert!((0..40).all(|_| s.take(now, "a")), "applause at {now}");
+            }
+            now += [0.02, 0.38, 0.05, 0.35][i as usize % 4];
+            assert!(s.take(now, "a"), "at {now}");
+        }
     }
 
     #[test]
     fn each_stop_of_the_slider_draws_its_own_rate_of_a_flood() {
         for (density, expected) in [
-            (Density::Less, 5),
-            (Density::Medium, 12),
+            (Density::Less, 8),
+            (Density::Medium, 15),
             (Density::More, 30),
         ] {
             let mut s = Sampler::new(100);
@@ -350,7 +357,7 @@ mod tests {
                 .count()
         };
         assert!(
-            (65..=72).contains(&drawn(&mut s, 0)),
+            (85..=92).contains(&drawn(&mut s, 0)),
             "a burst and then 30 a second"
         );
         assert!((29..=31).contains(&drawn(&mut s, 1)));
