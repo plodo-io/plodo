@@ -3,19 +3,59 @@
 //!
 //! The overlay cannot cap its frame rate (Rune ignores frame caps for overlays), so the one lever is how many emoji it
 //! draws. Once a second the shell tells [`Throttle::observe`] how many frames were drawn and how many were late (an
-//! interval over 1.5 times the refresh period). The limit drops fast when frames are late and rises slowly when they
-//! are not. Pure: no clock, no I/O.
+//! interval over 1.5 times the refresh period). An odd late frame is normal and counts for nothing: the limit drops when
+//! lateness lasts, or is heavy, and comes back after a few good seconds. [`Admission`] paces the new emoji so that the
+//! ones in flight are not pushed out by the next. Pure: no clock, no I/O.
 
 /// A frame interval longer than this many refresh periods is late (the gate's rule, runbook P3.1).
 pub const LATE_FACTOR: f64 = 1.5;
-/// More than this share of late frames in the last second lowers the limit.
-pub const LATE_SHARE: f64 = 0.01;
+/// A second with more than this share of late frames is a bad one; [`BAD_SECONDS`] in a row lower the limit.
+pub const BAD_SHARE: f64 = 0.05;
+pub const BAD_SECONDS: u32 = 2;
+/// More than this share of late frames lowers the limit at once.
+pub const HEAVY_SHARE: f64 = 0.20;
+/// A second with at most this share of late frames is a clean one.
+pub const CLEAN_SHARE: f64 = 0.02;
 /// The limit is multiplied by this when frames are late.
 pub const DECREASE: f64 = 0.8;
 /// Clean seconds in a row before the limit rises.
-pub const CLEAN_SECONDS: u32 = 5;
+pub const CLEAN_SECONDS: u32 = 3;
 /// The limit is multiplied by this (at least one more) after the clean seconds.
-pub const INCREASE: f64 = 1.1;
+pub const INCREASE: f64 = 1.15;
+
+/// Paces new emoji: up to `burst` at once, then `rate` a second.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Admission {
+    tokens: f64,
+    burst: f64,
+    at: f64,
+}
+
+impl Admission {
+    #[must_use]
+    pub fn new(burst: usize) -> Self {
+        let burst = burst.max(1) as f64;
+        Self {
+            tokens: burst,
+            burst,
+            at: 0.0,
+        }
+    }
+
+    /// Whether one more may start at `now` (seconds), with `rate` a second coming free.
+    pub fn take(&mut self, now: f64, rate: f64) -> bool {
+        if now > self.at {
+            self.tokens = (self.tokens + (now - self.at) * rate).min(self.burst);
+            self.at = now;
+        }
+        // A token that is whole but for rounding counts.
+        if self.tokens < 1.0 - 1e-9 {
+            return false;
+        }
+        self.tokens -= 1.0;
+        true
+    }
+}
 
 /// The limit and the state to move it.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +64,7 @@ pub struct Throttle {
     min: usize,
     max: usize,
     clean: u32,
+    bad: u32,
 }
 
 impl Throttle {
@@ -37,6 +78,7 @@ impl Throttle {
             min,
             max,
             clean: 0,
+            bad: 0,
         }
     }
 
@@ -54,20 +96,27 @@ impl Throttle {
             return self.limit;
         }
         let share = f64::from(late) / f64::from(frames);
-        if share > LATE_SHARE {
+        if share > BAD_SHARE {
             self.clean = 0;
-            self.limit = ((self.limit as f64 * DECREASE) as usize).max(self.min);
-        } else if late == 0 {
-            self.clean += 1;
-            if self.clean >= CLEAN_SECONDS {
-                self.clean = 0;
-                self.limit = ((self.limit as f64 * INCREASE).ceil() as usize)
-                    .max(self.limit + 1)
-                    .min(self.max);
+            self.bad += 1;
+            if share > HEAVY_SHARE || self.bad >= BAD_SECONDS {
+                self.bad = 0;
+                self.limit = ((self.limit as f64 * DECREASE) as usize).max(self.min);
             }
         } else {
-            // A little lateness within the share: hold, and start the clean count again.
-            self.clean = 0;
+            self.bad = 0;
+            if share <= CLEAN_SHARE {
+                self.clean += 1;
+                if self.clean >= CLEAN_SECONDS {
+                    self.clean = 0;
+                    self.limit = ((self.limit as f64 * INCREASE).ceil() as usize)
+                        .max(self.limit + 1)
+                        .min(self.max);
+                }
+            } else {
+                // Neither good nor bad: hold, and start the clean count again.
+                self.clean = 0;
+            }
         }
         self.limit
     }
@@ -97,14 +146,52 @@ mod tests {
     }
 
     #[test]
-    fn throttle_drops_by_a_fifth_when_more_than_one_percent_is_late() {
+    fn throttle_ignores_an_odd_late_frame() {
         let mut t = Throttle::new(20, 400);
+        for _ in 0..100 {
+            assert_eq!(t.observe(60, 1), 400, "one hiccup a second is not load");
+        }
+    }
+
+    #[test]
+    fn throttle_drops_by_a_fifth_when_lateness_lasts_two_seconds() {
+        let mut t = Throttle::new(20, 400);
+        assert_eq!(t.observe(60, 4), 400, "one bad second may pass");
+        assert_eq!(t.observe(60, 4), 320);
+        assert_eq!(t.observe(60, 4), 320);
+        assert_eq!(t.observe(60, 4), 256);
+    }
+
+    #[test]
+    fn throttle_drops_at_once_when_a_fifth_of_the_frames_are_late() {
+        let mut t = Throttle::new(20, 400);
+        assert_eq!(t.observe(32, 22), 320);
+    }
+
+    #[test]
+    fn throttle_comes_back_despite_odd_late_frames() {
+        let mut t = Throttle::new(20, 400);
+        for _ in 0..30 {
+            t.observe(60, 30);
+        }
+        for _ in 0..200 {
+            t.observe(60, 1);
+        }
+        assert_eq!(t.limit(), 400);
+    }
+
+    #[test]
+    fn admission_lets_a_burst_in_and_then_paces() {
+        let mut a = Admission::new(40);
+        assert_eq!((0..100).filter(|_| a.take(0.0, 10.0)).count(), 40);
+        assert!(!a.take(0.05, 10.0));
+        assert!(a.take(0.1, 10.0));
         assert_eq!(
-            t.observe(60, 1),
-            320,
-            "1 of 60 is 1.7 %, over the 1 % bound"
+            (0..100).filter(|_| a.take(100.0, 10.0)).count(),
+            40,
+            "never more than a burst saved up"
         );
-        assert_eq!(t.observe(60, 2), 256);
+        assert!(!a.take(99.0, 10.0), "a clock that goes back gives nothing");
     }
 
     #[test]
@@ -138,7 +225,7 @@ mod tests {
         let mut t = Throttle::new(20, 400);
         t.observe(400, 0);
         t.observe(400, 0);
-        t.observe(400, 2); // 0.5 %: inside the share, holds
+        t.observe(400, 12); // 3 %: neither clean nor bad, holds
         assert_eq!(t.limit(), 400);
         for _ in 0..CLEAN_SECONDS - 1 {
             t.observe(400, 0);

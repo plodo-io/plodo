@@ -143,7 +143,7 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
     std::thread::Builder::new()
         .name("overlay-throttle".into())
         .spawn(move || {
-            let mut throttle = Throttle::new(20, DEFAULT_CAP);
+            let mut throttle = Throttle::new(30, DEFAULT_CAP);
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 let (frames, late) = log

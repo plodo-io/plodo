@@ -5,12 +5,14 @@
 //! While nothing is alive no frame is asked for (bug B5: the old app looped for ever).
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use plodo_core::layout::{Layout, glow_rgb};
 use plodo_core::motion::{Flight, RANDOMS, flight_pose, glow_opacity};
 use plodo_core::particles::{DEFAULT_CAP, Rng};
+use plodo_core::throttle::Admission;
 use rune::tok::TextStyle;
 use rune::{Cx, El, Live, Pixels, SurfaceFit, Tx, el, text};
 
@@ -74,6 +76,13 @@ fn still_opacity(age: f64) -> Option<f32> {
     Some((1.0 - (age - half).abs() / half) as f32)
 }
 
+/// New emoji that may start at once, when the screen has been quiet.
+pub const BURST: usize = 40;
+/// Roughly how long an emoji flies. A full screen lets a new one in this often per place, so none is pushed out.
+const MEAN_LIFE_S: f64 = 3.0;
+
+type GlowImage = (Side, (u8, u8, u8), (u8, u8, u8));
+
 /// State of the overlay.
 pub struct Celebration {
     sprites: Vec<Sprite>,
@@ -91,6 +100,9 @@ pub struct Celebration {
     /// Whether a reaction glows at the screen edge where it enters.
     glow: bool,
     glows: Vec<Glow>,
+    admission: Admission,
+    /// Glow images by side and colours: there are few, and making one for every reaction costs more than the reaction.
+    images: HashMap<GlowImage, Pixels>,
 }
 
 impl Celebration {
@@ -108,6 +120,8 @@ impl Celebration {
             layout: Layout::default(),
             glow: true,
             glows: Vec::new(),
+            admission: Admission::new(BURST),
+            images: HashMap::new(),
         }
     }
 
@@ -135,6 +149,11 @@ impl Celebration {
         self.glows.len()
     }
 
+    /// Number of glow images made so far.
+    pub fn glow_images(&self) -> usize {
+        self.images.len()
+    }
+
     /// Sets reduced motion by hand. Not needed in the app: `view` reads `Cx::is_reduced_motion()`
     /// on every build, and the first build comes before the first vote.
     pub fn set_reduced_motion(&mut self, on: bool) {
@@ -142,12 +161,17 @@ impl Celebration {
     }
 
     /// Spawns one particle for emoji `id` at the clock of `tx` and arms the first frame.
-    /// An unknown id does nothing and returns false. Above the cap the oldest particle goes (B7).
+    /// An unknown id does nothing and returns false. So does a reaction that comes when the screen is full or faster
+    /// than the screen empties: what is in flight is left to finish.
     pub fn spawn(&mut self, id: &str, tx: &mut Tx) -> bool {
         if emoji_pixels(id).is_none() {
             return false;
         }
         let t = tx.clock();
+        let limit = self.limit();
+        if self.sprites.len() >= limit || !self.admission.take(t, limit as f64 / MEAN_LIFE_S) {
+            return false;
+        }
         let mut r = [0.0; RANDOMS];
         for v in &mut r {
             *v = self.rng.next_f64();
@@ -181,7 +205,13 @@ impl Celebration {
                 at,
                 side,
                 rgb,
-                band: glow::band(&[before, rgb, rgb], side, glow::RIM, glow::BLOOM),
+                band: self
+                    .images
+                    .entry((side, before, rgb))
+                    .or_insert_with(|| {
+                        glow::band(&[before, rgb, rgb], side, glow::RIM, glow::BLOOM)
+                    })
+                    .clone(),
                 opacity: Live::new(0.0),
             });
             let over = self.glows.len().saturating_sub(MAX_GLOWS);
@@ -197,9 +227,6 @@ impl Celebration {
             still,
         });
         self.next_id += 1;
-        self.trim();
-        let over = self.sprites.len().saturating_sub(self.limit());
-        self.sprites.drain(..over);
         tx.wake_after(Duration::ZERO);
         true
     }
@@ -220,8 +247,8 @@ impl Celebration {
         self.sprites.drain(..over);
     }
 
-    /// Sets the soft limit (at least 1): while particles live the next spawns drop the oldest above it, so a lowered
-    /// limit takes effect as new votes arrive and nothing vanishes at once. Never above the cap.
+    /// Sets the soft limit (at least 1): no new emoji start while this many fly, and fewer a second after. Nothing
+    /// vanishes at once. Never above the cap.
     pub fn set_limit(&mut self, limit: usize) {
         self.limit = limit.max(1);
     }
@@ -246,6 +273,7 @@ impl Celebration {
     pub fn clear(&mut self) {
         self.sprites.clear();
         self.glows.clear();
+        self.admission = Admission::new(BURST);
     }
 
     /// Number of live particles.
