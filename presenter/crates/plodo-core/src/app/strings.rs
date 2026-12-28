@@ -46,7 +46,6 @@ pub const SESSION_CELEBRATE_LABEL: &str = "Show celebration";
 pub const SESSION_CELEBRATE_TOOLTIP: &str = "Toggle celebration on screen";
 /// Text of the end button.
 pub const SESSION_END: &str = "End session";
-/// The End button while the server is being told.
 /// Placeholder of the display select (components/ScreenSelectionDropdown.vue).
 pub const SCREEN_PLACEHOLDER: &str = "Select screen";
 /// Tooltip of the reconnect button (components/SessionHealth.vue).

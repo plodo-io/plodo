@@ -3,7 +3,9 @@
 //! The driver is one async task. It has no state machine inside and never calls `step`: commands come in as
 //! [`DriverInput`], events go out through an [`EventSink`]. It computes no backoff (D1): one `Connect` is one connection
 //! attempt, and the machine decides, through `StartRetryTimer`, when to connect again. The one retry loop of its own is
-//! for `EndSession`: the machine has forgotten the session by then, so the DELETE is tried again here, quietly.
+//! for `EndSession`: the machine has forgotten the session by then, so the DELETE is tried again here, quietly, for as long
+//! as the app runs. [`EventSink::ended`] says when the server has heard it; until then the app keeps it on disk, and hands it
+//! back with [`DriverInput::RetryEnd`] at its next start.
 //!
 //! A panic in the loop does not end it: the request or stream that was in flight gets its failure event, and it goes on.
 //!
@@ -46,6 +48,13 @@ pub enum DriverInput {
     },
     /// Stop the retry timer; nothing fires.
     CancelRetryTimer,
+    /// The DELETE of a session ended in an earlier run, which the server has not answered yet.
+    RetryEnd {
+        /// Server session id.
+        session_id: String,
+        /// Host token.
+        token: Token,
+    },
     /// Hand over the id and token of a session restored at app start (`NetCmd::Connect` carries none).
     Restore {
         /// Server session id.
@@ -78,6 +87,11 @@ impl DriverInput {
 pub trait EventSink: Send {
     /// Delivers one machine event. Called from the driver task, in order; must not block.
     fn send(&mut self, event: Event);
+
+    /// The server has heard that this session is over (or no longer knows it): nothing is left to try.
+    fn ended(&mut self, session_id: &str) {
+        let _ = session_id;
+    }
 }
 
 impl EventSink for UnboundedSender<Event> {
@@ -230,8 +244,8 @@ impl Timer {
 /// How long an open stream that delivers nothing has to last to count as good.
 const PROVED_AFTER: Duration = Duration::from_secs(5);
 
-/// The DELETE of an ended session: how often it is tried, and the waits between (doubled up to the longest). About a quarter
-/// of an hour in all; after that the server closes the session by itself when its token expires.
+/// The DELETE of an ended session: the waits between tries (doubled up to the longest), and after how many tries without an
+/// answer the failure is reported. It is tried on after that, so that it goes out when the connection returns.
 const END_ATTEMPTS: u32 = 20;
 const END_FIRST_WAIT: Duration = Duration::from_secs(1);
 const END_LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -244,28 +258,52 @@ fn may_pass(e: &ApiError) -> bool {
     e.status().is_none_or(|s| matches!(s, 408 | 429 | 500..))
 }
 
-/// Tries to end the session until the server has heard it, or it is no use; then the status of the last answer.
+/// One DELETE that is being tried, and how it went.
+struct EndRun {
+    session_id: String,
+    token: Token,
+    /// The failure has been reported already.
+    reported: bool,
+    result: Result<(), Option<ApiError>>,
+}
+
+/// Tries to end the session until the server has heard it, it is no use, or it has been tried [`END_ATTEMPTS`] times.
 async fn end_patiently<T: Transport>(
     transport: Arc<T>,
     session_id: String,
     token: Token,
-) -> Result<(), Option<u16>> {
-    let mut wait = END_FIRST_WAIT;
+    reported: bool,
+) -> EndRun {
+    // Tried before: no quick tries again.
+    let mut wait = if reported {
+        END_LONGEST_WAIT
+    } else {
+        END_FIRST_WAIT
+    };
+    if reported {
+        tokio::time::sleep(wait).await;
+    }
     let mut attempt = 1;
-    loop {
+    let result = loop {
         match transport.end(session_id.clone(), token.clone()).await {
             // Ended, or already gone.
-            Ok(_) => return Ok(()),
-            Err(e) if attempt >= END_ATTEMPTS || !may_pass(&e) => return Err(e.status()),
+            Ok(_) => break Ok(()),
+            Err(e) if attempt >= END_ATTEMPTS || !may_pass(&e) => break Err(Some(e)),
             Err(_) => {}
         }
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(END_LONGEST_WAIT);
         attempt += 1;
+    };
+    EndRun {
+        session_id,
+        token,
+        reported,
+        result,
     }
 }
 
-type Ending = FuturesUnordered<BoxFuture<'static, Result<(), Option<u16>>>>;
+type Ending = FuturesUnordered<BoxFuture<'static, EndRun>>;
 
 /// What the loop holds. It lives outside the loop, so that a panic there loses none of it.
 #[derive(Default)]
@@ -357,6 +395,13 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
         }
     }
 
+    fn end(&mut self, held: &mut Held, session_id: String, token: Token, reported: bool) {
+        let transport = self.transport.clone();
+        held.ending.push(Box::pin(end_patiently(
+            transport, session_id, token, reported,
+        )));
+    }
+
     async fn serve(&mut self, held: &mut Held, rx: &mut UnboundedReceiver<DriverInput>) {
         loop {
             // `biased` keeps the order of events reproducible: commands first.
@@ -366,8 +411,14 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                     let Some(input) = input else { return };
                     match input {
                         DriverInput::Cmd(NetCmd::Shutdown) => {
-                            let ending = &mut held.ending;
-                            let all = async { while ending.next().await.is_some() {} };
+                            let (ending, sink) = (&mut held.ending, &mut self.sink);
+                            let all = async {
+                                while let Some(run) = ending.next().await {
+                                    if run.result.is_ok() {
+                                        sink.ended(&run.session_id);
+                                    }
+                                }
+                            };
                             let _ = tokio::time::timeout(QUIT_GRACE, all).await;
                             return;
                         }
@@ -381,9 +432,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                             held.creating = Some(self.transport.create(ids));
                         }
                         DriverInput::Cmd(NetCmd::EndSession) => match held.creds.take() {
-                            Some((id, token)) => held
-                                .ending
-                                .push(Box::pin(end_patiently(self.transport.clone(), id, token))),
+                            Some((id, token)) => self.end(held, id, token, false),
                             // The machine sends EndSession only with a session, so a token is always there.
                             None => self.sink.send(Event::EndFailed { status: None }),
                         },
@@ -414,6 +463,9 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                             held.timer = Some(Timer { start: Instant::now(), secs, ticks_sent: 0 });
                         }
                         DriverInput::CancelRetryTimer => held.timer = None,
+                        DriverInput::RetryEnd { session_id, token } => {
+                            self.end(held, session_id, token, false);
+                        }
                         DriverInput::Restore { session_id, token } => {
                             held.creds = Some((session_id, token));
                         }
@@ -456,10 +508,19 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         }
                     }
                 }
-                Some(done) = held.ending.next(), if !held.ending.is_empty() => {
-                    // Nobody is shown this; it is only counted.
-                    if let Err(status) = done {
-                        self.sink.send(Event::EndFailed { status });
+                Some(run) = held.ending.next(), if !held.ending.is_empty() => {
+                    // Nobody is shown this; a failure is only counted, once.
+                    match run.result {
+                        Ok(()) => self.sink.ended(&run.session_id),
+                        Err(e) => {
+                            if !run.reported {
+                                self.sink.send(Event::EndFailed { status: e.as_ref().and_then(ApiError::status) });
+                            }
+                            // A refusal that stands is left for the next start.
+                            if e.as_ref().is_some_and(may_pass) {
+                                self.end(held, run.session_id, run.token, true);
+                            }
+                        }
                     }
                 }
                 result = async { held.connecting.as_mut().expect("guarded").await }, if held.connecting.is_some() => {
@@ -1070,8 +1131,8 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_delete_that_is_no_use_is_given_up() {
-        for (status, tries) in [(Some(400), 1), (None, END_ATTEMPTS)] {
+    async fn a_delete_is_reported_once_and_only_one_without_an_answer_is_tried_on() {
+        for (status, tries) in [(Some(400), 1..=1), (None, END_ATTEMPTS + 30..=100)] {
             let fake = Fake::new();
             *fake.end_fails.lock().unwrap() = (u32::MAX, status);
             let h = harness(fake.clone());
@@ -1079,7 +1140,8 @@ mod tests {
             tokio::time::sleep(s(1)).await;
             h.user(Event::UserEnd { now: NOW });
             tokio::time::sleep(s(3600)).await;
-            assert_eq!(*fake.ends.lock().unwrap(), tries);
+            let ends = *fake.ends.lock().unwrap();
+            assert!(tries.contains(&ends), "{ends}");
             assert_eq!(h.count(|e| matches!(e, Event::EndFailed { .. })), 1);
             assert_eq!(h.phase(), Phase::NoSession);
             h.shutdown().await;

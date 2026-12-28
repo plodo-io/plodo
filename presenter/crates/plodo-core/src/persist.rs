@@ -38,7 +38,52 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `glow`, `install`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
+/// A session the presenter ended, whose DELETE the server has not answered yet. The id and the expiry only: its token is in
+/// the credential store, under [`ending_account`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ending {
+    /// Server session id.
+    pub id: String,
+    /// When its token expires (Unix seconds): the server has closed the session by then.
+    pub expires: Option<i64>,
+}
+
+/// The credential store account of an ended session's token. Not the session id, which is the running session's account.
+pub fn ending_account(session_id: &str) -> String {
+    format!("end:{session_id}")
+}
+
+/// An ended session with its token, on its way to being saved or deleted. `Debug` does not show the token.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PendingEnd {
+    /// Server session id.
+    pub session_id: String,
+    token: String,
+}
+
+impl PendingEnd {
+    /// The session and its host token.
+    pub fn new(session_id: impl Into<String>, token: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            token: token.into(),
+        }
+    }
+
+    /// The raw token, for the credential store and the request only.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+}
+
+impl std::fmt::Debug for PendingEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PendingEnd({}, <redacted>)", self.session_id)
+    }
+}
+
+/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `ending`, `glow`, `install`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +110,9 @@ pub struct Prefs {
     /// The random ID of this installation, only beside a yes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install: Option<SavedInstallId>,
+    /// Ended sessions the server has not been told about yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ending: Vec<Ending>,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
@@ -90,6 +138,7 @@ impl Default for Prefs {
             tour_seen: false,
             share: Share::Unasked,
             install: None,
+            ending: Vec::new(),
             session: None,
             talk: None,
             window: None,
@@ -392,6 +441,10 @@ mod persist_tests {
             layout: Layout::AllSides,
             glow: true,
             density: crate::throttle::Density::Calm,
+            ending: vec![Ending {
+                id: "OLD-ONE".into(),
+                expires: Some(5),
+            }],
             session: Some(session()),
             talk: None,
             window: Some(WindowPlacement {
@@ -409,6 +462,7 @@ mod persist_tests {
                 "celebrate",
                 "density",
                 "display",
+                "ending",
                 "glow",
                 "install",
                 "layout",

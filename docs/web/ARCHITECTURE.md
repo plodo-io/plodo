@@ -55,7 +55,8 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 - **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 24 hours if the presenter never opens the
   stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
 - **Held votes**: a vote taken while no stream is attached waits in memory (at most 200, at most 10 seconds) for the next stream,
-  so a short reconnect of the presenter loses nothing. Never stored; dropped when the session ends.
+  which covers a short reconnect once the server knows the old stream is gone. After a silent network drop, votes still go
+  into the dead stream, and are lost, until the server notices it. Never stored; dropped when the session ends.
 - **Streams**: a stream is a streaming response; each one counts its waiting writes and is cut when they pile up, and is cut when the
   token it was opened with expires (60 hours). The presenter reconnects and, with an expired token, ends the session on its side.
 - **Order guarantees**: `terminate` is on every open stream before `DELETE` answers; a stream for an ended session gets `terminate`

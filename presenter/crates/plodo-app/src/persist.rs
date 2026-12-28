@@ -7,6 +7,8 @@
 //! * The session token lives in the credential store ([`RuneStore`]), never in the file. Where
 //!   the OS has no store, [`FallbackStore`] keeps it in memory and the session is not resumed
 //!   after a restart (plan line 322).
+//! * A session the presenter ended is kept (id in the file, token in the store) until the server
+//!   has answered its DELETE, and is handed to the net thread again at the next start.
 //! * Every write happens on a worker thread ([`Saver`]): the newest state wins, and a session
 //!   write happens at most once a second. [`flush`] writes what is pending (the app calls it at quit).
 
@@ -20,10 +22,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use plodo_api::telemetry::InstallId;
 use plodo_core::app::display::DisplayKey;
 use plodo_core::app::{AppEffect, Intent, Restored, SavedInstallId, Share, State};
+use plodo_core::jwt;
 use plodo_core::layout::Layout;
 use plodo_core::persist::{
-    CredentialStore, MemoryStore, Prefs, SavedTalk, StoreError, clear_session, parse_prefs,
-    restore_session, save_session, write_prefs,
+    CredentialStore, Ending, MemoryStore, PendingEnd, Prefs, SavedTalk, StoreError, clear_session,
+    ending_account, parse_prefs, restore_session, save_session, write_prefs,
 };
 use plodo_core::session::Session;
 use plodo_core::throttle::Density;
@@ -39,10 +42,11 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "celebrate",
     "density",
     "display",
+    "ending",
     "glow",
     "install",
     "layout",
@@ -53,8 +57,9 @@ const KEYS: [&str; 12] = [
     "window",
     "tour_seen",
 ];
-/// The members this module writes, `install` last (see [`write_order`]). `window` belongs to a later task and is left alone.
-const OWNED: [&str; 11] = [
+/// The members this module writes, `install` last (see [`write_order`]), and `ending` before `session`, so that an end is on
+/// disk before its session leaves it. `window` belongs to a later task and is left alone.
+const OWNED: [&str; 12] = [
     "tour_seen",
     "celebrate",
     "density",
@@ -62,6 +67,7 @@ const OWNED: [&str; 11] = [
     "glow",
     "layout",
     "pinned",
+    "ending",
     "session",
     "share",
     "talk",
@@ -228,6 +234,7 @@ fn read_prefs(rp: &rune::prefs::Prefs) -> (Prefs, bool) {
         };
         prefs.share = alone("share").share;
         prefs.install = alone("install").install;
+        prefs.ending = alone("ending").ending;
     }
     (prefs, ok)
 }
@@ -308,11 +315,18 @@ struct Pending {
     prefs: Option<PrefsJob>,
     /// Set by `SaveSession`: `Some(None)` clears the saved session.
     session: Option<SessionJob>,
+    /// Set by `RememberEnd`.
+    ends: Vec<PendingEnd>,
+    /// Ended sessions that need no more tries.
+    settled: Vec<String>,
 }
 
 impl Pending {
     fn any(&self) -> bool {
-        self.prefs.is_some() || self.session.is_some()
+        self.prefs.is_some()
+            || self.session.is_some()
+            || !self.ends.is_empty()
+            || !self.settled.is_empty()
     }
 }
 
@@ -385,6 +399,7 @@ impl Saver {
                 });
                 self.submit_talk(with_token, talk);
             }
+            AppEffect::RememberEnd(end) => self.submit_end(end.clone()),
             _ => {}
         }
     }
@@ -406,6 +421,34 @@ impl Saver {
     fn submit_talk(&self, session: SessionWithToken, talk: Option<SavedTalk>) {
         let (m, cv) = &*self.shared;
         lock(m).pending.session = Some(SessionJob { session, talk });
+        cv.notify_all();
+    }
+
+    /// Queues the record of an ended session, without delay.
+    fn submit_end(&self, end: PendingEnd) {
+        let (m, cv) = &*self.shared;
+        let mut g = lock(m);
+        // A save of this session that still waits would take the end for a new session with the same code.
+        if let Some(job) = &mut g.pending.session
+            && job
+                .session
+                .as_ref()
+                .is_some_and(|(s, _)| s.id == end.session_id)
+        {
+            job.session = None;
+            job.talk = None;
+        }
+        g.pending.ends.push(end);
+        g.urgent = true;
+        cv.notify_all();
+    }
+
+    /// The server has answered for this ended session, or it has expired: its record and token go.
+    pub fn settle_end(&self, session_id: &str) {
+        let (m, cv) = &*self.shared;
+        let mut g = lock(m);
+        g.pending.settled.push(session_id.to_owned());
+        g.urgent = true;
         cv.notify_all();
     }
 
@@ -523,8 +566,41 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: &Pending) {
     if let Some(j) = &job.session {
         new.talk = j.talk.clone();
     }
+    for end in &job.ends {
+        // Without a store for the token, this run's tries are all there will be.
+        let account = ending_account(&end.session_id);
+        if let Err(e) = store.set(&account, end.token()) {
+            log::warn(&format!("the end of the session is not saved: {e}"));
+        } else {
+            new.ending.retain(|x| x.id != end.session_id);
+            new.ending.push(Ending {
+                id: end.session_id.clone(),
+                expires: jwt::decode(end.token()).ok().and_then(|c| c.exp),
+            });
+        }
+    }
+    // The records go to disk before any token is removed: a crash between the two would lose the end.
+    let mut on_disk = parsed.then(|| old.clone());
+    if !job.ends.is_empty() {
+        write_changes(&mut rp, on_disk.as_ref(), &new);
+        on_disk = Some(new.clone());
+    }
+    for end in &job.ends {
+        forget_session(&mut new, store, &end.session_id);
+    }
+    for id in &job.settled {
+        // Without a record, a session with this code is a new one: the server gave the code out again.
+        if new.ending.iter().any(|x| x.id == *id) {
+            forget_session(&mut new, store, id);
+        }
+        forget_end(&mut new, store, id);
+    }
     match job.session.as_ref().map(|j| &j.session) {
         Some(Some((session, token))) => {
+            // The server gave the code out again: the old session with it is gone.
+            if new.ending.iter().any(|x| x.id == session.id) {
+                forget_end(&mut new, store, &session.id);
+            }
             if let Err(e) = save_session(&mut new, store, session, token) {
                 log::warn(&format!("session not saved: {e}"));
             }
@@ -536,7 +612,51 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: &Pending) {
         }
         None => {}
     }
-    write_changes(&mut rp, parsed.then_some(&old), &new);
+    write_changes(&mut rp, on_disk.as_ref(), &new);
+}
+
+/// Takes the saved session out, if it is this one.
+fn forget_session(prefs: &mut Prefs, store: &dyn CredentialStore, id: &str) {
+    if prefs.session.as_ref().is_some_and(|s| s.id == id) {
+        if let Err(e) = clear_session(prefs, store) {
+            log::warn(&format!("saved session token not removed: {e}"));
+        }
+        prefs.talk = None;
+    }
+}
+
+/// Removes the record of an ended session and its token.
+fn forget_end(prefs: &mut Prefs, store: &dyn CredentialStore, id: &str) {
+    prefs.ending.retain(|x| x.id != id);
+    if let Err(e) = store.delete(&ending_account(id)) {
+        log::warn(&format!("token of an ended session not removed: {e}"));
+    }
+}
+
+/// The ended sessions to tell the server about again, and those whose tokens have expired (the server has closed them by
+/// itself). One whose token cannot be read now is in neither: another start may manage.
+fn read_ends(
+    files: &Files,
+    store: &dyn CredentialStore,
+    now: i64,
+) -> (Vec<PendingEnd>, Vec<String>) {
+    let (prefs, _) = read_prefs(&files.open());
+    let (mut retry, mut expired) = (Vec::new(), Vec::new());
+    for end in prefs.ending {
+        if end.expires.is_some_and(|at| at <= now) {
+            expired.push(end.id);
+        } else if let Ok(Some(token)) = store.get(&ending_account(&end.id)) {
+            retry.push(PendingEnd::new(end.id, token));
+        }
+    }
+    (retry, expired)
+}
+
+/// The server has answered for an ended session. Does nothing before `install`.
+pub fn settle_end(session_id: &str) {
+    if let Some(s) = SAVER.get() {
+        s.settle_end(session_id);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -576,6 +696,12 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
     });
     let new_installation = missing && !aside;
     let (mut prefs, parsed) = read_prefs(&rp);
+    // An ended session never comes back, whatever a crash left in the file.
+    if let Some(s) = &prefs.session
+        && prefs.ending.iter().any(|x| x.id == s.id)
+    {
+        prefs.session = None;
+    }
     let (session, session_lost) = match restore_session(&mut prefs, store) {
         Ok(session) => (session, None),
         Err(lost) => (None, Some(lost)),
@@ -651,7 +777,13 @@ pub fn restore(ctx: &Install) {
     let app = ctx.app.clone();
     let started = rune::task::spawn("plodo-restore", move || {
         // Reading blocks (file, credential store): not on the UI thread.
-        let restored = read_or_default(&files, store.as_ref(), unix_now());
+        let now = unix_now();
+        let restored = read_or_default(&files, store.as_ref(), now);
+        let (retry, expired) = read_ends(&files, store.as_ref(), now);
+        for id in expired {
+            settle_end(&id);
+        }
+        crate::net::retry_ends(retry);
         app.update(move |s, tx| crate::effects::dispatch(s, Intent::Restore(restored), tx));
     });
     if let Err(e) = started {
@@ -851,7 +983,7 @@ mod tests {
         }
         for key in members!(
             celebrate, pinned, display, layout, glow, density, tour_seen, share, install, session,
-            talk, window
+            talk, window, ending
         ) {
             assert!(KEYS.contains(&key), "{key} is not read");
             // `window` belongs to a later task.
@@ -860,6 +992,198 @@ mod tests {
                 "{key} is not written"
             );
         }
+    }
+
+    /// Waits until `what` is true: the net thread and the saver work on their own.
+    fn until(what: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !what() {
+            assert!(Instant::now() < end, "timed out");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A net thread against `api`, whose answers to DELETEs go to the saver.
+    fn net_for(api: &str, saver: &Arc<Saver>) -> crate::net::NetHandle {
+        let endpoints = plodo_api::config::Endpoints {
+            api: api.to_owned(),
+            stream: api.to_owned(),
+        };
+        let saver = saver.clone();
+        crate::net::start_keeping(
+            &endpoints,
+            "0.0.0-test",
+            |_| {},
+            move |id| saver.settle_end(id),
+        )
+        .expect("net thread")
+    }
+
+    #[test]
+    fn an_end_given_offline_survives_quitting_and_is_sent_at_the_next_start() {
+        use plodo_core::machine::Event;
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mock = runtime.block_on(plodo_mock::start(Default::default()));
+        let mock = mock.expect("mock");
+        let created = runtime
+            .block_on(async {
+                let endpoints = plodo_api::config::Endpoints {
+                    api: mock.api_url(),
+                    stream: mock.stream_url(),
+                };
+                let rest =
+                    plodo_api::rest::RestClient::new(&endpoints, "0.0.0-test", FLUSH_TIMEOUT)?;
+                rest.create_session(&[plodo_core::emoji::PALETTE[0].id.to_owned()])
+                    .await
+            })
+            .expect("session");
+        let (id, token) = (created.session_id, created.token.expose().to_owned());
+
+        let dir = TempDir::new("end");
+        let creds = TempDir::new("endc");
+        let store =
+            || -> Arc<dyn CredentialStore + Send + Sync> { Arc::new(FileStoreFake::new(&creds.0)) };
+        {
+            // Offline: nothing listens here.
+            let saver = Arc::new(saver(&dir, store(), Duration::from_secs(60)));
+            let mut state = State::new();
+            plodo_core::app::apply(
+                &mut state,
+                Intent::ChooseEmoji {
+                    slot: 0,
+                    id: plodo_core::emoji::PALETTE[0].id.to_string(),
+                },
+            );
+            plodo_core::app::apply(&mut state, Intent::Start);
+            let ok = Event::CreateOk {
+                session_id: id.clone(),
+                token: token.clone(),
+            };
+            for effect in plodo_core::app::apply(&mut state, Intent::Session(ok)) {
+                saver.on_effect(&effect, &state);
+            }
+            saver.flush();
+            // A save of the session that still waits must not undo the end.
+            saver.on_effect(&AppEffect::SaveSession, &state);
+            saver.on_effect(&AppEffect::SaveSession, &state);
+            for effect in plodo_core::app::apply(&mut state, Intent::EndSession { now: 0 }) {
+                saver.on_effect(&effect, &state);
+            }
+            saver.flush();
+        }
+        let text = file_text(&dir);
+        assert!(text.contains("\"ending\"") && text.contains(&id), "{text}");
+        assert!(
+            !text.contains(&token) && !text.contains("\"session\""),
+            "{text}"
+        );
+        assert_eq!(store().get(&id).unwrap(), None);
+        assert_eq!(
+            store().get(&ending_account(&id)).unwrap(),
+            Some(token.clone())
+        );
+
+        // The next start: nothing is brought back, and the server is told.
+        assert_eq!(
+            read_restored(&dir.files(), store().as_ref(), 0).session,
+            None
+        );
+        let (retry, expired) = read_ends(&dir.files(), store().as_ref(), unix_now());
+        assert_eq!((retry.len(), expired.len()), (1, 0));
+        let saver = Arc::new(saver(&dir, store(), Duration::ZERO));
+        let net = net_for(&mock.api_url(), &saver);
+        net.retry_ends(retry);
+        until(|| !file_text(&dir).contains("\"ending\""));
+        net.finish(Duration::from_secs(2));
+        assert_eq!(store().get(&ending_account(&id)).unwrap(), None);
+        // It was that DELETE which the server answered.
+        assert!(mock.control().request_log().iter().any(|r| {
+            r.method == "DELETE" && r.path.ends_with(&id) && r.header("authorization").is_some()
+        }));
+    }
+
+    #[test]
+    fn ends_wait_side_by_side_until_answered_or_expired_and_leave_a_new_session_alone() {
+        let dir = TempDir::new("ends");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        s.on_effect(
+            &AppEffect::RememberEnd(PendingEnd::new("old-1", jwt(100))),
+            &State::new(),
+        );
+        s.on_effect(
+            &AppEffect::RememberEnd(PendingEnd::new("old-2", jwt(2_000_000_000))),
+            &State::new(),
+        );
+        s.submit_session(Some((session(1), jwt(2_000_000_000))));
+        s.flush();
+        let (retry, expired) = read_ends(&dir.files(), store.as_ref(), 200);
+        assert_eq!(retry, [PendingEnd::new("old-2", jwt(2_000_000_000))]);
+        assert_eq!(expired, ["old-1"]);
+        s.settle_end("old-1");
+        s.settle_end("old-2");
+        s.flush();
+        assert!(!file_text(&dir).contains("old-"), "{}", file_text(&dir));
+        assert_eq!(store.get(&ending_account("old-1")).unwrap(), None);
+        assert_eq!(store.get(&ending_account("old-2")).unwrap(), None);
+        let got = read_restored(&dir.files(), store.as_ref(), 200);
+        assert_eq!(got.session.map(|(s, _)| s.id).as_deref(), Some("sess-1"));
+    }
+
+    #[test]
+    fn a_late_answer_for_an_old_end_leaves_a_new_session_with_the_same_code() {
+        let dir = TempDir::new("reuse");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        let old = PendingEnd::new("sess-1", jwt(2_000_000_000));
+        s.on_effect(&AppEffect::RememberEnd(old), &State::new());
+        s.submit_session(Some((session(1), jwt(2_000_000_001))));
+        s.flush();
+        s.settle_end("sess-1");
+        s.flush();
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
+        assert_eq!(got.session.map(|(_, t)| t), Some(jwt(2_000_000_001)));
+    }
+
+    /// Fails the test when a token is removed before the end is on disk.
+    struct WrittenFirst(MemoryStore, PathBuf, AtomicBool);
+
+    impl CredentialStore for WrittenFirst {
+        fn get(&self, id: &str) -> Result<Option<String>, StoreError> {
+            self.0.get(id)
+        }
+        fn set(&self, id: &str, token: &str) -> Result<(), StoreError> {
+            self.0.set(id, token)
+        }
+        fn delete(&self, id: &str) -> Result<(), StoreError> {
+            let text = std::fs::read_to_string(&self.1).unwrap_or_default();
+            if id == "sess-1" && !text.contains("\"ending\"") {
+                self.2.store(true, Ordering::Relaxed);
+            }
+            self.0.delete(id)
+        }
+    }
+
+    #[test]
+    fn the_end_is_on_disk_before_the_token_of_its_session_is_removed() {
+        let dir = TempDir::new("order");
+        let store = Arc::new(WrittenFirst(
+            MemoryStore::new(),
+            dir.0.join("prefs.json"),
+            AtomicBool::new(false),
+        ));
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        s.submit_session(Some((session(1), jwt(2_000_000_000))));
+        s.flush();
+        let end = PendingEnd::new("sess-1", jwt(2_000_000_000));
+        s.on_effect(&AppEffect::RememberEnd(end), &State::new());
+        s.flush();
+        assert_eq!(store.get("sess-1").unwrap(), None, "removed");
+        assert!(!store.2.load(Ordering::Relaxed), "removed too early");
     }
 
     #[test]

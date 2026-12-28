@@ -190,7 +190,9 @@ fn app_happy_path() {
     // end
     // The recap at once: nothing waits for the server.
     let fx = apply(&mut s, Intent::EndSession { now: NOW });
-    assert_eq!(fx[0], AppEffect::Net(NetCmd::EndSession));
+    // The end is saved before the DELETE is asked for.
+    assert!(matches!(fx[0], AppEffect::RememberEnd(_)), "{fx:?}");
+    assert_eq!(fx[1], AppEffect::Net(NetCmd::EndSession));
     assert!(fx.contains(&AppEffect::SaveSession));
     assert_eq!(s.route, Route::Setup);
     assert!(s.histories.is_empty());

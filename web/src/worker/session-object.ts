@@ -37,7 +37,8 @@ const MAX_PENDING_WRITES = 500;
 // The presenter reconnects, is refused (401) and ends the session on its side.
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const WRITE_WAIT_MS = 250;
-// Votes taken while no presenter stream is attached wait, in memory only, for the next one: a short reconnect loses nothing.
+// Votes taken while no presenter stream is attached wait, in memory only, for the next one. A stream that is dead but not yet
+// noticed still counts as attached: votes written into it are lost.
 // Below MAX_PENDING_WRITES, and a reaction older than this has missed its moment.
 const MAX_HELD_VOTES = 200;
 const HELD_VOTE_MS = 10_000;

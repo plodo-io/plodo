@@ -22,7 +22,7 @@
 //! | Terminate              | Active                     | NoSession + notice "Session was closed" (B14)   | CancelRetryTimer, Disconnect, Persist |
 //! | UserEnd (live token)   | Active                     | NoSession, silent: the DELETE runs behind       | Net(EndSession), CancelRetryTimer, Disconnect, Persist |
 //! | UserEnd (expired)      | Active                     | NoSession + notice (M3), no DELETE              | CancelRetryTimer, Disconnect, Persist |
-//! | EndFailed              | any                        | unchanged: the DELETE was given up (B11)        |                                  |
+//! | EndFailed              | any                        | unchanged: the DELETE failed, only counted (B11)        |                                  |
 //! | Other (stream event)   | any                        | unchanged (F10)                                 |                                  |
 
 use crate::app::strings;
@@ -212,7 +212,7 @@ pub enum Event {
         /// Unix seconds.
         now: i64,
     },
-    /// The DELETE of an ended session was given up. The session stays ended.
+    /// The DELETE of an ended session failed (the driver may still be trying). The session stays ended.
     EndFailed {
         /// HTTP status, none for a transport error.
         status: Option<u16>,

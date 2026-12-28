@@ -20,7 +20,7 @@ pub enum Group {
     Network,
     /// `Overlay`.
     Overlay,
-    /// `SavePrefs`, `SaveSession`.
+    /// `SavePrefs`, `SaveSession`, `RememberEnd`.
     Saving,
 }
 
@@ -65,7 +65,9 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
             Some(Group::Network)
         }
         AppEffect::Overlay(_) => Some(Group::Overlay),
-        AppEffect::SavePrefs | AppEffect::SaveSession => Some(Group::Saving),
+        AppEffect::SavePrefs | AppEffect::SaveSession | AppEffect::RememberEnd(_) => {
+            Some(Group::Saving)
+        }
         AppEffect::CopyText(_)
         | AppEffect::CopyJoinQr(_)
         | AppEffect::OpenUrl(_)

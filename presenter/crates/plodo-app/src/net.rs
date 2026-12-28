@@ -14,9 +14,11 @@ use std::time::{Duration, Instant};
 
 use plodo_api::config::Endpoints;
 use plodo_api::driver::{ApiTransport, Driver, DriverInput, EventSink, SystemEnvironment};
+use plodo_api::rest::Token;
 use plodo_api::telemetry::{EVERY, QUIT_LIMIT, Sender, Usage};
 use plodo_core::app::{AppEffect, Intent, State};
 use plodo_core::machine::{Event, NetCmd};
+use plodo_core::persist::PendingEnd;
 use rune::Tx;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
@@ -54,6 +56,16 @@ impl NetHandle {
     /// Queues one input; `false` when the thread is gone. Never blocks.
     pub fn send(&self, input: DriverInput) -> bool {
         self.tx.send(input).is_ok()
+    }
+
+    /// Tries again to end sessions whose DELETE was not answered.
+    pub fn retry_ends(&self, ends: Vec<PendingEnd>) {
+        for end in ends {
+            self.send(DriverInput::RetryEnd {
+                token: Token::new(end.token()),
+                session_id: end.session_id,
+            });
+        }
     }
 
     /// Asks the driver to stop (no wait). `false` when the thread is already gone.
@@ -110,11 +122,15 @@ fn unsent(input: &DriverInput) -> Option<Event> {
 }
 
 /// Forwards each driver event to the `deliver` function.
-struct Deliver<F>(F);
+struct Deliver<F, G>(F, G);
 
-impl<F: Fn(Event) + Send> EventSink for Deliver<F> {
+impl<F: Fn(Event) + Send, G: Fn(&str) + Send> EventSink for Deliver<F, G> {
     fn send(&mut self, event: Event) {
         (self.0)(event);
+    }
+
+    fn ended(&mut self, session_id: &str) {
+        (self.1)(session_id);
     }
 }
 
@@ -127,6 +143,16 @@ pub fn start(
     app_version: &str,
     deliver: impl Fn(Event) + Send + 'static,
 ) -> Result<NetHandle, String> {
+    start_keeping(endpoints, app_version, deliver, |_| {})
+}
+
+/// [`start`], with `ended` told (on the net thread) each session whose DELETE the server has answered.
+pub fn start_keeping(
+    endpoints: &Endpoints,
+    app_version: &str,
+    deliver: impl Fn(Event) + Send + 'static,
+    ended: impl Fn(&str) + Send + 'static,
+) -> Result<NetHandle, String> {
     let transport = ApiTransport::from_endpoints(endpoints, app_version)
         .map_err(|e| format!("could not build the HTTP clients: {e}"))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -137,13 +163,13 @@ pub fn start(
     let rest = transport.rest().clone();
     let usage = rest.usage().clone();
     let sender = Sender::new(rest, usage::about(), EVERY);
-    let driver = Driver::new(transport, Deliver(deliver), SystemEnvironment);
-    let (ended, done) = std::sync::mpsc::channel::<()>();
+    let driver = Driver::new(transport, Deliver(deliver, ended), SystemEnvironment);
+    let (stopped, done) = std::sync::mpsc::channel::<()>();
     let thread: std::io::Result<JoinHandle<()>> = std::thread::Builder::new()
         .name(THREAD_NAME.to_string())
         .spawn(move || {
             // Dropped when the thread ends.
-            let _ended = ended;
+            let _stopped = stopped;
             runtime.spawn(sender.run());
             // The sender ends with the driver.
             runtime.block_on(driver.run(rx));
@@ -167,7 +193,7 @@ fn make_handler(send: impl Fn(DriverInput) -> bool + 'static) -> Handler {
                 {
                     let restore = DriverInput::Restore {
                         session_id: session.id.clone(),
-                        token: plodo_api::rest::Token::new(token.to_string()),
+                        token: Token::new(token.to_string()),
                     };
                     if send(restore) {
                         restored_id = Some(session.id.clone());
@@ -194,6 +220,13 @@ pub fn shutdown() {
     }
 }
 
+/// Hands the net thread the DELETEs that an earlier run did not get answered.
+pub(crate) fn retry_ends(ends: Vec<PendingEnd>) {
+    if let Some(h) = NET.get() {
+        h.retry_ends(ends);
+    }
+}
+
 /// Asks whether the server can be reached: at start, and whenever the window is opened. Nothing in a headless run.
 pub fn check_server() {
     if let Some(h) = NET.get() {
@@ -206,6 +239,8 @@ pub fn check_server() {
 pub fn finish() {
     if let Some(h) = NET.get() {
         h.finish(QUIT_LIMIT);
+        // An end that was answered during those seconds is taken off the disk.
+        crate::persist::flush();
     }
 }
 
@@ -231,7 +266,14 @@ pub fn install(ctx: &Install) {
     };
     let started = Endpoints::from_env()
         .map_err(|e| e.to_string())
-        .and_then(|endpoints| start(&endpoints, env!("CARGO_PKG_VERSION"), deliver.clone()));
+        .and_then(|endpoints| {
+            start_keeping(
+                &endpoints,
+                env!("CARGO_PKG_VERSION"),
+                deliver.clone(),
+                crate::persist::settle_end,
+            )
+        });
     let handle = started.unwrap_or_else(|e| {
         log::warn(&format!("no network: {e}"));
         NetHandle::from_sender(unbounded_channel().0)

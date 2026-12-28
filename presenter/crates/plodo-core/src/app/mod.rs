@@ -17,6 +17,7 @@ pub mod tour;
 use crate::emoji::{PALETTE, PaletteEmoji};
 use crate::layout::Layout;
 use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine, StreamState};
+use crate::persist::PendingEnd;
 use crate::session::Session;
 use crate::stats::RateHistory;
 use crate::throttle::Density;
@@ -624,6 +625,8 @@ pub enum AppEffect {
     ShowTourWindow,
     /// Save the session and token (the machine's Persist).
     SaveSession,
+    /// The presenter ended this session: keep what it takes to tell the server until it has answered.
+    RememberEnd(PendingEnd),
     /// Send a usage event. Only made while the presenter shares usage data.
     Telemetry(AppEvent),
     /// The presenter stopped sharing: drop whatever is waiting to be sent. The [`AppEffect::SavePrefs`] after it removes the
@@ -749,7 +752,20 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 setting(state, changed, value, &mut fx);
             }
         }
-        Intent::EndSession { now } => run_machine(state, Event::UserEnd { now }, &mut fx),
+        Intent::EndSession { now } => {
+            let m = &state.machine;
+            let ending = m
+                .session()
+                .zip(m.token())
+                .map(|(s, token)| PendingEnd::new(&s.id, token));
+            run_machine(state, Event::UserEnd { now }, &mut fx);
+            // Saved before the DELETE is asked for, so that quitting or a crash cannot lose it.
+            if let Some(ending) = ending
+                && fx.contains(&AppEffect::Net(NetCmd::EndSession))
+            {
+                fx.insert(0, AppEffect::RememberEnd(ending));
+            }
+        }
         Intent::Reconnect => run_machine(state, Event::Reconnect, &mut fx),
         Intent::GoTab(route) => {
             state.route = match route {
