@@ -42,6 +42,7 @@ function trimSlashes(text: string): string {
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || "dev";
 const DEFAULT_BASE = "/v1";
+const REQUEST_TIMEOUT_MS = 10_000;
 
 let tokenGetter: () => string | null = () => null;
 export function setTokenGetter(fn: () => string | null): void {
@@ -77,6 +78,8 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
 
   const res = await fetch(`${base}/${path}`, {
     method,
+    // A request that hangs counts as no answer, so that it can be tried again. (Not on browsers too old to have it.)
+    signal: "timeout" in AbortSignal ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : undefined,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });

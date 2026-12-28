@@ -23,7 +23,7 @@ import type { SessionObject } from "./session-object";
 export { SessionObject } from "./session-object";
 export type { Env } from "./env";
 
-const TOO_MANY = "Too many requests.";
+const TOO_MANY = "It's busy right now. Wait a minute, then try again.";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });

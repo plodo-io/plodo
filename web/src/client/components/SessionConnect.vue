@@ -17,13 +17,13 @@
     />
     <button class="button is-primary is-large" :disabled="!ready || busy" @click="joinSession">
       <span class="icon"><Icon name="play" /></span>
-      <span>Join</span>
+      <span aria-live="polite">{{ !busy ? "Join" : retrying ? "Still trying…" : "Joining…" }}</span>
     </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Icon from "./Icon.vue";
 import { CODE_LENGTH, formatCode } from "../lib/code";
@@ -32,6 +32,10 @@ import { useSessionStore } from "../stores/session";
 const props = defineProps<{ id?: string }>();
 const code = ref(formatCode(props.id ?? ""));
 const busy = ref(false);
+const retrying = ref(false);
+// Leaving the screen or typing another code gives up the join that is on its way.
+let gone = false;
+onBeforeUnmount(() => (gone = true));
 const ready = computed(() => code.value.length === CODE_LENGTH);
 const store = useSessionStore();
 const router = useRouter();
@@ -48,11 +52,14 @@ function onInput(e: Event) {
 async function joinSession() {
   if (!ready.value || busy.value) return;
   busy.value = true;
+  retrying.value = false;
+  const id = code.value;
   try {
     // On the screen of a join link the code replaces the link's, so Back does not return to the dead one.
     const fromLink = route.name === "Start" && !!route.params.id;
-    if (await store.join(code.value, fromLink)) {
-      await router[fromLink ? "replace" : "push"]({ name: "Session", params: { id: code.value } });
+    const watching = { retrying: () => (retrying.value = true), cancelled: () => gone || code.value !== id };
+    if (await store.join(id, fromLink, watching)) {
+      await router[fromLink ? "replace" : "push"]({ name: "Session", params: { id } });
     }
   } finally {
     busy.value = false;

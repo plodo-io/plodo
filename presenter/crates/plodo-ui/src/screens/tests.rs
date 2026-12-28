@@ -983,3 +983,17 @@ fn tour_reactions_rise_after_the_reveal() {
         "at rest"
     );
 }
+
+#[test]
+fn a_request_on_its_way_is_named_on_its_button() {
+    let mut s = State::new();
+    choose(&mut s, 1);
+    apply(&mut s, Intent::Start);
+    let rt = runtime(s, SIZES[0]);
+    assert!(texts(&rt).iter().any(|t| t == "Starting…"));
+
+    let mut s = session_live();
+    apply(&mut s, Intent::EndSession { now: 0 });
+    let rt = runtime(s, SIZES[0]);
+    assert!(texts(&rt).iter().any(|t| t == "Ending…"));
+}

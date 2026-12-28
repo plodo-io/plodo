@@ -347,6 +347,11 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .pt(rem(0.5)),
         );
     }
+    let end = if s.is_ending() {
+        st::SESSION_ENDING
+    } else {
+        st::SESSION_END
+    };
     c.child(
         row().w_full().justify_center().pt(rem(0.5)).child(press(
             row()
@@ -354,14 +359,14 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .py(rem(0.4))
                 .radius(T.radius.control)
                 .child(
-                    text(st::SESSION_END)
+                    text(end)
                         .font(fonts::style(Role::Strong))
                         .color(T.colors.danger_text.color())
                         .nowrap()
                         .a11y_hidden(),
                 ),
             "session-end",
-            st::SESSION_END.into(),
+            end.into(),
             st::END_TOOLTIP,
             move |state: &mut State, tx: &mut Tx| {
                 dispatch(state, Intent::EndSession { now: now() }, tx);

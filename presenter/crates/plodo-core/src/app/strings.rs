@@ -14,6 +14,8 @@ pub const SETUP_TITLE: &str = "New session";
 pub const SETUP_SUBTITLE: &str = "Pick up to three reactions";
 /// Text of the start button.
 pub const SETUP_START: &str = "Start session";
+/// The Start button while the session is being created (it may be tried more than once).
+pub const SETUP_STARTING: &str = "Starting…";
 /// Small link under the setup screen.
 pub const SETUP_FOOTER_SUPPORT_LINK: &str = "Support plodo";
 /// Target of the support link.
@@ -44,6 +46,8 @@ pub const SESSION_CELEBRATE_LABEL: &str = "Show celebration";
 pub const SESSION_CELEBRATE_TOOLTIP: &str = "Toggle celebration on screen";
 /// Text of the end button.
 pub const SESSION_END: &str = "End session";
+/// The End button while the server is being told.
+pub const SESSION_ENDING: &str = "Ending…";
 /// Placeholder of the display select (components/ScreenSelectionDropdown.vue).
 pub const SCREEN_PLACEHOLDER: &str = "Select screen";
 /// Tooltip of the reconnect button (components/SessionHealth.vue).

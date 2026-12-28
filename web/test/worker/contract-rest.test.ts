@@ -284,10 +284,11 @@ describe("evaluation order (5b): authentication, role, validation, then the sess
 describe("rate limits (5c)", () => {
   const ip = () => `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
 
-  it("the 31st join miss within a minute from one address is 429", async () => {
+  it("join misses past 300 a minute from one address are 429", async () => {
     const addr = ip();
     let last = 0;
-    for (let i = 0; i < 31; i++) {
+    // The local limiter counts by the clock's minutes: up to two windows' worth, in case one ends on the way.
+    for (let i = 0; i < 601 && last !== 429; i++) {
       last = (await call("/v1/sessions/ZZZ-ZZZ/audience", { method: "POST", headers: { "CF-Connecting-IP": addr } })).status;
     }
     expect(last).toBe(429);

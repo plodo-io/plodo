@@ -281,6 +281,16 @@ impl State {
             && self.machine.phase() == Phase::NoSession
     }
 
+    /// A session is being created.
+    pub fn is_starting(&self) -> bool {
+        self.machine.phase() == Phase::Creating
+    }
+
+    /// The server is being told that the session ends.
+    pub fn is_ending(&self) -> bool {
+        self.machine.phase() == Phase::Ending
+    }
+
     /// The pages of the tour, the question included while it is not answered. Whether it is, is known after the restore.
     pub fn tour_pages(&self) -> &'static [tour::Page] {
         let ask = self.share.is_unasked() && self.usage.restored();

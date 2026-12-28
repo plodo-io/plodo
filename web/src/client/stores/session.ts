@@ -2,6 +2,17 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { ApiError, api, setTokenGetter, type JoinResponse, type LatestDownload } from "../api/client";
 import { useToast } from "../composables/toast";
+import { JOIN_WAITS, VOTE_WAITS, isPassing, sleep, waitMs } from "../lib/retry";
+
+const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0);
+/** Reactions waiting for another try at once, at most: offline, they are dropped rather than piled up. */
+const MAX_WAITING_VOTES = 4;
+
+/** The caller of a join can follow it and give it up. */
+export interface JoinWatch {
+  retrying?: () => void;
+  cancelled?: () => boolean;
+}
 
 export interface Session {
   id: string;
@@ -35,35 +46,63 @@ export const useSessionStore = defineStore("session", () => {
     notice.value = null;
   }
 
-  /** Joins a session; shows a toast and returns false on failure. */
-  async function join(sessionId: string, fromLink = false): Promise<boolean> {
-    try {
-      adopt(sessionId, await api.joinSession(sessionId), fromLink);
-      return true;
-    } catch (e) {
-      toast.showError(e);
-      return false;
+  /** Joins a session, trying again while the failure may pass; shows a toast and returns false when it did not work. */
+  async function join(sessionId: string, fromLink = false, watch: JoinWatch = {}): Promise<boolean> {
+    for (let tries = 0; ; tries++) {
+      try {
+        const res = await api.joinSession(sessionId);
+        if (watch.cancelled?.()) return false;
+        adopt(sessionId, res, fromLink);
+        return true;
+      } catch (e) {
+        if (watch.cancelled?.()) return false;
+        const status = statusOf(e);
+        const wait = isPassing(status) ? JOIN_WAITS[tries] : undefined;
+        if (!wait) {
+          if (status === 429) toast.show("It's busy right now. Wait a minute, then try again.");
+          else if (status === 0) toast.show("We couldn't connect. Check your internet connection and try again.");
+          else toast.showError(e);
+          return false;
+        }
+        watch.retrying?.();
+        await sleep(waitMs(wait));
+        if (watch.cancelled?.()) return false;
+      }
     }
   }
 
+  let waitingVotes = 0;
+
   /**
-   * Sends one vote; true when it was accepted. A 401 or 403 means the session is over for this token (the audience has no event
-   * stream, so this is how it finds out). A 429 is silent: the person is only tapping fast.
+   * Sends one vote; true when it was accepted. A failure that may pass is tried twice more without a word. A 401 or 403 means
+   * the session is over for this token (the audience has no event stream, so this is how it finds out). A 429 that stays is
+   * silent: the person is tapping fast, or everyone is at once.
    */
   async function castVote(vote: string): Promise<boolean> {
     const current = session.value;
     if (!current) return false;
-    try {
-      await api.submitVote(current.id, vote);
-      return true;
-    } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      if (status === 401 || status === 403) {
-        if (session.value === current) end("ended");
-      } else if (status !== 429) {
-        toast.showError(e);
+    for (let tries = 0; ; tries++) {
+      try {
+        await api.submitVote(current.id, vote);
+        return true;
+      } catch (e) {
+        if (session.value !== current) return false;
+        const status = statusOf(e);
+        if (status === 401 || status === 403) {
+          end("ended");
+          return false;
+        }
+        const wait = isPassing(status) ? VOTE_WAITS[tries] : undefined;
+        if (!wait || waitingVotes >= MAX_WAITING_VOTES) {
+          if (status === 0 || status >= 500) toast.show("Your reaction didn't get through.");
+          else if (status !== 429) toast.showError(e);
+          return false;
+        }
+        waitingVotes++;
+        await sleep(waitMs(wait));
+        waitingVotes--;
+        if (session.value !== current) return false;
       }
-      return false;
     }
   }
 

@@ -52,7 +52,7 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 - **Identity**: `idFromName(code)`. A code is `XXX-XXX` from 34 characters (no 0, no O) by rejection sampling on `crypto.getRandomValues`.
 - **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected), one row for usage analytics (a random
   id, a secret for participant numbers, when created and started) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
-- **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 15 minutes if the presenter never opens the
+- **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 24 hours if the presenter never opens the
   stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
 - **Streams**: a stream is a streaming response; each one counts its waiting writes and is cut when they pile up, and is cut when the
   token it was opened with expires (60 hours). The presenter reconnects and, with an expired token, ends the session on its side.

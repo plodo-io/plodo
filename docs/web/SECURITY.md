@@ -8,7 +8,7 @@ tested**: the capacity figures below are derived from the code and from Cloudfla
 
 | Actor | Gets | Can do |
 | --- | --- | --- |
-| Anyone on the internet | `POST /v1/sessions`, `POST .../audience` (needs a valid code), `GET /v1/app/*`, `POST /v1/app/events`, the static site | Create sessions (10 a minute per address), join a session whose code they know, add made-up app usage events (see "Usage analytics") |
+| Anyone on the internet | `POST /v1/sessions`, `POST .../audience` (needs a valid code), `GET /v1/app/*`, `POST /v1/app/events`, the static site | Create sessions (60 a minute per address), join a session whose code they know, add made-up app usage events (see "Usage analytics") |
 | Audience member | An Audience token: vote in one session | Send votes (10 a second each) |
 | Presenter | A Host token: read the stream and end one session | Open up to 100 streams |
 
@@ -27,12 +27,12 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 
     | Route | Needs | Wrong role / wrong session | Also checked |
     | --- | --- | --- | --- |
-    | `POST /v1/sessions` | nothing (anonymous) | n/a | 10 a minute per client key |
-    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 3,000 attempts and 30 misses a minute per client key |
-    | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 401 | 10 a second per member, 800 a second per session |
+    | `POST /v1/sessions` | nothing (anonymous) | n/a | 60 a minute per client key |
+    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 3,000 attempts and 300 misses a minute per client key |
+    | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 401 | 10 a second per member (and 200 per 10 s before the object is asked), 800 a second per session |
     | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 401 | |
-    | `GET /session-stream` | `Host`, epoch | 403 | 60 a minute per client key, 100 streams per session |
-    | `POST /v1/app/events` | nothing (anonymous) | n/a | 20 a minute per client key, 16 KB, 50 events |
+    | `GET /session-stream` | `Host`, epoch | 403 | 600 a minute per client key, 100 streams per session |
+    | `POST /v1/app/events` | nothing (anonymous) | n/a | 120 a minute per client key, 16 KB, 50 events |
 
     The two roles share one key, which is fine for HMAC: the role is inside the signed payload, so an audience token cannot be turned into
     a host token. A host token is also useless against a later session that reuses its code (the epoch differs).
@@ -67,7 +67,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | 13 | Medium (accepted) | **Session codes are short enough to find by guessing with enough sources.** An 8-character code (1.8e12) was implemented and then reverted by decision: usability over security. | Kept at 6 characters. The guessing is limited by the per-client-key join limit (3,000 attempts a minute, counted before the code is looked up, per /64 for IPv6; see finding 19), by what a code allows (voting only, at 10 a second per member and 800 a second per session), and by the other measures in this table. If abuse shows up: raise `CODE_LENGTH` to 8 (a one-line change in two places), lower the join limit, or add a presenter-set PIN. |
 | 14 | Medium | **The audience could be filled.** Anyone with a code could join 5,000 times and every later person got "not found". | The audience is no longer stored at all: a token is valid if it is signed, names the session and carries its epoch. Joining writes nothing and no number of joins fills anything. The per-member bucket map is bounded (10,000, oldest dropped) and the session vote budget still holds when ids are rotated. |
 | 15 | Medium | **Rate limits per IPv6 address limit nobody**: one subscriber holds a /64 (2^64 addresses). | Client keys are the /64 for IPv6 (and the IPv4 address for IPv4 and IPv4-mapped IPv6). |
-| 16 | Medium | **Junk sessions stayed until their expiry** (60 hours), so a flood of creates could pile up storage and alarms. | A session whose presenter never opens the stream is deleted after 15 minutes (`UNACTIVATED_MINUTES`); a real presenter does that within seconds. |
+| 16 | Medium | **Junk sessions stayed until their expiry** (60 hours), so a flood of creates could pile up storage and alarms. | A session whose presenter never opens the stream is deleted after 24 hours (`UNACTIVATED_MINUTES`; 15 minutes until 2026-12-28, lengthened so that a session can be made well before the talk). The presenter app opens the stream within seconds. |
 | 17 | Low | A token header of `null` (valid JSON) caused an unauthenticated 500. | Header and payload must be objects. |
 | 18 | Info | Sessions were never kept longer than the token lifetime and there was no separate bound. | A hard session lifetime of 30 days (`SESSION_TTL_DAYS`) from creation, enforced by the alarm and by every request, after which the Durable Object's storage and alarm are deleted. |
 | 19 | Medium | **The miss limit did not limit guessing** (audit of 2026-12-22): it was consulted only after a miss, so a correct code was still answered once the limit was reached. The figures given here before were wrong. | A second limit of attempts per client key (3,000 a minute since finding 22) is counted before the code is looked up. A test asserts that a valid code gets 429 past it. |
@@ -79,6 +79,9 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 ## Accepted or open
 
 - **The token travels in a header only**: the stream no longer reads `?access_token=` (it existed for the old presenter), so no token ends up in a URL or in the request logs.
+- **Clients retry what may pass.** The audience page tries a join up to five more times over 74 to 131 s and a reaction twice within a few
+  seconds; the app tries to create or end a session twice more (after 2 s and 10 s) and reconnects its stream with backoff. Only an answer
+  such as "no such session" is shown at once.
 - **Joining is anonymous**, and its limit per address (3,000 a minute; the join page retries a 429 by itself) is high because a townhall or a conference shares one address among thousands. Someone who knows a
   code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
   audience prove something there is no better answer; the length of the code is the defence.
@@ -88,14 +91,16 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
   presenter's screen shows the votes and the presenter can end the session. That is the price of a code people can type; see finding 13 for
   the levers.
 - **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
-  one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 15
-  minutes, nothing fills, no id space runs out: 30 million junk sessions, a botnet creating two million a minute for the 15 minutes they live, occupy about 2% of the codes, and a create that meets an occupied code retries up to 6 times, so it fails with a chance of about 1e-10) but does not make it free. The
+  one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 24
+  hours, and a create that meets an occupied code retries up to 6 times) but does not make it free, and a large botnet could now fill the
+  code space: at 60 creates a minute, about 3,000 addresses kept up for a day would occupy a quarter of the 1.5e9 codes, and 12,000 all of
+  them. That is the price of the 24 hours; a shorter life or a lower create limit takes it back. The
   defences for that are at the Cloudflare edge, set on the account and the `plodo.io` zone (2026-12-28), not in this repository:
   - Workers Paid, with spending alerts at $10 and $50 and a block at $500. On the Free plan's 100,000 requests a day, shared by every
     Worker on the account, one script could have stopped them all. The Workers spending limit does not cover Durable Object charges,
     which have their own limit.
   - Cloudflare's HTTP DDoS protection and free managed ruleset (on by default).
-  - The zone's one free rate limiting rule: `POST /v1/sessions` (the path), 5 requests per 10 seconds per IP, blocked for 10 seconds.
+  - The zone's one free rate limiting rule: `POST /v1/sessions` (the path), 20 requests per 10 seconds per IP, blocked for 10 seconds.
     Not for joining or voting, as a whole venue shares one address. Requests it blocks do not reach the Worker.
   - HSTS for a year with subdomains, without preload.
   - Not Bot Fight Mode or Under Attack mode: they challenge the presenter app, which is not a browser, and Free zones cannot make
@@ -132,7 +137,7 @@ The design has no shared hot spot: a Worker is stateless, a session is its own D
 | Streams of one session | A writer each, cut when not read | 100, Host only |
 | All sessions | Independent objects, no shared key | No account-wide limit besides cost |
 | `/v1/app/*` | Edge cache (60 s per version), GitHub only on a miss, misses limited | Bounded |
-| Storage | One small SQLite database per live session, one row and one for usage analytics; deleted at the end, after 15 minutes if the presenter never connects, or after 30 days at most | Nothing in this storage outlives a session; usage events stay in PostHog for a year |
+| Storage | One small SQLite database per live session, one row and one for usage analytics; deleted at the end, after 24 hours if the presenter never connects, or after 30 days at most | Nothing in this storage outlives a session; usage events stay in PostHog for a year |
 
 What a large talk looks like: 5,000 people tapping once every 5 seconds is 1,000 votes a second, so the session sheds a little at the very
 top, and the presenter's screen throttles the emoji long before that. A talk of 500 people is 100 votes a second, well inside the limit.

@@ -10,7 +10,7 @@ import { SessionAnalytics } from "./session-analytics";
  * joining costs no storage and no memory, and nobody can fill the session with joins.
  *
  * Lifetime: a session is deleted at its hard limit (SESSION_TTL_DAYS from creation, 30 by default) and, much earlier, if its presenter
- * never opens the stream (UNACTIVATED_MINUTES, 15 by default). A presenter does that within seconds of creating the session, so the
+ * never opens the stream (UNACTIVATED_MINUTES, 24 hours by default, so a session can be made well before the talk). A presenter does that within seconds of creating the session, so the
  * second rule only removes sessions made by something that never meant to use them.
  */
 
@@ -195,7 +195,7 @@ export class SessionObject extends DurableObject<Env> {
   }
 
   private unactivatedMs(): number {
-    return Math.max(1, Number(this.env.UNACTIVATED_MINUTES) || 15) * 60_000;
+    return Math.max(1, Number(this.env.UNACTIVATED_MINUTES) || 1440) * 60_000;
   }
 
   /** The presenter's stream is open: from now on only the hard limit ends the session. */

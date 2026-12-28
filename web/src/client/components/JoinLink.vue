@@ -11,7 +11,7 @@
     <div v-else class="join-card glass">
       <Emoji class="join-mark" :emoji="SCREENS[state].mark" size="3.5rem" />
       <h1 ref="heading" tabindex="-1">{{ SCREENS[state].title }}</h1>
-      <p>{{ state === "busy" && retrying ? "It's busy right now. We'll keep trying." : SCREENS[state].text }}</p>
+      <p>{{ (retrying && KEEP_TRYING[state]) || SCREENS[state].text }}</p>
       <SessionConnect v-if="state === 'code' || state === 'notFound'" :id="code" />
       <template v-else-if="state === 'ended'">
         <p>Have a new code?</p>
@@ -31,6 +31,7 @@ import Emoji from "./Emoji.vue";
 import SessionConnect from "./SessionConnect.vue";
 import { ApiError, api } from "../api/client";
 import { CODE_LENGTH, formatCode } from "../lib/code";
+import { JOIN_WAITS, QUIET_TRIES, isPassing, waitMs } from "../lib/retry";
 import { useSessionStore } from "../stores/session";
 
 const SCREENS = {
@@ -41,6 +42,12 @@ const SCREENS = {
   ended: { mark: "👏", title: "This session has ended", text: "Thanks for joining in." },
   left: { mark: "👋", title: "You've left the session", text: "You can jump back in whenever you like." },
 } as const;
+
+/** What the two screens that can pass by themselves say while we are still trying. */
+const KEEP_TRYING: Partial<Record<keyof typeof SCREENS, string>> = {
+  busy: "It's busy right now. We'll keep trying.",
+  offline: "Check your internet connection. We'll keep trying.",
+};
 
 const props = defineProps<{ id: string }>();
 const store = useSessionStore();
@@ -60,16 +67,6 @@ onBeforeUnmount(() => {
   clearTimeout(timer);
 });
 
-// A whole hall behind one address can be more than the server takes in a minute (429). Those are tried again by themselves,
-// spread out at random and further apart each time: [shortest, longest] wait in seconds, 95 to 150 s in all, so more than one of
-// the server's one-minute windows. Few on purpose: a hall that opens a dead link gets 429 too, and every try costs a request.
-const RETRY_WAITS: [number, number][] = [
-  [5, 15],
-  [15, 30],
-  [30, 45],
-  [45, 60],
-];
-
 async function show(next: typeof state.value) {
   state.value = next;
   await nextTick();
@@ -85,7 +82,7 @@ function connect() {
   return tryJoin();
 }
 
-/** One try. Only "busy" is tried again by itself; every other failure waits for the person. */
+/** One try. A failure that may pass is tried again by itself; an answer (no such session) waits for the person. */
 async function tryJoin(quietly = false) {
   clearTimeout(timer);
   const mine = ++attempt;
@@ -101,11 +98,12 @@ async function tryJoin(quietly = false) {
   } catch (e) {
     if (mine !== attempt) return;
     const status = e instanceof ApiError ? e.status : 0;
+    const wait = isPassing(status) ? JOIN_WAITS[retries++] : undefined;
+    retrying.value = wait !== undefined;
+    if (wait) timer = setTimeout(() => void tryJoin(true), waitMs(wait));
+    if (wait && retries <= QUIET_TRIES) return;
     const next = status === 404 ? "notFound" : status === 429 ? "busy" : "offline";
     if (next !== state.value) void show(next);
-    const wait = next === "busy" ? RETRY_WAITS[retries++] : undefined;
-    retrying.value = wait !== undefined;
-    if (wait) timer = setTimeout(() => void tryJoin(true), (wait[0] + Math.random() * (wait[1] - wait[0])) * 1_000);
   }
 }
 

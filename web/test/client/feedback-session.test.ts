@@ -60,12 +60,35 @@ describe("FeedbackSession", () => {
   });
 
   it("falls back to the generic message when there is no problem title", async () => {
-    mockFetch(() => ({ status: 500 }));
+    mockFetch(() => ({ status: 400 }));
     const { w } = await mountIt();
     await w.find("button.vote-button").trigger("click");
     await flush();
     expect(useToast().state.message).toBe(DEFAULT_ERROR);
     expect(w.find(".notification.is-danger").text()).toContain(DEFAULT_ERROR);
+  });
+
+  it("tries a reaction again when the failure may pass, and says so only when it stays", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let status = 429;
+      const calls = mockFetch(() => ({ status }));
+      const { w } = await mountIt();
+      await w.find("button.vote-button").trigger("click");
+      await vi.advanceTimersByTimeAsync(100);
+      status = 204;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(calls).toHaveLength(2);
+      expect(useToast().state.visible).toBe(false);
+
+      status = 500;
+      await w.findAll("button.vote-button")[1].trigger("click");
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(calls).toHaveLength(5);
+      expect(useToast().state.message).toBe("Your reaction didn't get through.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("auto-hides the toast after 4 s", async () => {

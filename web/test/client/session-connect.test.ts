@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { mount } from "@vue/test-utils";
+import { mount, flushPromises } from "@vue/test-utils";
 import { vi } from "vitest";
 import SessionConnect from "../../src/client/components/SessionConnect.vue";
 import { formatCode } from "../../src/client/lib/code";
@@ -75,5 +75,30 @@ describe("SessionConnect", () => {
     await flush();
     expect(calls).toHaveLength(1);
     expect(router.currentRoute.value.name).toBe("Session");
+  });
+});
+
+describe("a typed code when the server is busy", () => {
+  it("keeps trying and gets in without another click", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let fail = true;
+      const calls = mockFetch(() => (fail ? { status: 429 } : { json: { votingOptions: ["👍"], userId: "u1", accessToken: { token: "t", type: "Bearer", expires: "" } } }));
+      const { pinia, router } = setup();
+      await router.push("/start");
+      const w = mount(SessionConnect, { global: { plugins: [pinia, router] } });
+      await w.get("input").setValue("ABC-123");
+      await w.get("button").trigger("click");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(w.get("button").text()).toBe("Still trying…");
+      fail = false;
+      await vi.advanceTimersByTimeAsync(5_000);
+      await flushPromises();
+      expect(calls).toHaveLength(2);
+      expect(useSessionStore().session?.id).toBe("ABC-123");
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
