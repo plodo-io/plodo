@@ -1,7 +1,7 @@
 //! Settings screen: the celebration, and a short list of links about plodo.
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Intent, Link, State};
+use plodo_core::app::{Intent, Link, Share, State};
 use rune::{Cx, El, Tx, col, text};
 
 use super::{Dispatch, body, display_select, go};
@@ -118,6 +118,23 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     .focus_ring(2.0, -2.0, T.colors.focus_ring.color())
     .on_press(go(dispatch, Intent::ShowTour));
     rows.insert(0, tour);
+    // Last but one: right above the policy that explains it.
+    let share = switch(
+        "settings-share",
+        cx,
+        st::SETTINGS_SHARE_LABEL,
+        st::SETTINGS_SHARE_TOOLTIP,
+        s.share == Share::Yes,
+        // A press before the saved answer is known would be ignored.
+        s.prefs_known(),
+        move |state: &mut State, tx: &mut Tx, on: bool| {
+            dispatch(state, Intent::SetShare(on), tx);
+        },
+    );
+    rows.insert(
+        rows.len() - 1,
+        list_row(body(st::SETTINGS_SHARE_LABEL), share),
+    );
     let about = grouped("settings-about-group", rows);
     col()
         .key("settings")

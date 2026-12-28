@@ -326,6 +326,72 @@ fn settings_links_go_through_dispatch() {
     assert_eq!(recorded(), [Intent::OpenLink(Link::Issue)]);
 }
 
+/// What assistive technology is told about the switch called `name`.
+fn switched_on(rt: &Runtime<State>, name: &str) -> bool {
+    let tree = rt.accessibility_tree();
+    let node = tree
+        .nodes
+        .iter()
+        .map(|(_, n)| format!("{n:?}"))
+        .find(|d| d.contains("Switch") && d.contains(name))
+        .expect("the switch in the accessibility tree");
+    let at = node.find("toggled").expect("its state");
+    node[at..]
+        .chars()
+        .take(24)
+        .collect::<String>()
+        .contains("True")
+}
+
+#[test]
+fn the_settings_switch_shows_and_changes_the_answer() {
+    for (share, on, after) in [
+        (Share::Unasked, false, Share::Yes),
+        (Share::No, false, Share::Yes),
+        (Share::Yes, true, Share::No),
+    ] {
+        let mut state = State::new();
+        apply(&mut state, Intent::Restore(Restored::default()));
+        state.tour = None;
+        state.share = share;
+        apply(&mut state, Intent::GoTab(Route::Settings));
+        let mut rt = runtime(state, SIZES[0]);
+        assert!(shows(&rt, "Share usage data"));
+        let switch = info(&rt, "settings-share").expect("the switch");
+        assert_eq!(switch.role, "switch");
+        assert_eq!(switch.accessible_name.as_deref(), Some("Share usage data"));
+        assert_eq!(switched_on(&rt, "Share usage data"), on, "{share:?}");
+        tab_to(&mut rt, "settings-share");
+        press(&mut rt, Key::Enter);
+        assert_eq!(recorded(), [Intent::SetShare(!on)]);
+        assert_eq!(rt.state.share, after);
+        assert_eq!(switched_on(&rt, "Share usage data"), !on);
+    }
+}
+
+/// The saved answer is not known yet, and a press would be ignored: the switch must not look as if it works.
+#[test]
+fn the_settings_switch_waits_for_the_restore() {
+    let mut state = State::new();
+    apply(&mut state, Intent::GoTab(Route::Settings));
+    let mut rt = runtime(state, SIZES[0]);
+    assert!(info(&rt, "settings-share").unwrap().disabled);
+    rt.update(|s, _| {
+        apply(
+            s,
+            Intent::Restore(Restored {
+                share: Share::Yes,
+                new_installation: false,
+                tour_seen: true,
+                ..Restored::default()
+            }),
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(!info(&rt, "settings-share").unwrap().disabled);
+    assert!(switched_on(&rt, "Share usage data"));
+}
+
 #[test]
 fn keyboard_only_flow_from_empty_setup_to_start() {
     let mut rt = runtime(State::new(), SIZES[0]);
@@ -651,6 +717,44 @@ fn the_question_is_answered_only_on_purpose() {
     assert_eq!(rt.state.share, Share::Unasked);
 }
 
+/// The words are what people agree to: a change here needs a new look at the privacy policy.
+#[test]
+fn the_question_has_the_agreed_words() {
+    let rt = runtime(tour(4), SIZES[0]);
+    for words in [
+        "Help improve plodo?",
+        "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, \
+         which is also linked to the sessions you start and their statistics. No names, session codes or anything you \
+         type. The data is stored in the EU by PostHog, and you can switch this off in Settings.",
+        "Privacy policy",
+        "No, thanks",
+        "Share usage data",
+    ] {
+        assert!(shows(&rt, words), "{words}");
+    }
+    // In the colour of body text: the muted grey of the guide is below WCAG AA on the light window.
+    assert_eq!(
+        info(&rt, "tour-text").unwrap().text_color,
+        Some(crate::theme::T.colors.text.color())
+    );
+}
+
+/// Nothing may run into the buttons or off the window.
+#[test]
+fn the_question_fits_both_window_sizes() {
+    for size in SIZES {
+        let rt = runtime(tour(4), size);
+        let page = info(&rt, "tour-page4").unwrap().rect;
+        let top = info(&rt, "tour-top").unwrap().rect;
+        let foot = info(&rt, "tour-foot").unwrap().rect;
+        assert!(
+            page[1] >= top[1] + top[3] && page[1] + page[3] <= foot[1],
+            "{page:?} runs into the bars at {size:?}"
+        );
+        assert!(foot[1] + foot[3] <= size.1);
+    }
+}
+
 #[test]
 fn the_question_has_two_equal_answers_that_both_work() {
     for size in SIZES {
@@ -663,6 +767,18 @@ fn the_question_has_two_equal_answers_that_both_work() {
             let no = info(&rt, "question-no").unwrap().rect;
             let yes = info(&rt, "question-yes").unwrap().rect;
             assert!((no[2] - yes[2]).abs() < 0.5 && no[3] == yes[3] && no[1] == yes[1]);
+            let look = |key: &str, label: &str| {
+                let e = info(&rt, key).unwrap();
+                let words = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| !e.exiting && e.text.as_deref() == Some(label));
+                (e.fill, e.border_color, e.radius, words.unwrap().text_color)
+            };
+            assert!(
+                look("question-no", st::QUESTION_NO) == look("question-yes", st::QUESTION_YES),
+                "neither answer stands out"
+            );
             for (button, label) in [(no, st::QUESTION_NO), (yes, st::QUESTION_YES)] {
                 let words = rt
                     .elements()

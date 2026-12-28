@@ -360,7 +360,8 @@ fn page(which: Page, dispatch: Dispatch) -> El {
             .child(rise(support_chip(dispatch), FIRST_S + 3.0 * STEP_S)),
         Page::Question => c
             .child(title(st::QUESTION_TITLE, 0.0))
-            .child(words(st::QUESTION_TEXT, FIRST_S))
+            // To be read, not skimmed: the body colour, not the guide's muted one.
+            .child(words(st::QUESTION_TEXT, FIRST_S).color(T.colors.text.color()))
             .child(flow(
                 "question-links",
                 &[Seg::Link(

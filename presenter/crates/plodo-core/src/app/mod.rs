@@ -293,6 +293,11 @@ impl State {
         self.tour_page() == Some(tour::Page::Question)
     }
 
+    /// Whether the saved preferences are known. Before that, a new answer about usage data is not taken.
+    pub fn prefs_known(&self) -> bool {
+        self.usage.restored()
+    }
+
     /// The answer to save: quitting on the question counts as a no.
     pub fn share_to_save(&self) -> Share {
         if self.share.is_unasked() && self.share_asked {

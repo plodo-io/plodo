@@ -1,6 +1,6 @@
 //! Named poses of the app state for the headless flags (`--snap --scene NAME`, `--list-scenes`).
 
-use plodo_core::app::{DisplayInfo, Intent, Route, State, apply};
+use plodo_core::app::{DisplayInfo, Intent, Restored, Route, Share, State, apply};
 use plodo_core::emoji::PALETTE;
 use plodo_core::layout::Layout;
 use plodo_core::machine::Event;
@@ -36,6 +36,7 @@ pub const SCENES: &[Scene] = &[
     ("tour-2", tour_2),
     ("tour-3", tour_3),
     ("tour-4", tour_4),
+    ("question", question),
 ];
 
 /// What `plodo --list-scenes` prints: one name per line.
@@ -44,12 +45,22 @@ pub fn list() -> String {
     SCENES.iter().map(|(name, _)| format!("{name}\n")).collect()
 }
 
-/// A fresh state that keeps what the build decided (`app::new_state`): the Mac App Store build has no support link.
+/// A fresh state that keeps what the build decided (`app::new_state`): the Mac App Store build has no support link. Its
+/// saved settings have been read, of someone who has seen the guide and does not share usage data.
 fn reset(s: &mut State) {
     let (support_link, site) = (s.support_link, std::mem::take(&mut s.site));
     *s = State::new();
     s.support_link = support_link;
     s.site = site;
+    apply(
+        s,
+        Intent::Restore(Restored {
+            share: Share::No,
+            new_installation: false,
+            tour_seen: true,
+            ..Restored::default()
+        }),
+    );
 }
 
 /// The tour on page `index`.
@@ -75,6 +86,14 @@ fn tour_3(s: &mut State) {
 
 fn tour_4(s: &mut State) {
     tour_at(s, 3);
+}
+
+/// "Help improve plodo?", as a new installation gets it after the guide.
+fn question(s: &mut State) {
+    reset(s);
+    apply(s, Intent::Restore(Restored::default()));
+    apply(s, Intent::RevealTour);
+    apply(s, Intent::SkipTour);
 }
 
 fn setup_empty(s: &mut State) {
@@ -288,7 +307,10 @@ mod tests {
             Pill::Reconnecting { .. }
         ));
         assert_eq!(pose("settings").route, Route::Settings);
+        assert!(pose("settings").prefs_known(), "its switches work");
+        assert!(pose("settings-all-sides").prefs_known());
         assert!(pose("overlay-burst").celebrate);
+        assert!(pose("question").asking());
     }
 
     /// The store screenshots are rendered from these scenes: what the build left out must stay out.

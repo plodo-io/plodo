@@ -68,6 +68,9 @@ pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/n
 pub const SETTINGS_PRIVACY_LINK: &str = "Privacy policy";
 /// Target of [`SETTINGS_PRIVACY_LINK`].
 pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/privacy";
+/// Row of the usage data switch, and its tooltip (the tooltip's wording is ours).
+pub const SETTINGS_SHARE_LABEL: &str = "Share usage data";
+pub const SETTINGS_SHARE_TOOLTIP: &str = "Which features you use and what goes wrong";
 /// The attributions and licence texts of everything the app contains.
 pub const SETTINGS_LICENCES_URL: &str =
     "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
