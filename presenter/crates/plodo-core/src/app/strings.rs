@@ -82,12 +82,15 @@ pub const SETTINGS_INSTALL_COPY_TOOLTIP: &str = "Copy the ID your usage data is 
 /// The attributions and licence texts of everything the app contains.
 pub const SETTINGS_LICENCES_URL: &str =
     "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
+/// Heading "Privacy".
+pub const SETTINGS_PRIVACY_TITLE: &str = "Privacy";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.
 pub const SETTINGS_ABOUT_P1: &str = "plodo started out as an idea to get audiences more involved during online and offline presentations.";
-/// Get-involved paragraph, link text.
-pub const SETTINGS_INVOLVED_LINK: &str = "Source code on GitHub";
+/// The two links under it.
+pub const SETTINGS_INVOLVED_LINK: &str = "Source code";
+pub const SETTINGS_LICENCES_LINK: &str = "Licences";
 /// Get-involved paragraph, link target.
 pub const SETTINGS_INVOLVED_URL: &str = "https://github.com/plodo-io/plodo";
 
@@ -128,6 +131,13 @@ pub const COPIED_RECAP: &str = "Summary copied";
 pub const COPIED_QR: &str = "QR code copied";
 /// Notice after the installation ID was copied.
 pub const COPIED_INSTALL_ID: &str = "ID copied";
+/// The emoji drawn beside the four above.
+pub const COPIED_EMOJI: &str = "\u{1F4CB}";
+/// Notice after a yes to the question about usage data, and its emoji.
+pub const THANKS: &str = "Thanks";
+pub const THANKS_EMOJI: &str = "\u{1F64C}";
+/// The emoji beside a message that something went wrong.
+pub const NOTICE_EMOJI: &str = "\u{1F615}";
 
 /// The production site; a QA or local build replaces it with its backend's.
 pub const SITE_URL: &str = "https://www.plodo.io";
@@ -160,8 +170,12 @@ pub const TOUR_BACK: &str = "Back";
 pub const TOUR_DONE: &str = "Get started";
 /// The row of the settings screen that brings the tour back.
 pub const SETTINGS_TOUR_ROW: &str = "Show the tour";
+pub const TOUR_WELCOME_TITLE: &str = "Welcome to plodo";
+pub const TOUR_WELCOME_TEXT: &str =
+    "Live emoji reactions from your audience, floating over your slides.";
 pub const TOUR_WHAT_TITLE: &str = "See how your\naudience reacts";
-pub const TOUR_WHAT_TEXT: &str = "In the room or remote, they tap an emoji on their phone or laptop and it floats over your slides.";
+pub const TOUR_WHAT_TEXT: &str =
+    "In the room or remote, they tap an emoji on their phone or laptop.";
 pub const TOUR_HOW_TITLE: &str = "How it works";
 /// The three steps: heading and words.
 pub const TOUR_HOW_STEPS: [(&str, &str); 3] = [
@@ -193,10 +207,28 @@ pub const TOUR_SUPPORT_TITLE: &str = "Free and open source";
 pub const TOUR_SUPPORT_TEXT: &str = "If plodo helps your talks, you can support its development.";
 
 // --- The question about usage data, after the tour ---
-pub const QUESTION_TITLE: &str = "Help improve plodo?";
-pub const QUESTION_TEXT: &str = "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, which is also linked to the sessions you start and their statistics. No names, session codes or anything you type. The data is stored in the EU by PostHog, and you can switch this off in Settings.";
+pub const QUESTION_TITLE: &str = "Help make plodo better?";
+pub const QUESTION_LEAD: &str =
+    "Tell us which features help in a talk, and what breaks. That's how we pick what to fix next.";
+/// What a yes shares, and what is never shared: emoji and words.
+pub const QUESTION_ROWS: [(&str, &str); 3] = [
+    (
+        "\u{1F4CA}",
+        "Features you use, errors, app and system version",
+    ),
+    (
+        "\u{1F3B2}",
+        "A random ID for this installation, linked to the sessions you start and their statistics",
+    ),
+    (
+        "\u{1F512}",
+        "Never names, session codes or anything you type",
+    ),
+];
+pub const QUESTION_FOOTNOTE: &str =
+    "Stored in the EU, never sold or used for ads. Change your mind any time in Settings.";
 pub const QUESTION_NO: &str = "No, thanks";
-pub const QUESTION_YES: &str = "Share usage data";
+pub const QUESTION_YES: &str = "Yes, share";
 /// Tooltips of the two answers. The wording is ours.
 pub const QUESTION_NO_TOOLTIP: &str = "No usage data is sent";
 pub const QUESTION_YES_TOOLTIP: &str = "You can switch this off in Settings";

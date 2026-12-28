@@ -17,7 +17,7 @@ use rune::{Cx, El, Live, Pixels, SurfaceFit, Tx, el, text};
 use crate::components::emoji::{emoji_pixels, native as native_emoji};
 use glow::Side;
 
-mod glow;
+pub(crate) mod glow;
 
 /// Edge of a particle element in points: the largest flight is 1.3 times this (the 144 px Twemoji bitmap is drawn at this size).
 pub const SPRITE_PT: f32 = 34.0;

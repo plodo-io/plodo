@@ -6,6 +6,8 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Page {
+    /// Which app this is.
+    Welcome,
     /// What the app does.
     What,
     /// How to use it.
@@ -14,18 +16,25 @@ pub enum Page {
     Where,
     /// The ask for support. Left out where the build may not show it.
     Support,
-    /// "Help improve plodo?": after the guide, until it is answered.
+    /// "Help make plodo better?": after the guide, until it is answered.
     Question,
 }
 
-const PAGES: [Page; 5] = [
+const PAGES: [Page; 6] = [
+    Page::Welcome,
     Page::What,
     Page::How,
     Page::Where,
     Page::Support,
     Page::Question,
 ];
-const PAGES_WITHOUT_SUPPORT: [Page; 4] = [Page::What, Page::How, Page::Where, Page::Question];
+const PAGES_WITHOUT_SUPPORT: [Page; 5] = [
+    Page::Welcome,
+    Page::What,
+    Page::How,
+    Page::Where,
+    Page::Question,
+];
 
 /// The tour while it is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

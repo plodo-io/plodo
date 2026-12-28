@@ -38,7 +38,7 @@ const capability = oneOf("supported", "unsupported", "failed");
 const EVENTS = new Map<unknown, Map<string, Check>>(
   Object.entries<Record<string, Check>>({
     app_opened: { first_run: flag, displays: (v) => whole(v, 0, MAX_DISPLAYS) },
-    tour_done: { left: oneOf("finished", "skipped"), page: oneOf("what", "how", "where", "support") },
+    tour_done: { left: oneOf("finished", "skipped"), page: oneOf("welcome", "what", "how", "where", "support") },
     overlay_checked: { click_through: capability, on_top: capability, placement: capability },
     setting_changed: {
       name: (v) => (SETTINGS.has(v) ? v : undefined),

@@ -6,10 +6,14 @@
 use std::cell::Cell;
 
 use plodo_core::app::{Copied, Intent, Link, Route, State, display, strings};
+use plodo_core::layout::glow_rgb;
 use rune::tok::TextStyle;
-use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Transition, Tx, col, el, row, text};
+use rune::{
+    Color, Cx, El, LiveRegion, Pixels, ScrollSpec, Spring, SpringPair, SurfaceFit, Transition, Tx,
+    col, el, row, text,
+};
 
-use crate::components::button::outlined_button;
+use crate::components::emoji::decoration;
 use crate::components::footer::{self, footer};
 use crate::components::glass;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
@@ -17,6 +21,7 @@ use crate::components::pill::status_pill;
 use crate::components::select::select_with;
 use crate::components::tabs::{self, Tab, tab_bar};
 use crate::fonts::{self, Role};
+use crate::overlay::glow::{self, Side};
 use crate::theme::{T, rem};
 
 pub mod recap;
@@ -196,26 +201,38 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
             row()
                 .w_full()
                 .items_center()
-                .gap(rem(0.5))
-                .px(T.space.section)
+                .gap(rem(0.6))
+                .px(rem(1.0))
                 .pt(rem(0.5))
+                .children(decoration(strings::NOTICE_EMOJI, TOAST_EMOJI))
                 .child(
                     text(n.text.clone())
                         .key("notice-text")
                         .font(fonts::style(Role::Body))
-                        .color(T.colors.danger.color())
+                        .color(T.colors.text.color())
                         .wrap()
-                        .grow(1.0),
+                        .grow(1.0)
+                        .min_w(0.0),
                 )
                 .child(
-                    outlined_button(
-                        "notice-dismiss",
-                        NOTICE_DISMISS,
-                        None,
-                        true,
-                        go(dispatch, Intent::DismissNotice),
-                    )
-                    .help(strings::DISMISS_TOOLTIP),
+                    el().key("notice-dismiss")
+                        .px(rem(0.4))
+                        .py(rem(0.35))
+                        .radius(T.radius.control)
+                        .role("button")
+                        .label(NOTICE_DISMISS)
+                        .help(strings::DISMISS_TOOLTIP)
+                        .focusable(true)
+                        .press_on_return()
+                        .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
+                        .on_press(go(dispatch, Intent::DismissNotice))
+                        .child(
+                            text(NOTICE_DISMISS)
+                                .font(fonts::style(Role::Body))
+                                .color(T.colors.secondary.color())
+                                .nowrap()
+                                .a11y_hidden(),
+                        ),
                 ),
         );
     }
@@ -229,36 +246,96 @@ pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
     (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
 }
 
-/// The small pill that says what went to the clipboard: it slides up above the footer and fades away again.
-fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
-    let words = match what {
-        Copied::Code => strings::COPIED_CODE,
-        Copied::Qr => strings::COPIED_QR,
-        Copied::Recap => strings::COPIED_RECAP,
-        Copied::InstallId => strings::COPIED_INSTALL_ID,
+/// Size of the emoji of a toast and of the notice line.
+const TOAST_EMOJI: f32 = rem(1.25);
+
+/// How far the glow under a toast reaches up from the bottom edge: a little past the footer.
+const GLOW_DEPTH: f32 = 88.0;
+
+/// The emoji and the words of a toast.
+fn toast_says(what: Copied) -> (&'static str, &'static str) {
+    match what {
+        Copied::Code => (strings::COPIED_EMOJI, strings::COPIED_CODE),
+        Copied::Qr => (strings::COPIED_EMOJI, strings::COPIED_QR),
+        Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
+        Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
+        Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
+    }
+}
+
+/// Bands made so far, by colour.
+type Bands = Vec<((u8, u8, u8), Pixels)>;
+
+/// The band of the glow in the colour of `emoji`: the overlay's own edge glow, along the whole bottom edge.
+fn glow_band(emoji: &str) -> Pixels {
+    thread_local! {
+        static BANDS: std::cell::RefCell<Bands> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let rgb = glow_rgb(emoji);
+    BANDS.with(|b| {
+        let mut bands = b.borrow_mut();
+        if let Some((_, band)) = bands.iter().find(|(c, _)| *c == rgb) {
+            return band.clone();
+        }
+        let band = glow::band(&[rgb], Side::Bottom, glow::RIM, glow::BLOOM);
+        bands.push((rgb, band.clone()));
+        band
+    })
+}
+
+/// The light at the window's bottom edge while a toast is up, behind the footer: a reaction glows where it comes in, here as
+/// over the slides. It is only light: nothing to press, and it moves nothing.
+fn toast_glow(what: Copied) -> El {
+    el().key("toast-glow")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .w_full()
+        .h(GLOW_DEPTH)
+        .inert()
+        .a11y_hidden()
+        .pixels_fit(&glow_band(toast_says(what).0), SurfaceFit::Stretch)
+        .transition(Transition::opacity().springs(SpringPair::new(
+            Spring::new(0.5, 0.0),
+            Spring::new(0.7, 0.0),
+        )))
+}
+
+/// A toast is a reaction: an emoji that rises into the footer with a few quiet words beside it, says what went to the
+/// clipboard (or thanks), and floats off. No fill and no border: it is nothing to press. The container is always mounted, so
+/// that assistive technology announces the words when they appear.
+fn toast(shown: Option<(Copied, u32)>) -> El {
+    let slot = row().key("toast").live_region(LiveRegion::Polite);
+    let Some((what, n)) = shown else {
+        return slot;
     };
-    row()
-        .key("copied-layer")
-        .pin(Some(0.0), None, Some(0.0), Some(bottom))
-        .justify_center()
-        .raise()
-        .child(
-            row()
-                // A new key per copy, so that copying again is seen.
-                .key(format!("copied{n}"))
-                .px(rem(1.0))
-                .py(rem(0.375))
-                .radius(T.radius.pill)
-                .fill(T.colors.success.color())
-                .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
-                .live_region(LiveRegion::Polite)
-                .child(
-                    text(words)
-                        .font(fonts::style(Role::Body))
-                        .color(Color::WHITE)
-                        .nowrap(),
-                ),
+    let (picture, words) = toast_says(what);
+    let bouncy = Spring::new(0.55, 0.45);
+    let picture = decoration(picture, TOAST_EMOJI).map(|e| {
+        e.key("toast-emoji").transition(
+            Transition::offset(0.0, 26.0)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(bouncy, bouncy)),
         )
+    });
+    slot.child(
+        row()
+            // A new key per toast, so that copying again is seen.
+            .key(format!("toast{n}"))
+            .items_center()
+            .gap(rem(0.4))
+            .transition(Transition::asymmetric(
+                Transition::opacity(),
+                Transition::offset(0.0, -10.0).combined(Transition::opacity()),
+            ))
+            .children(picture)
+            .child(
+                text(words)
+                    .key("toast-words")
+                    .font(fonts::style(Role::Body))
+                    // Not a grey: it stands in the glow.
+                    .color(T.colors.text.color())
+                    .nowrap(),
+            ),
+    )
 }
 
 /// Label of the pin button.
@@ -387,9 +464,20 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .child(notice(s, dispatch))
                 .child(screen),
         );
+    // As over the slides, there is no glow with reduced motion; and none with reduced transparency.
+    let glowing = s
+        .copied()
+        .filter(|_| !reduced && !cx.is_reduced_motion())
+        .map(|(what, _)| what);
     let pill = status_pill(
         "pill",
         s.pill(),
+        // The muted grey is too light on the glow.
+        if glowing.is_some() {
+            T.colors.text.color()
+        } else {
+            T.colors.muted.color()
+        },
         // `has-text-primary` (`SessionHealth.vue:9`).
         icon(Icons::Undo, ICON_PX, T.colors.primary.color()),
         go(dispatch, Intent::Reconnect),
@@ -405,7 +493,13 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .key("bar-bottom")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .raise()
-        .child(footer("footer", logo(LOGO_PX), pill, reduced));
+        .child(footer(
+            "footer",
+            logo(LOGO_PX),
+            toast(s.copied()),
+            pill,
+            reduced,
+        ));
     // macOS only for now: elsewhere the shell cannot pin the window.
     let bar_top = if cfg!(target_os = "macos") {
         bar_top.child(pin_button(s.pinned, dispatch))
@@ -420,10 +514,9 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     if let Some(veil) = glass::veil(reduced) {
         window = window.child(veil);
     }
+    // Before the bars and the content: it shines from behind them.
+    window = window.children(glowing.map(toast_glow));
     let mut window = window.child(bar_top).child(content).child(bar_bottom);
-    if let Some((what, n)) = s.copied() {
-        window = window.child(copied_notice(what, n, footer::FOOTER_HEIGHT + rem(0.75)));
-    }
     for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
         window = window.child(overlay);
     }

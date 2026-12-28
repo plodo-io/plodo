@@ -36,11 +36,12 @@ fn pill_name(pill: Pill) -> &'static str {
 /// `{key}-group`).
 ///
 /// `reconnect_icon` is the ready icon element of the add-on (1 rem, in the primary colour), `on_reconnect` runs when
-/// the add-on is pressed; the add-on exists unless the pill is `Pill::Ready`. The group is as wide as its parts: put
+/// the add-on is pressed; `words` is the colour of the text; the add-on exists unless the pill is `Pill::Ready`. The group is as wide as its parts: put
 /// it at the right of a row and it grows to the left.
 pub fn status_pill<S: 'static>(
     key: &str,
     pill: Pill,
+    words: rune::Color,
     reconnect_icon: El,
     on_reconnect: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
@@ -59,12 +60,7 @@ pub fn status_pill<S: 'static>(
         .items_center()
         .gap(rem(0.4))
         .child(el().size(DOT, DOT).radius(DOT / 2.0).fill(dot.color()))
-        .child(
-            text(pill_text(pill))
-                .font(style)
-                .color(T.colors.muted.color())
-                .nowrap(),
-        );
+        .child(text(pill_text(pill)).font(style).color(words).nowrap());
     let mut tag = row()
         .key(format!("{key}-group"))
         .items_center()
@@ -104,6 +100,7 @@ mod tests {
         status_pill(
             "pill",
             s.pill,
+            T.colors.muted.color(),
             el().size(11.0, 11.0).fill(T.colors.primary.color()),
             |s: &mut St, _: &mut Tx| s.reconnects += 1,
         )
