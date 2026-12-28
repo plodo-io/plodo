@@ -13,9 +13,7 @@ with consent later** (issue #110, a separate plan).
 
 - This plan adds **no new header, cookie or storage** in the app or the site. It records what already reaches our server, with one
   addition: download buttons pass through our server (`/go/*`) on their way to the file, so that clicks can be counted.
-- **Legal position (a judgement, not legal advice):** ePrivacy article 5(3) and the Danish guidance (statistics need consent),
-  read strictly, reach server-side statistics too: most for page loads, country, device and referrer, which are read from request
-  details for statistics. Basis: GDPR legitimate interest (article 6(1)(f)). The owner accepts this grey area.
+- **Basis:** GDPR legitimate interest (article 6(1)(f)); see `../../web/ANALYTICS.md`.
 - **Never sent:** full referrer or URL, session code, audience id, free text. IP address and browser string only as below.
 - **Visitors (owner, 2026-12-28):** for the front, privacy and terms pages, download clicks and video plays, the Worker passes
   the IP address and browser string to PostHog in its cookieless mode. PostHog hashes them with a salt that changes daily into
@@ -50,22 +48,21 @@ the code. PostHog derives no device, browser, OS or campaign from server events,
 - **Download buttons** go through `/go/macos` and `/go/windows`, which redirect to the file. Clicks on GitHub's own pages are not seen.
 - **GitHub and Cloudflare figures: `plodo-collector`** (new). PostHog's GitHub connector (tried) has each file's download count,
   but only the current total, so history needs our daily event; the connector is not needed. PostHog's Cloudflare connector
-  brings account set-up, not traffic. So a small Worker stays: cron only, no route, no `workers.dev`. Holds the Analytics SQL binding (it reads the whole account,
-  so `plodo-web` does not get it). Constant queries, fixed hosts, never `logs.` or `rum`. Event ids are made from day and
+  brings account set-up, not traffic. So a small Worker stays: cron only, no route, no `workers.dev`. Holds the Analytics SQL binding, which `plodo-web` does not get. Constant queries, fixed hosts, never `logs.` or `rum`. Event ids are made from day and
   dimensions, so sending a day again does not count it twice (seen on capture's older endpoint).
 
 ## Also
-Cloudflare monitors, Bot Fight Mode off, Network Error Logging off: `2026-12-27-cloudflare-products.md`. The privacy policy, FAQ,
+The privacy policy, FAQ,
 App Privacy answers (now also Coarse Location) and store description change **before** collection starts.
 
 ## Limits
 A reload is a new participant. A session never ended is recorded at 30 days. Visitor counts are per day: a returning visitor is new the next day, people sharing an address and browser count once, and
 PostHog's bot detection does not run in this mode (we mark bots ourselves). Time on page and bounce rate mean little, since
-moving within the site does not reach the server. A scripted flood can use up the month's events (collection stops, the service does not; the account has no card or a billing limit of 0, else it is charged). Running app installs are best read from the `update_check` download total: a normal build checks GitHub, not us. No comparison beyond retention. Data
+moving within the site does not reach the server. Running app installs are best read from the `update_check` download total: a normal build checks GitHub, not us. No comparison beyond retention. Data
 leaves Cloudflare. `video_played` is approximate. Bots are included, marked `device: bot` where recognised.
 
 ## Not in this plan
-Anything the app or site would have to send or store (issue #110, `../plans/2026-12-28-app-telemetry.md`), ratings, participation in the app (issue #113), sales.
+Anything the app or site would have to send or store (issue #110, `2026-12-28-usage-events.md`, "App"), ratings, participation in the app (issue #113), sales.
 
 ## Approaches considered
 PostHog with server-side events (chosen); Analytics Engine plus Basin (charts for 3 months only); D1 with our own page.

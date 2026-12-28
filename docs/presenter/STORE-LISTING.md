@@ -57,8 +57,6 @@ This is what is on the App Store Connect record (entered 2026-12-27). Name `plod
 - **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/privacy
 
 **Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle).
-**Owner enters before release:** `reactions are not stored` is now `reactions are recorded without names`. The sentence after it, on how long
-session codes, request logs and usage statistics are kept, is new too. App Store Connect still has the old wording.
 
 ```text
 A good talk is something you and your audience share. plodo helps you create that connection.
@@ -92,11 +90,7 @@ Contact: hello@thinkability.dk
 Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. 
 **App Privacy, as the owner published it (2026-12-27).** Four data types, each *linked to the user's identity* and used for *App
 Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data.
-**Owner enters before release:** add **Coarse Location** (the country, used for *Analytics*): the server records usage, with the
-country, as the privacy policy says (`../web/ANALYTICS.md`). Whether Coarse Location is "linked to the user's identity" is
-the owner's decision. Without a yes the records have no account or lasting identifier, so "not linked" looks defensible. With a yes
-("Share usage data") a random installation ID that lasts until it is switched off goes with the app's events, the country among
-them, and with the sessions started. That argument does not hold for these.
+**Coarse Location** (the country) is used for *Analytics*, as the privacy policy says (`../web/ANALYTICS.md`).
 
 ### Notes for App Review
 
