@@ -13,7 +13,7 @@
 
               <h2>What the service handles</h2>
               <ul>
-                <li><strong>Sessions.</strong> We store the session code, the chosen reactions, the times it was created, started and expires, and random numbers used to run it and for the usage statistics below. This is deleted when the presenter ends the session, after 15 minutes if it is never opened, and at the latest after 30 days. The usage statistics are kept longer, as described below.</li>
+                <li><strong>Sessions.</strong> We store the session code, the chosen reactions, the times it was created, started and expires, and random numbers used to run it and for the usage statistics below. This is deleted when the presenter ends the session, after 24 hours if it is never opened, and at the latest after 30 days. The usage statistics are kept longer, as described below.</li>
                 <li><strong>Reactions.</strong> They are passed on to the presenter's screen. We also record that a reaction was sent, which one and when, with a random number that tells participants apart within that session only. See "Usage statistics" below.</li>
                 <li><strong>IP addresses and request logs.</strong> Your IP address is used to limit abuse. Our hosting provider, Cloudflare, processes requests for us. It keeps detailed request logs for up to 7 days, and records of requests, often only a sample, for its traffic and security statistics for about a month. Both can include your IP address, the address you requested (which can contain a session code) and technical details your browser or app sends.</li>
               </ul>
