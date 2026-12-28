@@ -11,7 +11,8 @@
 //! | AppStart (expired)     | NoSession                  | NoSession + notice (M3)                         | Persist                          |
 //! | StreamOpened           | Active                     | stream Connected                                | CancelRetryTimer if retrying     |
 //! | StreamProved           | Active                     | backoff reset                                   |                                  |
-//! | StreamEnded            | Active                     | stream Retrying, gap flag set (B19)             | StartRetryTimer                  |
+//! | StreamEnded            | Active                     | stream Retrying (B19)                  | StartRetryTimer                  |
+//! | StreamLost             | Active, Ending             | gap flag set (B19)                              |                                  |
 //! | StreamIdleTimeout      | Active                     | stream Connecting, gap flag set, no backoff step | CancelRetryTimer, Net(Connect)   |
 //! | StreamRefused (live token) | Active                 | as StreamEnded (D2)                             | StartRetryTimer                  |
 //! | StreamRefused (expired) | Active                    | NoSession + notice (M3, D2)                     | CancelRetryTimer, Disconnect, Persist |
@@ -178,6 +179,8 @@ pub enum Event {
         /// Jitter number in [0, 1).
         jitter: f64,
     },
+    /// The stream has stayed away past [`crate::app::LOST_ALERT_AFTER_S`].
+    StreamLost,
     /// The stream ended by the client's own read timeout (proactive reconnect, D22): no marker, no backoff.
     ///
     /// The machine connects at once; if that connect does not open, the ordinary path applies.
@@ -478,10 +481,16 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
                 return vec![];
             }
             m.free_try = false;
-            m.votes_may_be_missing = true;
             let secs = m.backoff.next_delay_secs(jitter).ceil().max(1.0) as u32;
             m.stream = StreamState::Retrying { in_secs: secs };
             vec![Effect::StartRetryTimer { secs }]
+        }
+        Event::StreamLost => {
+            // Away for longer than the server holds reactions: some may really be gone. A shorter gap loses none.
+            if m.has_session() {
+                m.votes_may_be_missing = true;
+            }
+            vec![]
         }
         Event::StreamIdleTimeout => {
             if !m.has_session() {
@@ -720,7 +729,7 @@ mod tests {
         // A failed connect after it is marked, and waits the first step.
         let fx = step(&mut c, Event::StreamEnded { jitter: 0.5 });
         assert_eq!(fx, vec![Effect::StartRetryTimer { secs: 1 }]);
-        assert!(c.votes_may_be_missing());
+        assert!(!c.votes_may_be_missing(), "a short gap is not mentioned");
 
         // Without a session: nothing.
         let mut n = SessionMachine::new();
@@ -870,6 +879,8 @@ mod tests {
             },
         );
         step(&mut m, Event::StreamEnded { jitter: 0.5 });
+        assert!(!m.votes_may_be_missing(), "a drop alone says nothing");
+        step(&mut m, Event::StreamLost);
         assert!(m.votes_may_be_missing());
         step(&mut m, Event::RetryTimerFired);
         step(&mut m, Event::StreamOpened);
@@ -1129,7 +1140,7 @@ mod tests {
         assert_eq!(a, b);
         assert_eq!(a.phase(), Phase::Active);
         assert!(a.session().is_some() && a.notice().is_none());
-        assert!(a.votes_may_be_missing());
+        assert!(!a.votes_may_be_missing());
         // no session: ignored
         let mut n = SessionMachine::new();
         assert!(

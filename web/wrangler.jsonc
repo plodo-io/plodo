@@ -22,7 +22,7 @@
     // seconds (the platform's default is 300), and takes the new code as soon as it is idle. So the Worker and the object must
     // understand each other across versions (docs/web/ARCHITECTURE.md, "Deploying while sessions run"). Best effort.
     "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }],
-    "code_update_strategy": { "mode": "deferred", "max_delay": 14400 }
+    "code_update_strategy": { "mode": "deferred", "max_delay": 3600 }
   },
   "ratelimits": [
     { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
@@ -80,7 +80,7 @@
       },
       "durable_objects": {
         "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }],
-        "code_update_strategy": { "mode": "deferred", "max_delay": 14400 }
+        "code_update_strategy": { "mode": "deferred", "max_delay": 3600 }
       },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionObject"] }],
       "ratelimits": [

@@ -243,11 +243,6 @@ fn recap(s: &mut State) {
     apply(s, Intent::EndSession { now: 0 });
 }
 
-fn session_reconnecting(s: &mut State) {
-    session_live(s);
-    apply(s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
-}
-
 /// Sample ticks for `seconds`, from the clock's time `from`.
 fn wait(s: &mut State, from: f64, seconds: u32) {
     for half_second in 0..=seconds * 2 {
@@ -262,8 +257,15 @@ fn wait(s: &mut State, from: f64, seconds: u32) {
 
 /// The stream has been away long enough for the alert.
 fn session_lost(s: &mut State) {
-    session_reconnecting(s);
+    session_live(s);
+    apply(s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
     wait(s, 600.0, 12);
+}
+
+/// The same outage with the alert put away: the dot and the warning stay.
+fn session_reconnecting(s: &mut State) {
+    session_lost(s);
+    apply(s, Intent::DismissNotice);
 }
 
 fn session_not_connected(s: &mut State) {

@@ -131,7 +131,7 @@ describe("a file of a build that is not there", () => {
   });
 
   it("and a deploy is deferred for a session that is running", () => {
-    expect((config.match(/"code_update_strategy": \{ "mode": "deferred", "max_delay": 14400 \}/g) ?? []).length).toBe(2);
+    expect((config.match(/"code_update_strategy": \{ "mode": "deferred", "max_delay": 3600 \}/g) ?? []).length).toBe(2);
   });
 
   // Comments are whole lines or follow a value; no string in the file holds "//" after a space.
@@ -145,7 +145,7 @@ describe("a file of a build that is not there", () => {
 
   it("and a deploy is deferred for a session that is running", () => {
     for (const e of environments) {
-      expect(e.durable_objects.code_update_strategy).toEqual({ mode: "deferred", max_delay: 14400 });
+      expect(e.durable_objects.code_update_strategy).toEqual({ mode: "deferred", max_delay: 3600 });
       // In a binding the field is ignored, with only a warning.
       for (const binding of e.durable_objects.bindings) expect(binding.code_update_strategy).toBeUndefined();
     }

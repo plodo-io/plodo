@@ -359,7 +359,11 @@ impl State {
 
     /// The pill in the footer.
     pub fn pill(&self) -> Pill {
-        self.machine.pill()
+        // A blip is not shown: it has no real effect, and the app looks steady (owner). The dot turns when the alert comes.
+        match &self.lost {
+            Some(o) if !o.first && !o.shown && self.machine.session().is_some() => Pill::Connected,
+            _ => self.machine.pill(),
+        }
     }
 
     /// The session, if any.
@@ -830,7 +834,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             if t.is_finite() && t >= state.clock {
                 state.clock = t;
                 if let Some(o) = &mut state.lost {
+                    let shown = o.shown;
                     o.tick(t);
+                    if o.shown && !shown {
+                        run_machine(state, Event::StreamLost, &mut fx);
+                    }
                 }
                 if let Some(o) = &mut state.starting {
                     o.tick(t);

@@ -74,6 +74,11 @@ fn session_live() -> State {
 fn session_reconnecting() -> State {
     let mut s = session_live();
     apply(&mut s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+    // Long enough away to be shown at all.
+    for half_second in 0..24 {
+        let t = 1000.0 + f64::from(half_second) / 2.0;
+        apply(&mut s, Intent::Sample { t });
+    }
     s
 }
 

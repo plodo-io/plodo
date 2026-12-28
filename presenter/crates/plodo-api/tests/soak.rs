@@ -399,7 +399,10 @@ async fn d_server_closes_after_4_minutes_of_silence_timeout_off() {
     let ended = h.times(is_ended);
     assert_eq!(ended.len(), 1, "the driver reports the close");
     assert!(near(ended[0], mins(4)));
-    assert!(h.missing(), "the marker is set at the close");
+    assert!(
+        !h.missing(),
+        "a reconnect marks no gap by itself: only a long outage does"
+    );
     assert!(matches!(
         h.with(|m| m.stream()),
         StreamState::Retrying { .. }
@@ -422,11 +425,11 @@ async fn d_server_closes_after_4_minutes_of_silence_timeout_off() {
 
     // Exactly as the machine has it today: the marker survives the reconnect and a counted vote; only the end of
     // the session (or its drop) clears it.
-    assert!(h.missing(), "marker stays after the reconnect");
+    assert!(!h.missing());
     fed.send(VOTE);
     settle().await;
     assert_eq!(h.votes(), 1);
-    assert!(h.missing(), "a counted vote does not clear the marker");
+    assert!(!h.missing());
     h.user(Event::UserEnd { now: NOW });
     settle().await;
     assert_eq!(h.with(|m| m.phase()), Phase::NoSession);
@@ -499,11 +502,11 @@ async fn b1_cut_stream_opens_again_in_under_5s_and_votes_in_the_gap_are_lost() {
     // The two votes are not delivered later and not counted; the marker is set.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(h.votes(), 0, "votes cast during the gap are lost");
-    assert!(h.missing());
+    assert!(!h.missing(), "a short gap is not mentioned");
     // A vote after the reconnect is counted.
     cast(&m, &id, EMOJI[2]).await;
     h.until("vote counted", secs(3), |h| h.votes() == 1).await;
-    assert!(h.missing(), "the marker stays until the session ends");
+    assert!(!h.missing());
     h.shutdown().await;
     m.shutdown().await;
 }
@@ -525,7 +528,10 @@ async fn b2_stream_connect_503_twice_gives_two_backoff_steps_then_open() {
         opened >= Duration::from_millis(2900),
         "open after {opened:?}"
     );
-    assert!(h.missing(), "a failed connect is a gap too");
+    assert!(
+        !h.missing(),
+        "a couple of failed connects are not mentioned"
+    );
     assert_eq!(h.with(|m| m.phase()), Phase::Active);
     h.shutdown().await;
     m.shutdown().await;

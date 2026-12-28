@@ -402,8 +402,16 @@ fn flow_reconnect() {
     // Connected: there is nothing to reconnect, so there is no button.
     assert_eq!(rt.state.pill(), Pill::Connected);
     assert!(!has(&rt, "pill-reconnect"));
-    // The stream drops: the pill counts down and the button appears.
+    // A blip is not shown at all.
     answer(&mut rt, Event::StreamEnded { jitter: 0.5 });
+    assert_eq!(rt.state.pill(), Pill::Connected);
+    assert!(!has(&rt, "pill-reconnect"));
+    assert!(!rt.state.machine.votes_may_be_missing());
+    // Still away after a while: the pill counts down and the button appears.
+    for half_second in 0..24 {
+        let t = 1000.0 + f64::from(half_second) / 2.0;
+        feed(&mut rt, Intent::Sample { t });
+    }
     assert!(matches!(rt.state.pill(), Pill::Reconnecting { .. }));
     assert!(status(&rt).starts_with("Reconnecting"), "{}", status(&rt));
     assert!(has(&rt, "pill-reconnect"), "the Reconnect button is there");
@@ -413,9 +421,7 @@ fn flow_reconnect() {
     answer(&mut rt, Event::StreamOpened);
     assert_eq!(rt.state.pill(), Pill::Connected);
     assert!(!has(&rt, "pill-reconnect"), "connected again: it goes");
-    // Back at once: nothing to tell. The warning about the gap can be put away.
-    assert!(!texts(&rt).iter().any(|t| t == "Connected again"));
-    assert!(rt.state.machine.votes_may_be_missing());
+    // The warning about the gap can be put away.
     click(&mut rt, "session-missing");
     assert!(!rt.state.machine.votes_may_be_missing());
     assert!(!has(&rt, "session-missing"));

@@ -2175,6 +2175,7 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
     apply(&mut s, lost.clone());
     wait(&mut s, 3.0);
     assert_eq!(s.alert(), None);
+    assert!(!s.machine.votes_may_be_missing(), "nothing was lost");
     apply(&mut s, Intent::Session(Event::StreamOpened));
     apply(&mut s, Intent::Session(Event::StreamProved));
     assert_eq!((s.alert(), s.copied()), (None, None));
@@ -2182,6 +2183,10 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
     apply(&mut s, lost.clone());
     wait(&mut s, 11.0);
     assert_eq!(s.alert(), Some("Connection lost"));
+    assert!(
+        s.machine.votes_may_be_missing(),
+        "away past what the server holds"
+    );
     apply(&mut s, Intent::DismissNotice);
     assert_eq!(s.alert(), None);
     apply(&mut s, Intent::Session(Event::StreamOpened));

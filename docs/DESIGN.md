@@ -87,7 +87,8 @@ Rules:
   when the person needs to know or act, warmly and without blame. The site says it the same way: one emoji, a few words, no box.
 - **The connection dot** (footer): solid green when ready or connected, a grey ring while starting or connecting, a red ring
   with a reconnect button when offline or reconnecting. Shape as well as colour carries it; the words are its tooltip and
-  accessible name, never a visible label.
+  accessible name, never a visible label. A lost connection shows only after ten
+  seconds: a blip changes nothing on screen (owner).
 - **The screen follows the moment**: before anyone reacts it is the invitation (large code and QR); during the talk the numbers
   lead and the invitation shrinks to a strip; after it, a recap.
 - **Data**: the number is the hero. One blue: the peak at full strength, the other bars softened, nothing as a hairline stub.
