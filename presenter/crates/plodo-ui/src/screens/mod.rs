@@ -235,6 +235,7 @@ fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
         Copied::Code => strings::COPIED_CODE,
         Copied::Qr => strings::COPIED_QR,
         Copied::Recap => strings::COPIED_RECAP,
+        Copied::InstallId => strings::COPIED_INSTALL_ID,
     };
     row()
         .key("copied-layer")

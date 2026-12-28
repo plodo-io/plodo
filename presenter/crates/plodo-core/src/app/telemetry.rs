@@ -363,6 +363,7 @@ pub(super) fn answer(state: &mut State, yes: bool, fx: &mut Vec<AppEffect>) {
             emit(state, event, fx);
         }
     } else {
+        state.install = None;
         if before == Share::Yes {
             fx.push(AppEffect::ForgetInstall);
         }

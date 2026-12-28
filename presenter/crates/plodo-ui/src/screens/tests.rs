@@ -381,6 +381,7 @@ fn the_settings_switch_waits_for_the_restore() {
             s,
             Intent::Restore(Restored {
                 share: Share::Yes,
+                install: Some(INSTALL.into()),
                 new_installation: false,
                 tour_seen: true,
                 ..Restored::default()
@@ -518,11 +519,65 @@ fn screens_links_take_focus_and_open() {
     }
 }
 
+const INSTALL: &str = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
+
+/// The settings of someone who shares usage data.
+fn sharing_settings() -> State {
+    let mut s = State::new();
+    apply(
+        &mut s,
+        Intent::Restore(Restored {
+            share: Share::Yes,
+            install: Some(INSTALL.into()),
+            new_installation: false,
+            tour_seen: true,
+            ..Restored::default()
+        }),
+    );
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    s
+}
+
+#[test]
+fn settings_shows_the_install_id_only_while_sharing() {
+    for size in SIZES {
+        let mut rt = runtime(sharing_settings(), size);
+        assert!(shows(&rt, "Installation ID") && shows(&rt, INSTALL));
+        // Whole, on one line, inside its card, under the switch and above the policy.
+        let id = info(&rt, "settings-install-id").unwrap().rect;
+        let card = info(&rt, "settings-about-group").unwrap().rect;
+        assert!(id[0] >= card[0] && id[0] + id[2] <= card[0] + card[2]);
+        assert!(id[3] < 24.0, "one line: {id:?}");
+        let top = |key: &str| info(&rt, key).unwrap().rect[1];
+        assert!(top("settings-share") < id[1] && id[1] < top("settings-link-privacy"));
+        let copy = info(&rt, "settings-install-copy").unwrap();
+        assert_eq!(copy.role, "button");
+        assert!(shows(&rt, "Copy"));
+        tab_to(&mut rt, "settings-install-copy");
+        press(&mut rt, Key::Enter);
+        assert_eq!(recorded(), [Intent::CopyInstallId]);
+        assert!(shows(&rt, st::COPIED_INSTALL_ID));
+
+        tab_to(&mut rt, "settings-share");
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.share, Share::No);
+        assert!(!shows(&rt, "Installation ID") && !shows(&rt, INSTALL));
+        assert!(!has(&rt, "settings-install-copy"));
+    }
+    for share in [Share::Unasked, Share::No] {
+        let mut s = sharing_settings();
+        s.share = share;
+        let rt = runtime(s, SIZES[0]);
+        assert!(!shows(&rt, "Installation ID") && !shows(&rt, INSTALL));
+    }
+}
+
 #[test]
 fn every_control_has_a_tooltip() {
     let mut states = poses();
     states.push(("tour-2", tour(1)));
     states.push(("question", tour(4)));
+    states.push(("settings, sharing", sharing_settings()));
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
         let bare: Vec<_> = rt
@@ -795,6 +850,77 @@ fn the_question_has_two_equal_answers_that_both_work() {
             click(&mut rt, key);
             assert_eq!(rt.state.share, share);
             assert!(has(&rt, "setup-start"));
+        }
+    }
+}
+
+/// A double-click (or an impatient third press) on the button that led here must not answer: the answers are clear of every
+/// place that was pressed to get to the question.
+#[test]
+fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
+    for size in SIZES {
+        // The Mac App Store build has a page less.
+        for (support, last) in [(true, 3), (false, 2)] {
+            for (key, from) in [
+                ("tour-next", last),
+                ("tour-skip", 0),
+                ("tour-skip", last - 1),
+            ] {
+                let mut state = tour(0);
+                state.support_link = support;
+                for _ in 0..from {
+                    apply(&mut state, Intent::TourNext);
+                }
+                let mut rt = runtime(state, size);
+                let was = info(&rt, key).unwrap().rect;
+                // Its middle, and near its four corners.
+                for (fx, fy) in [(0.5, 0.5), (0.1, 0.1), (0.9, 0.1), (0.1, 0.9), (0.9, 0.9)] {
+                    let at = (was[0] + fx * was[2], was[1] + fy * was[3]);
+                    for _ in 0..4 {
+                        rt.pointer_move(at.0, at.1);
+                        rt.pointer_down(at.0, at.1);
+                        rt.pointer_up(at.0, at.1);
+                        rt.frame(1.0 / 60.0);
+                    }
+                    assert!(rt.state.asking(), "{key} at {size:?}");
+                    assert_eq!(rt.state.share, Share::Unasked, "{key} at {size:?}");
+                }
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                for answer in ["question-no", "question-yes"] {
+                    let r = info(&rt, answer).unwrap().rect;
+                    let clear = r[1] + r[3] + 8.0 <= was[1] || r[1] >= was[1] + was[3] + 8.0;
+                    assert!(clear, "{answer} {r:?} is too near {key} {was:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_question_by_keyboard() {
+    // Arrived at with the keyboard, or with the pointer: nothing has focus either way.
+    let mut by_key = runtime(tour(3), SIZES[0]);
+    tab_to(&mut by_key, "tour-next");
+    press(&mut by_key, Key::Enter);
+    let mut by_click = runtime(tour(3), SIZES[0]);
+    click(&mut by_click, "tour-next");
+    for mut rt in [by_key, by_click] {
+        assert!(rt.state.asking());
+        assert_eq!(focused(&rt), None);
+        for key in [Key::Escape, Key::Enter, Key::Text(" ".into())] {
+            press(&mut rt, key);
+        }
+        assert_eq!(rt.state.share, Share::Unasked);
+        for key in ["question-privacy", "question-no", "question-yes"] {
+            press(&mut rt, Key::Tab);
+            assert_eq!(focused(&rt).as_deref(), Some(key));
+            // Escape is no answer, wherever the focus is.
+            press(&mut rt, Key::Escape);
+            assert!(rt.state.asking() && rt.state.share == Share::Unasked);
+            if focused(&rt).is_none() {
+                tab_to(&mut rt, key);
+            }
         }
     }
 }

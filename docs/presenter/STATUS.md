@@ -65,11 +65,14 @@ With the app:
 ## Usage data (in progress, 2026-12-28)
 
 The app asks after the tour (an older installation: once, at a start without a saved session) whether it may share usage data. The
-answer, the events and the rules are in `plodo-core/src/app/telemetry.rs`; nothing sends them yet. Unverified in the running app: the
+answer, the events and the rules are in `plodo-core/src/app/telemetry.rs`; `plodo-app/src/usage.rs` makes the installation ID on a
+yes, and `plodo-api/src/telemetry.rs` sends (tested against the stub only; our server's endpoint is a task of its own). Quitting
+waits up to 2 seconds for the last request. Windows reports 11.0 from build 22000 on, Linux its kernel's version; the Windows code
+has not been compiled or run on this machine, nor the Linux code. Unverified in the running app: sending, the last request at quit, the
 question on a real first start and on an older installation, and the hourly clock (`plodo-app/src/app.rs`), which no test runs.
 The switch in Settings (disabled until the saved settings are read) has not been tried in the running app either, and the Windows and
 Linux renders of both screens have not been looked at. The store pictures `4-layouts.png` were made before that row existed.
-The tooltips of the two answers and of the switch are our wording.
+The tooltips of the two answers, of the switch and of the ID's `Copy`, and the notice `ID copied`, are our wording.
 
 ## First-run tour (2026-12-27)
 

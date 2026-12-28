@@ -4,12 +4,15 @@
 //! UI thread never blocks and never sees a future: a handler for `Group::Network` turns effects into `DriverInput`
 //! sent over a channel, and every event the driver reports comes back through a `deliver` function (in the app:
 //! `AppHandle::update` with `dispatch(.., Intent::Session(event), ..)`).
+//!
+//! The sender of the usage events runs beside the driver on the same runtime (`usage.rs`); it is quiet until the presenter says yes.
 
 use std::sync::OnceLock;
 use std::thread::JoinHandle;
 
 use plodo_api::config::Endpoints;
 use plodo_api::driver::{ApiTransport, Driver, DriverInput, EventSink, SystemEnvironment};
+use plodo_api::telemetry::{EVERY, QUIT_LIMIT, Sender, Usage};
 use plodo_core::app::{AppEffect, Intent, State};
 use plodo_core::machine::{Event, NetCmd};
 use rune::Tx;
@@ -17,7 +20,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::app::Install;
 use crate::effects::{Group, Handler, dispatch, register};
-use crate::log;
+use crate::{log, usage};
 
 /// The thread's name.
 pub const THREAD_NAME: &str = "plodo-net";
@@ -26,12 +29,21 @@ pub const THREAD_NAME: &str = "plodo-net";
 #[derive(Debug, Clone)]
 pub struct NetHandle {
     tx: UnboundedSender<DriverInput>,
+    usage: Usage,
 }
 
 impl NetHandle {
     /// A handle over a bare channel (a test or a fake keeps the receiver).
     pub fn from_sender(tx: UnboundedSender<DriverInput>) -> Self {
-        Self { tx }
+        Self {
+            tx,
+            usage: Usage::default(),
+        }
+    }
+
+    /// The usage events that wait, and the ID they go out under.
+    pub fn usage(&self) -> &Usage {
+        &self.usage
     }
 
     /// Queues one input; `false` when the thread is gone. Never blocks.
@@ -42,6 +54,12 @@ impl NetHandle {
     /// Asks the driver to stop (no wait). `false` when the thread is already gone.
     pub fn shutdown(&self) -> bool {
         self.send(DriverInput::Cmd(NetCmd::Shutdown))
+    }
+
+    /// Connects this thread's `dispatch` with the net thread: its network effects and the usage events. UI thread only.
+    pub fn connect(&self) {
+        register(Group::Network, self.handler());
+        usage::register(self.usage.clone());
     }
 
     /// The handler for `Group::Network`, to be registered on the UI thread.
@@ -76,12 +94,19 @@ pub fn start(
         .build()
         .map_err(|e| format!("could not build the net runtime: {e}"))?;
     let (tx, rx) = unbounded_channel();
+    let rest = transport.rest().clone();
+    let usage = rest.usage().clone();
+    let sender = Sender::new(rest, usage::about(), EVERY);
     let driver = Driver::new(transport, Deliver(deliver), SystemEnvironment);
     let thread: std::io::Result<JoinHandle<()>> = std::thread::Builder::new()
         .name(THREAD_NAME.to_string())
-        .spawn(move || runtime.block_on(driver.run(rx)));
+        .spawn(move || {
+            runtime.spawn(sender.run());
+            // The sender ends with the driver.
+            runtime.block_on(driver.run(rx));
+        });
     thread.map_err(|e| format!("could not start the net thread: {e}"))?;
-    Ok(NetHandle { tx })
+    Ok(NetHandle { tx, usage })
 }
 
 /// The handler: effects to driver inputs. A restored session's id and token go first (D21, "Restore before
@@ -118,10 +143,17 @@ fn make_handler(send: impl Fn(DriverInput) -> bool + 'static) -> Handler {
 
 static NET: OnceLock<NetHandle> = OnceLock::new();
 
-/// Stops the driver (sends its shutdown input, does not wait). Nobody calls it yet.
+/// Stops the driver (sends its shutdown input, does not wait).
 pub fn shutdown() {
     if let Some(h) = NET.get() {
         h.shutdown();
+    }
+}
+
+/// Sends the usage events that still wait, for the app to call at quit: at once when there are none, else 2 seconds at most.
+pub fn flush_usage() {
+    if let Some(h) = NET.get() {
+        h.usage().flush(QUIT_LIMIT);
     }
 }
 
@@ -150,8 +182,7 @@ pub fn install(ctx: &Install) {
     };
     let _ = NET.set(handle.clone());
     // The registry is thread-local: register on the UI thread. The restore is started later (app.rs, INSTALLERS).
-    ctx.app
-        .update(move |_, _| register(Group::Network, handle.handler()));
+    ctx.app.update(move |_, _| handle.connect());
 }
 
 #[cfg(test)]
@@ -189,6 +220,7 @@ mod tests {
             t: f64::NAN,
             tour_seen: true,
             share: plodo_core::app::Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
         };

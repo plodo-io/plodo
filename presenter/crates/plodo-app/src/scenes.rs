@@ -37,6 +37,7 @@ pub const SCENES: &[Scene] = &[
     ("tour-3", tour_3),
     ("tour-4", tour_4),
     ("question", question),
+    ("settings-sharing", settings_sharing),
 ];
 
 /// What `plodo --list-scenes` prints: one name per line.
@@ -94,6 +95,15 @@ fn question(s: &mut State) {
     apply(s, Intent::Restore(Restored::default()));
     apply(s, Intent::RevealTour);
     apply(s, Intent::SkipTour);
+}
+
+/// The settings of someone who shares usage data, with a made-up ID.
+fn settings_sharing(s: &mut State) {
+    reset(s);
+    apply(s, Intent::SetShare(true));
+    let id = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
+    apply(s, Intent::InstallId(Some(id.into())));
+    apply(s, Intent::GoTab(Route::Settings));
 }
 
 fn setup_empty(s: &mut State) {

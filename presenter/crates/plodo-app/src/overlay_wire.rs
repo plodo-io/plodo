@@ -764,6 +764,7 @@ mod tests {
             let restore = Intent::Restore(plodo_core::app::Restored {
                 tour_seen: true,
                 share: plodo_core::app::Share::No,
+                install: None,
                 new_installation: false,
                 unreadable: false,
                 celebrate: true,

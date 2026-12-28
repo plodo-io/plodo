@@ -44,6 +44,7 @@ As a library: `plodo_mock::start(Config::default()).await` returns a `MockHandle
 - Errors are problem+json; `instance` is a made-up trace id; there is no 500 handler.
 - Joining creates a new audience id each time; votes are not stored, only broadcast.
 - No keep-alive by default; with `--keepalive-ms` the line is `: keep-alive`. A forced stream 503 has no body.
+- `POST /v1/app/events` answers 204 to anything; it checks nothing.
 - `/__stub/*` (below) does not exist on the real server.
 
 ## Faults and control API

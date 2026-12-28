@@ -104,14 +104,20 @@ fn flush_once(done: &AtomicBool, flush: fn(), stop_net: fn()) {
     }
 }
 
+/// What quitting writes and sends: the settings first, they matter more.
+fn flush() {
+    crate::persist::flush();
+    crate::net::flush_usage();
+}
+
 /// Rune's quit hook: every quit that does not start in the tray (OS quit, Cmd+Q, logout).
 fn on_quit(_: &mut State, _: &mut Tx) {
-    flush_once(&FLUSHED, crate::persist::flush, crate::net::shutdown);
+    flush_once(&FLUSHED, flush, crate::net::shutdown);
 }
 
 /// Quits the app after writing what is pending (the tray's Quit item).
 pub fn quit(app: &AppHandle<State>) {
-    flush_once(&FLUSHED, crate::persist::flush, crate::net::shutdown);
+    flush_once(&FLUSHED, flush, crate::net::shutdown);
     app.quit();
 }
 

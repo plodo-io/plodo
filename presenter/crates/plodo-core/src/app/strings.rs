@@ -71,6 +71,10 @@ pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/privacy";
 /// Row of the usage data switch, and its tooltip (the tooltip's wording is ours).
 pub const SETTINGS_SHARE_LABEL: &str = "Share usage data";
 pub const SETTINGS_SHARE_TOOLTIP: &str = "Which features you use and what goes wrong";
+/// The row under it while the switch is on. The tooltip's wording is ours.
+pub const SETTINGS_INSTALL_LABEL: &str = "Installation ID";
+pub const SETTINGS_INSTALL_COPY: &str = "Copy";
+pub const SETTINGS_INSTALL_COPY_TOOLTIP: &str = "Copy the ID your usage data is stored under";
 /// The attributions and licence texts of everything the app contains.
 pub const SETTINGS_LICENCES_URL: &str =
     "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
@@ -118,6 +122,8 @@ pub const COPIED_CODE: &str = "Code copied";
 pub const COPIED_RECAP: &str = "Summary copied";
 /// Notice after the QR code was copied.
 pub const COPIED_QR: &str = "QR code copied";
+/// Notice after the installation ID was copied.
+pub const COPIED_INSTALL_ID: &str = "ID copied";
 
 /// The production site; a QA or local build replaces it with its backend's.
 pub const SITE_URL: &str = "https://www.plodo.io";

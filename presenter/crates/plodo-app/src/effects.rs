@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use plodo_core::app::{AppEffect, Copied, Intent, State, apply};
 use rune::Tx;
 
-use crate::log;
+use crate::{log, usage};
 
 /// How many unhandled effects are kept for a test to read.
 pub const UNHANDLED_CAP: usize = 64;
@@ -57,8 +57,7 @@ pub fn register(group: Group, handler: Handler) {
     REGISTRY.with(|r| *r.borrow_mut().slot(group) = Some(handler));
 }
 
-/// The group an effect goes to; `None` for those the dispatcher carries out itself, and for the usage data, which nothing
-/// sends yet.
+/// The group an effect goes to; `None` for those the dispatcher carries out itself.
 pub fn group_of(effect: &AppEffect) -> Option<Group> {
     match effect {
         AppEffect::Net(_) | AppEffect::StartRetryTimer { .. } | AppEffect::CancelRetryTimer => {
@@ -96,7 +95,9 @@ pub fn clear_unhandled() {
 
 /// Applies an intent and carries out every effect, in order. Never panics, never blocks.
 pub fn dispatch(s: &mut State, intent: Intent, tx: &mut Tx) {
-    for effect in apply(s, intent) {
+    let effects = apply(s, intent);
+    usage::follow(s);
+    for effect in effects {
         // What an effect found out goes back into the model (it asks for nothing further).
         if let Some(next) = carry_out(&effect, s, tx) {
             apply(s, next);
@@ -114,6 +115,8 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) -> Option<Intent> {
         },
         AppEffect::OpenUrl(url) => open_url(url, tx),
         AppEffect::ShowTourWindow => crate::app::show_tour_window(),
+        AppEffect::Telemetry(event) => usage::record(event),
+        AppEffect::ForgetInstall => usage::forget(),
         _ => {
             if let Some(group) = group_of(effect) {
                 run_handler(group, effect, s, tx);

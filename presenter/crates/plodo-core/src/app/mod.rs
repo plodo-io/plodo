@@ -94,6 +94,8 @@ pub enum Copied {
     Qr,
     /// The recap of a talk.
     Recap,
+    /// The installation ID.
+    InstallId,
 }
 
 /// What is left of a talk that has ended.
@@ -132,6 +134,8 @@ pub struct State {
     pub share: Share,
     /// Whether the question about it has been on the screen: from then on, no answer is a no ([`State::share_to_save`]).
     pub share_asked: bool,
+    /// The random ID of this installation, while usage data is shared: to show, to copy and to save.
+    install: Option<String>,
     /// What the usage events need to remember.
     usage: Usage,
     /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
@@ -184,6 +188,7 @@ impl State {
             tour_seen: false,
             share: Share::Unasked,
             share_asked: false,
+            install: None,
             usage: Usage::default(),
             talk_origin: None,
             live_since: None,
@@ -307,6 +312,11 @@ impl State {
         }
     }
 
+    /// The random ID of this installation; `None` unless usage data is shared.
+    pub fn install_id(&self) -> Option<&str> {
+        self.install.as_deref().filter(|_| self.share == Share::Yes)
+    }
+
     fn overlay_ok(&self) -> bool {
         self.overlay_status == OverlayStatus::Ok
     }
@@ -396,6 +406,10 @@ pub enum Intent {
     AnswerShare(bool),
     /// The switch in the settings: an answer too.
     SetShare(bool),
+    /// The ID the app layer made for this installation, after a yes. Not taken without one.
+    InstallId(Option<String>),
+    /// Copy that ID.
+    CopyInstallId,
     /// Time passed; it comes about once an hour, with or without a window or a session.
     Clock {
         /// Unix seconds.
@@ -432,6 +446,8 @@ pub struct Restored {
     pub tour_seen: bool,
     /// The saved answer about usage data.
     pub share: Share,
+    /// The saved ID that goes with a yes.
+    pub install: Option<String>,
     /// Nothing at all has been saved yet.
     pub new_installation: bool,
     /// There is a settings file, but it could not be read: the rest are defaults (except an answer that could be read).
@@ -454,6 +470,7 @@ impl Default for Restored {
             t: f64::NAN,
             tour_seen: false,
             share: Share::Unasked,
+            install: None,
             new_installation: true,
             unreadable: false,
         }
@@ -501,7 +518,7 @@ pub enum AppEffect {
     /// Open a URL in the browser.
     OpenUrl(String),
     /// Save the preferences (celebrate, pinned, display, layout, glow, whether the guide was shown, the answer about
-    /// usage data: [`State::share_to_save`]).
+    /// usage data: [`State::share_to_save`], and the installation ID that goes with a yes: [`State::install_id`]).
     SavePrefs,
     /// Open the window for the guide, and reveal it once the window is up.
     ShowTourWindow,
@@ -509,7 +526,8 @@ pub enum AppEffect {
     SaveSession,
     /// Send a usage event. Only made while the presenter shares usage data.
     Telemetry(AppEvent),
-    /// The presenter stopped sharing: delete the installation's ID and whatever is waiting to be sent.
+    /// The presenter stopped sharing: drop whatever is waiting to be sent. The [`AppEffect::SavePrefs`] after it removes the
+    /// installation's ID from the disk.
     ForgetInstall,
 }
 
@@ -723,6 +741,17 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             }
         }
         Intent::SetShare(on) => telemetry::answer(state, on, &mut fx),
+        Intent::InstallId(id) => {
+            if state.share == Share::Yes {
+                state.install = id;
+            }
+        }
+        Intent::CopyInstallId => {
+            if let Some(id) = state.install_id() {
+                fx.push(AppEffect::CopyText(id.to_string()));
+                state.note_copy(Copied::InstallId);
+            }
+        }
         Intent::Clock { now } => telemetry::clock(state, now, &mut fx),
         Intent::OpenLink(link) => {
             fx.push(AppEffect::OpenUrl(link.url().to_string()));
@@ -917,7 +946,17 @@ fn reresolve(state: &mut State, fx: &mut Vec<AppEffect>) {
 }
 
 fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
-    state.share = r.share;
+    // A yes and its ID are saved together. One without the other is what a crash in the middle of an answer leaves behind; then
+    // nothing is shared, and what is on disk is put right.
+    let whole = (r.share == Share::Yes) == r.install.is_some();
+    state.share = match r.share {
+        Share::Yes if !whole => Share::No,
+        share => share,
+    };
+    state.install = r.install.filter(|_| state.share == Share::Yes);
+    if !whole && !r.unreadable {
+        fx.push(AppEffect::SavePrefs);
+    }
     telemetry::restored(state, r.now, r.new_installation, fx);
     // Not over a session, saved or already begun, nor over the guide, which leads to the question itself. And not when the
     // settings could not be read: asking saves, which would write over a file somebody may still repair.

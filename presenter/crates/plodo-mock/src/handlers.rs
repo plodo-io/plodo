@@ -135,6 +135,11 @@ fn token_response(s: &State, session_id: &str, user_id: &str, role: Role) -> Val
     json!({ "token": token, "type": "Bearer", "expires": s.config.token_lifetime_secs })
 }
 
+/// Usage events: taken as they are (the request log has them).
+pub async fn app_events() -> Response {
+    empty(StatusCode::NO_CONTENT)
+}
+
 pub async fn create_session(AxState(s): AxState<S>, body: Bytes) -> Response {
     const MSG: &str = "The field VotingOptions is invalid.";
     let parsed: Option<Value> = serde_json::from_slice(&body).ok();

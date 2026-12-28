@@ -2,7 +2,7 @@
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, Link, Share, State};
-use rune::{Cx, El, Tx, col, text};
+use rune::{Cx, El, Tx, col, row, text};
 
 use super::{Dispatch, body, display_select, go};
 use crate::components::icon::{Icons, icon};
@@ -33,6 +33,44 @@ fn link_row(key: &str, label: &str, link: Link, dispatch: Dispatch) -> El {
     .press_on_return()
     .focus_ring(2.0, -2.0, T.colors.focus_ring.color())
     .on_press(go(dispatch, Intent::OpenLink(link)))
+}
+
+/// The random ID the usage data is stored under, with a chip that copies it: whoever asks for that data needs it.
+fn install_row(id: &str, dispatch: Dispatch) -> El {
+    let copy = row()
+        .key("settings-install-copy")
+        .px(rem(0.75))
+        .py(rem(0.25))
+        .radius(T.radius.control)
+        .fill(T.colors.lightblue.color())
+        .role("button")
+        .label(st::SETTINGS_INSTALL_COPY)
+        .help(st::SETTINGS_INSTALL_COPY_TOOLTIP)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
+        .on_press(go(dispatch, Intent::CopyInstallId))
+        .child(
+            text(st::SETTINGS_INSTALL_COPY)
+                .font(fonts::style(Role::Body))
+                .color(T.colors.secondary.color())
+                .nowrap(),
+        );
+    let label = row()
+        .w_full()
+        .items_center()
+        .justify_between()
+        .child(body(st::SETTINGS_INSTALL_LABEL))
+        .child(copy);
+    list_block(
+        col().w_full().gap(rem(0.25)).child(label).child(
+            text(id.to_string())
+                .key("settings-install-id")
+                .font(fonts::style(Role::Tag))
+                .color(T.colors.text.color())
+                .nowrap(),
+        ),
+    )
 }
 
 /// The settings screen: grouped rows, as the system's own settings are laid out.
@@ -135,6 +173,9 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         rows.len() - 1,
         list_row(body(st::SETTINGS_SHARE_LABEL), share),
     );
+    if let Some(id) = s.install_id() {
+        rows.insert(rows.len() - 1, install_row(id, dispatch));
+    }
     let about = grouped("settings-about-group", rows);
     col()
         .key("settings")

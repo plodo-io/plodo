@@ -35,6 +35,9 @@ const FLOATING: [(usize, f32, f32, f32); 5] = [
     (0, 188.0, 44.0, 24.0),
     (4, 222.0, 16.0, 22.0),
 ];
+/// The gap between the parts at the foot of a page, and the height kept for "Back".
+const FOOT_GAP: f32 = rem(0.9);
+const BACK_SLOT: f32 = rem(2.25);
 /// The picture of the menu bar or the taskbar.
 const BAR_W: f32 = 300.0;
 const BAR_H: f32 = 136.0;
@@ -495,7 +498,7 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
     .default_button();
 
     // The slot keeps its height on the first page, so the button does not move.
-    let mut back = row().w_full().h(rem(2.25)).justify_center();
+    let mut back = row().w_full().h(BACK_SLOT).justify_center();
     if index > 0 {
         back = back.child(plain(
             "tour-back",
@@ -510,12 +513,14 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
         .key("tour-foot")
         .w_full()
         .items_center()
-        .gap(rem(0.9))
+        .gap(FOOT_GAP)
         .px(rem(1.75))
         .pb(rem(0.9));
     let foot = if asking {
-        // As far from the edge as the guide's button, above the slot of "Back".
-        foot.child(answers(dispatch)).child(row().h(rem(2.25)))
+        // Above where the guide's button and "Back" were: a double-click on "Next" must not answer.
+        let next = T.control.height(fonts::style(Role::ButtonLarge).size);
+        foot.child(answers(dispatch))
+            .child(row().h(next + FOOT_GAP + BACK_SLOT))
     } else {
         foot.child(dots).child(next).child(back)
     };

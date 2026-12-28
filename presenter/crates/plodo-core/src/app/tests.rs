@@ -454,6 +454,7 @@ fn app_restore_at_start() {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -492,6 +493,7 @@ fn app_restore_at_start() {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -517,6 +519,7 @@ fn app_restore_at_start() {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -589,6 +592,7 @@ fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_doe
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -627,6 +631,7 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -688,6 +693,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -709,6 +715,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -834,6 +841,7 @@ fn stay_on_top_is_saved_and_restored() {
         Intent::Restore(Restored {
             tour_seen: true,
             share: Share::No,
+            install: None,
             new_installation: false,
             unreadable: false,
             talk: None,
@@ -928,6 +936,7 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
             Intent::Restore(Restored {
                 tour_seen: true,
                 share: Share::No,
+                install: None,
                 new_installation: false,
                 unreadable: false,
                 celebrate: false,
@@ -994,9 +1003,18 @@ fn restored(new_installation: bool, tour_seen: bool) -> Restored {
         t: f64::NAN,
         tour_seen,
         share: Share::Unasked,
+        install: None,
         new_installation,
         unreadable: false,
     }
+}
+
+/// An installation ID, as the app layer makes it.
+const INSTALL: &str = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
+
+/// The saved ID that goes with the saved answer `share`.
+fn install_of(share: Share) -> Option<String> {
+    (share == Share::Yes).then(|| INSTALL.to_string())
 }
 
 #[test]
@@ -1016,6 +1034,7 @@ fn tour_stays_away_from_an_installation_that_has_saved_anything() {
         let mut s = State::new();
         let answered = Restored {
             share: Share::No,
+            install: None,
             ..restored(new_installation, seen)
         };
         let fx = apply(&mut s, Intent::Restore(answered));
@@ -1121,6 +1140,7 @@ fn started(share: Share) -> State {
     let mut s = State::new();
     let r = Restored {
         share,
+        install: install_of(share),
         now: NOW,
         ..restored(false, true)
     };
@@ -1390,6 +1410,7 @@ fn app_opened_waits_for_the_preferences_and_the_displays() {
     let saved_yes = || {
         Intent::Restore(Restored {
             share: Share::Yes,
+            install: install_of(Share::Yes),
             now: NOW,
             ..restored(false, true)
         })
@@ -1464,6 +1485,7 @@ fn switching_off_forgets() {
 fn saved(share: Share) -> Intent {
     Intent::Restore(Restored {
         share,
+        install: install_of(share),
         now: NOW,
         ..restored(false, true)
     })
@@ -1548,6 +1570,62 @@ fn unreadable_settings_are_not_asked_about() {
     };
     assert!(!apply(&mut s, Intent::Restore(r)).contains(&AppEffect::SavePrefs));
     assert_eq!((s.tour, s.share_asked), (None, false));
+}
+
+#[test]
+fn the_install_id_is_kept_only_with_a_yes() {
+    let give = || Intent::InstallId(Some(INSTALL.into()));
+    for share in [Share::Unasked, Share::No] {
+        let mut s = started(share);
+        assert_eq!(apply(&mut s, give()), []);
+        assert_eq!(s.install_id(), None, "{share:?}");
+        assert_eq!(apply(&mut s, Intent::CopyInstallId), []);
+    }
+    let mut s = started(Share::No);
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!(s.install_id(), None, "the app layer makes it");
+    apply(&mut s, give());
+    assert_eq!(s.install_id(), Some(INSTALL));
+    // Copying it tells nobody: only the clipboard gets it.
+    assert_eq!(
+        apply(&mut s, Intent::CopyInstallId),
+        [AppEffect::CopyText(INSTALL.into())]
+    );
+    assert_eq!(s.copied().map(|c| c.0), Some(Copied::InstallId));
+    apply(&mut s, Intent::SetShare(false));
+    assert_eq!(s.install_id(), None);
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!(s.install_id(), None, "a new yes needs a new one");
+}
+
+/// A crash, or a hand edit, can part the answer from its ID. Whatever is in doubt is a no, and is put right on disk.
+#[test]
+fn an_answer_and_an_id_that_do_not_match_are_a_no() {
+    for (share, install, after) in [
+        (Share::Yes, None, Share::No),
+        (Share::No, Some(INSTALL), Share::No),
+        (Share::Unasked, Some(INSTALL), Share::Unasked),
+    ] {
+        for unreadable in [false, true] {
+            let mut s = State::new();
+            let r = Restored {
+                share,
+                install: install.map(str::to_string),
+                unreadable,
+                tour_seen: true,
+                ..restored(false, true)
+            };
+            let fx = apply(&mut s, Intent::Restore(r));
+            assert_eq!((s.share, s.install_id()), (after, None));
+            assert_eq!(
+                fx.contains(&AppEffect::SavePrefs),
+                !unreadable,
+                "{share:?}, unreadable {unreadable}"
+            );
+            apply(&mut s, Intent::DisplaysChanged(two_displays()));
+            assert_eq!(events(&mut s, [Intent::Clock { now: NOW + DAY }]), []);
+        }
+    }
 }
 
 fn failed_stream() -> AppEvent {
