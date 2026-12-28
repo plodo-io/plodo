@@ -6,7 +6,9 @@ everything else is a static asset with single-page-app fallback. One Durable Obj
 instance per session code.
 
 The pages (`/`, `/privacy`, `/terms`, `/start/*`, `/session/*`) go through the Worker too (`run_worker_first`), which answers them
-with the static `index.html`. So does `/media/*` (the explainer video, `web/public/media/`). Static assets answer a
+with the static `index.html`, and records the page load when analytics is on (`src/worker/site-events.ts`). The download buttons' links, `/go/macos` and
+`/go/windows`, go through it as well: a `302` to the file of the newest presenter release, or to the releases page on GitHub
+when there is none. So does `/media/*` (the explainer video, `web/public/media/`). Static assets answer a
 `Range` request with the whole file, and Safari does not play a video without byte ranges, so `src/worker/media.ts` fetches the
 asset and returns the bytes asked for as a `206`. It reads the whole file (a few MB) into memory for each range request, and each
 one is a Worker invocation; keep the files under `/media/` small. The video's source is `web/design/explainer/`.
@@ -37,6 +39,7 @@ would show its start page instead of joining.
 | `POST /v1/sessions/{code}/votes` | Audience token | One vote (one of the options). 429 over the per-member or per-session rate. |
 | `DELETE /v1/sessions/{code}` | Host token | Ends the session; open streams get `terminate` first. |
 | `GET /session-stream` | Host token (header) | Server-sent events: `vote` frames, `terminate`, keepalive comments. |
+| `GET /go/macos`, `GET /go/windows` | anyone | `302` to the newest release's file for that system, else to the releases page. |
 | `GET /v1/app/latest` | anyone | Download links of the newest presenter release (`downloads.json` of the GitHub release), cached 60 s. |
 | `GET /health` | anyone | `Healthy`. |
 

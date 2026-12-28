@@ -24,9 +24,17 @@ interface Platform {
 function platform(value: unknown, prefix: string, releaseDate: string): Platform | undefined | "invalid" {
   if (value === undefined) return undefined;
   const path = (value as { path?: unknown } | null)?.path;
-  // Only files of this repository's releases: a wrong file cannot send people anywhere else.
-  if (typeof path !== "string" || !path.startsWith(prefix) || path.includes("..") || /[\s"<>]/.test(path)) return "invalid";
-  return { path, releaseDate };
+  if (typeof path !== "string" || path.includes("..") || /[\s"<>]/.test(path)) return "invalid";
+  // Only files of this repository's releases: a wrong file cannot send people anywhere else. Checked, and handed on, as a
+  // browser reads it: `%2e%2e` is a step up too.
+  let href: string;
+  try {
+    href = new URL(path).href;
+  } catch {
+    return "invalid";
+  }
+  if (!href.startsWith(prefix)) return "invalid";
+  return { path: href, releaseDate };
 }
 
 export function parseDownloads(text: string, repo: string): { version: string; windows?: Platform; macOS?: Platform } | null {
@@ -62,7 +70,11 @@ export async function appLatest(env: Env, ctx: ExecutionContext): Promise<Respon
 
   let text: string | null = null;
   try {
-    const res = await fetch(`https://github.com/${env.RELEASE_REPO}/releases/latest/download/downloads.json`, { redirect: "follow" });
+    // Given up after 3 s, the body included: /go waits for this, and has the releases page to send people to.
+    const res = await fetch(`https://github.com/${env.RELEASE_REPO}/releases/latest/download/downloads.json`, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(3000),
+    });
     text = res.ok ? await res.text() : null;
   } catch {
     text = null;

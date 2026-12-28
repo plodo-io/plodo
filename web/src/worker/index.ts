@@ -2,6 +2,7 @@
 import { media } from "./media";
 import { appLatest } from "./app";
 import { preflight, withCors } from "./cors";
+import { createRefused, goTo, joinFailed, latestRequested, pageLoad, trackVisitor } from "./site-events";
 import { staleScript, staleStyle } from "./staleClient";
 import type { Env } from "./env";
 import { ID_RE, generateSessionId } from "./ids";
@@ -93,11 +94,14 @@ function stubFor(env: Env, sessionId: string): DurableObjectStub<SessionObject> 
 
 // ---- routes -------------------------------------------------------------------------------------------------
 
-async function createSession(request: Request, env: Env): Promise<Response> {
+async function createSession(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   if (!(await env.RL_CREATE.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
   if (!isJsonContentType(request.headers.get("Content-Type"))) return empty(415);
   const parsed = parseOptions(await readJson(request));
-  if (!parsed.ok) return validationProblem("votingOptions", "The field VotingOptions is invalid.");
+  if (!parsed.ok) {
+    createRefused(request, env, ctx);
+    return validationProblem("votingOptions", "The field VotingOptions is invalid.");
+  }
 
   const hostId = crypto.randomUUID();
   const epoch = crypto.randomUUID();
@@ -114,9 +118,10 @@ async function createSession(request: Request, env: Env): Promise<Response> {
   return problem(500, SERVER_ERROR);
 }
 
-async function joinSession(request: Request, env: Env, sessionId: string): Promise<Response> {
+async function joinSession(request: Request, env: Env, ctx: ExecutionContext, sessionId: string): Promise<Response> {
   const miss = async () => {
     if (!(await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
+    joinFailed(request, env, ctx);
     return problem(404, SESSION_NOT_FOUND, `The session '${sessionId}' does not exist.`);
   };
   // Counted before the code is looked up: a limit that is only consulted on a miss still answers a correct guess. It is far above the
@@ -188,7 +193,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (path === "/health") return m === "GET" ? new Response("Healthy", { headers: { "content-type": "text/plain; charset=utf-8" } }) : empty(405, { Allow: "GET" });
   if (path === "/session-stream") return m === "GET" ? sessionStream(request, env) : empty(405, { Allow: "GET" });
 
-  if (path === "/v1/sessions") return m === "POST" ? createSession(request, env) : empty(405, { Allow: "POST" });
+  if (path === "/v1/sessions") return m === "POST" ? createSession(request, env, ctx) : empty(405, { Allow: "POST" });
   let g = /^\/v1\/sessions\/([^/]+)$/.exec(path);
   if (g) {
     const id = segment(g[1]);
@@ -199,7 +204,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (g) {
     const id = segment(g[1]);
     if (id === null) return empty(404);
-    return m === "POST" ? joinSession(request, env, id) : empty(405, { Allow: "POST" });
+    return m === "POST" ? joinSession(request, env, ctx, id) : empty(405, { Allow: "POST" });
   }
   g = /^\/v1\/sessions\/([^/]+)\/votes$/.exec(path);
   if (g) {
@@ -211,11 +216,29 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (/^\/js\/[^/]+\.js$/.test(path)) return staleScript();
   if (/^\/css\/[^/]+\.css$/.test(path)) return staleStyle();
 
-  if (path === "/v1/app/latest") return m === "GET" ? appLatest(env, ctx) : empty(405, { Allow: "GET" });
+  if (path === "/v1/app/latest") {
+    if (m !== "GET") return empty(405, { Allow: "GET" });
+    latestRequested(request, env, ctx);
+    return appLatest(env, ctx);
+  }
 
   if (path.startsWith("/v1/")) return empty(404);
-  if (path.startsWith("/media/")) return media(request, env.ASSETS);
-  return env.ASSETS.fetch(request);
+  if (path.startsWith("/media/")) {
+    const res = await media(request, env.ASSETS);
+    // A player asks for the start first: all of it (bytes=0-), or Safari two bytes (bytes=0-1).
+    if (m === "GET" && res.status === 206 && path.endsWith(".mp4") && /^bytes=0-1?$/.test(request.headers.get("Range") ?? "")) {
+      trackVisitor(env, ctx, request, "video_played", "home", {});
+    }
+    return res;
+  }
+  if (path === "/go" || path.startsWith("/go/")) {
+    const target = path.slice("/go/".length);
+    if (target !== "macos" && target !== "windows") return empty(404);
+    return m === "GET" || m === "HEAD" ? goTo(target, request, env, ctx) : empty(405, { Allow: "GET, HEAD" });
+  }
+  const res = await env.ASSETS.fetch(request);
+  pageLoad(request, path, env, ctx);
+  return res;
 }
 
 /** QA must stay out of search engines: all of it, not only the pages that carry the robots meta tag. */

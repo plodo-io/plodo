@@ -161,6 +161,14 @@ jobs:
             [ "$code" = 404 ] && grep -q 'No presenter release was found' <<< "$out"
           }
           app_latest_ok https://api-qa.plodo.io/v1/app/latest || { echo "/v1/app/latest gave neither the links nor the no-release answer"; exit 1; }
+          # The download buttons' address. HEAD (-I), so that the deploy is not counted as a download; retried, as the old version
+          # answers it with the page until the new one has arrived.
+          redirects=0
+          for i in $(seq 1 12); do
+            if [ "$(curl -sI -m 15 -o /dev/null -w '%{http_code}' https://www-qa.plodo.io/go/macos)" = 302 ]; then redirects=1; break; fi
+            sleep 5
+          done
+          [ "$redirects" = 1 ] || { echo "/go/macos does not redirect"; exit 1; }
 
   build-production:
     # After QA has passed on this very commit. Not for manual runs of the workflow: those stop at QA.
@@ -267,4 +275,5 @@ jobs:
             [ "$code" = 404 ] && grep -q 'No presenter release was found' <<< "$out"
           }
           check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
+          check "[ \"\$(curl -sI -m 15 -o /dev/null -w '%{http_code}' https://www.plodo.io/go/macos)\" = 302 ]" "www.plodo.io/go/macos does not redirect"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"

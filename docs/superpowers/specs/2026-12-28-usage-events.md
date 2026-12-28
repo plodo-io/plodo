@@ -35,6 +35,7 @@ A reading of the law, not legal advice.
 
 Read with care: a reload is a new `participant`, so audience size overcounts people; for talk length use only `reason = host`
 (a session nobody ends is recorded after 30 days as `expired`).
+While old `/#/start` links are in use, a join through one counts as a front-page view, not as a join page load.
 A deploy or restart in the middle of a session resets the cap on recorded reactions, lowers `votes_refused` and
 `reactions_dropped`, loses up to 10 seconds of queued events, and can give a `session_reconnected` without a
 `presenter_disconnected`.

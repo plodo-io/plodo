@@ -50,7 +50,11 @@ export function fakePostHog(reply: Reply = "ok", hold?: Promise<void>): FakePost
     await hold;
     if (reply === "unreachable") throw new TypeError("connection refused");
     if (reply === "hang") {
-      return new Promise<Response>((_, fail) => init?.signal?.addEventListener("abort", () => fail(new DOMException("aborted", "AbortError"))));
+      return new Promise<Response>((_, fail) => {
+        const abort = () => fail(new DOMException("aborted", "AbortError"));
+        if (init?.signal?.aborted) abort();
+        else init?.signal?.addEventListener("abort", abort);
+      });
     }
     if (reply === "503") return new Response("unavailable", { status: 503 });
     const batch = (JSON.parse(body) as { batch: SentEvent[] }).batch;

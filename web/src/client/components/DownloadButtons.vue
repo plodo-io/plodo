@@ -4,7 +4,7 @@
       <a
         v-for="(d, i) in downloads"
         :key="d.os"
-        :href="d.path"
+        :href="d.href"
         class="button is-large"
         :class="i === 0 ? 'is-primary' : 'is-glass'"
       >
@@ -36,10 +36,10 @@ const failed = ref(false);
 // The visitor's own system first.
 const onWindows = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 const downloads = computed(() => {
-  const d = store.latestDownload;
-  if (!d) return [];
-  const mac = { os: "macOS", icon: "apple" as const, path: d.macOS.path };
-  const win = { os: "Windows", icon: "windows" as const, path: d.windows.path };
+  if (!store.latestDownload) return [];
+  // The Worker redirects to the release's file (and counts the click).
+  const mac = { os: "macOS", icon: "apple" as const, href: "/go/macos" };
+  const win = { os: "Windows", icon: "windows" as const, href: "/go/windows" };
   return onWindows ? [win, mac] : [mac, win];
 });
 
