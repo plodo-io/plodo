@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Copied, DisplayInfo, Intent, Route, State, apply};
+use plodo_core::app::{
+    AppEffect, Copied, DisplayInfo, Intent, Link, Restored, Route, Share, State, apply,
+};
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, Tx};
@@ -20,10 +22,14 @@ thread_local! {
     static RECORDED: RefCell<Vec<Intent>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The dispatch of the tests: records the intent, then applies it.
-fn recording(state: &mut State, intent: Intent, _: &mut Tx) {
+/// The dispatch of the tests: records the intent, then applies it and opens what it asks to open.
+fn recording(state: &mut State, intent: Intent, tx: &mut Tx) {
     RECORDED.with(|r| r.borrow_mut().push(intent.clone()));
-    apply(state, intent);
+    for effect in apply(state, intent) {
+        if let AppEffect::OpenUrl(url) = effect {
+            tx.open_url(&url).unwrap();
+        }
+    }
 }
 
 fn recorded() -> Vec<Intent> {
@@ -309,7 +315,7 @@ fn notice_is_shown_and_dismissed() {
 }
 
 #[test]
-fn settings_links_do_not_go_through_dispatch() {
+fn settings_links_go_through_dispatch() {
     let mut rt = runtime(poses().remove(4).1, SIZES[0]);
     let issue = info(&rt, "settings-issue").unwrap();
     assert_eq!(
@@ -317,7 +323,74 @@ fn settings_links_do_not_go_through_dispatch() {
         Some(st::SETTINGS_ISSUE_BUTTON)
     );
     let _ = rt.try_click("settings-issue");
-    assert!(recorded().is_empty());
+    assert_eq!(recorded(), [Intent::OpenLink(Link::Issue)]);
+}
+
+/// What assistive technology is told about the switch called `name`.
+fn switched_on(rt: &Runtime<State>, name: &str) -> bool {
+    let tree = rt.accessibility_tree();
+    let node = tree
+        .nodes
+        .iter()
+        .map(|(_, n)| format!("{n:?}"))
+        .find(|d| d.contains("Switch") && d.contains(name))
+        .expect("the switch in the accessibility tree");
+    let at = node.find("toggled").expect("its state");
+    node[at..]
+        .chars()
+        .take(24)
+        .collect::<String>()
+        .contains("True")
+}
+
+#[test]
+fn the_settings_switch_shows_and_changes_the_answer() {
+    for (share, on, after) in [
+        (Share::Unasked, false, Share::Yes),
+        (Share::No, false, Share::Yes),
+        (Share::Yes, true, Share::No),
+    ] {
+        let mut state = State::new();
+        apply(&mut state, Intent::Restore(Restored::default()));
+        state.tour = None;
+        state.share = share;
+        apply(&mut state, Intent::GoTab(Route::Settings));
+        let mut rt = runtime(state, SIZES[0]);
+        assert!(shows(&rt, "Share usage data"));
+        let switch = info(&rt, "settings-share").expect("the switch");
+        assert_eq!(switch.role, "switch");
+        assert_eq!(switch.accessible_name.as_deref(), Some("Share usage data"));
+        assert_eq!(switched_on(&rt, "Share usage data"), on, "{share:?}");
+        tab_to(&mut rt, "settings-share");
+        press(&mut rt, Key::Enter);
+        assert_eq!(recorded(), [Intent::SetShare(!on)]);
+        assert_eq!(rt.state.share, after);
+        assert_eq!(switched_on(&rt, "Share usage data"), !on);
+    }
+}
+
+/// The saved answer is not known yet, and a press would be ignored: the switch must not look as if it works.
+#[test]
+fn the_settings_switch_waits_for_the_restore() {
+    let mut state = State::new();
+    apply(&mut state, Intent::GoTab(Route::Settings));
+    let mut rt = runtime(state, SIZES[0]);
+    assert!(info(&rt, "settings-share").unwrap().disabled);
+    rt.update(|s, _| {
+        apply(
+            s,
+            Intent::Restore(Restored {
+                share: Share::Yes,
+                install: Some(INSTALL.into()),
+                new_installation: false,
+                tour_seen: true,
+                ..Restored::default()
+            }),
+        );
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(!info(&rt, "settings-share").unwrap().disabled);
+    assert!(switched_on(&rt, "Share usage data"));
 }
 
 #[test]
@@ -397,21 +470,21 @@ fn a_build_without_the_support_link_shows_it_nowhere() {
 #[test]
 fn screens_links_take_focus_and_open() {
     let cases = [
-        (
-            State::new(),
-            "setup-link-support",
-            st::SETUP_FOOTER_SUPPORT_URL,
-        ),
-        (State::new(), "setup-link-site", st::SETUP_FOOTER_SITE_URL),
-        (State::new(), "setup-link-terms", st::SETUP_TERMS_URL),
+        (State::new(), "setup-link-support", Link::Support),
+        (State::new(), "setup-link-site", Link::Site),
+        (State::new(), "setup-link-terms", Link::Terms),
+        (tour(3), "tour-support", Link::Support),
+        (tour(4), "question-privacy", Link::Privacy),
     ];
-    for (state, key, url) in cases {
+    for (state, key, link) in cases {
+        let url = link.url();
         for how in [Key::Enter, Key::Text(" ".into())] {
             let mut rt = runtime(state.clone(), SIZES[0]);
             tab_to(&mut rt, key);
             assert_eq!(info(&rt, key).unwrap().role, "link", "{key}");
             rt.take_url_requests();
             press(&mut rt, how.clone());
+            assert_eq!(recorded(), [Intent::OpenLink(link)], "{key}");
             let asked = rt.take_url_requests();
             assert_eq!(asked.len(), 1, "{key}: one request");
             assert!(
@@ -421,15 +494,14 @@ fn screens_links_take_focus_and_open() {
         }
     }
     // Settings: the GitHub link and the `Open issue` button-link.
-    for (key, url) in [
-        ("settings-link-github", st::SETTINGS_INVOLVED_URL),
-        ("settings-issue", st::SETTINGS_ISSUE_URL),
-        (
-            "settings-link-licenses",
-            crate::screens::settings::CREDITS_LICENSES_URL,
-        ),
-        ("settings-link-privacy", st::SETTINGS_PRIVACY_URL),
+    for (key, link) in [
+        ("settings-link-github", Link::Source),
+        ("settings-issue", Link::Issue),
+        ("settings-link-licenses", Link::Licences),
+        ("settings-link-privacy", Link::Privacy),
+        ("settings-link-support", Link::Support),
     ] {
+        let url = link.url();
         let mut state = State::new();
         apply(&mut state, Intent::GoTab(Route::Settings));
         let mut rt = runtime(state, SIZES[0]);
@@ -437,6 +509,7 @@ fn screens_links_take_focus_and_open() {
         assert_eq!(info(&rt, key).unwrap().role, "link", "{key}");
         rt.take_url_requests();
         press(&mut rt, Key::Enter);
+        assert_eq!(recorded(), [Intent::OpenLink(link)], "{key}");
         let asked = rt.take_url_requests();
         assert_eq!(asked.len(), 1, "{key}: one request");
         assert!(
@@ -446,10 +519,65 @@ fn screens_links_take_focus_and_open() {
     }
 }
 
+const INSTALL: &str = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
+
+/// The settings of someone who shares usage data.
+fn sharing_settings() -> State {
+    let mut s = State::new();
+    apply(
+        &mut s,
+        Intent::Restore(Restored {
+            share: Share::Yes,
+            install: Some(INSTALL.into()),
+            new_installation: false,
+            tour_seen: true,
+            ..Restored::default()
+        }),
+    );
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    s
+}
+
+#[test]
+fn settings_shows_the_install_id_only_while_sharing() {
+    for size in SIZES {
+        let mut rt = runtime(sharing_settings(), size);
+        assert!(shows(&rt, "Installation ID") && shows(&rt, INSTALL));
+        // Whole, on one line, inside its card, under the switch and above the policy.
+        let id = info(&rt, "settings-install-id").unwrap().rect;
+        let card = info(&rt, "settings-about-group").unwrap().rect;
+        assert!(id[0] >= card[0] && id[0] + id[2] <= card[0] + card[2]);
+        assert!(id[3] < 24.0, "one line: {id:?}");
+        let top = |key: &str| info(&rt, key).unwrap().rect[1];
+        assert!(top("settings-share") < id[1] && id[1] < top("settings-link-privacy"));
+        let copy = info(&rt, "settings-install-copy").unwrap();
+        assert_eq!(copy.role, "button");
+        assert!(shows(&rt, "Copy"));
+        tab_to(&mut rt, "settings-install-copy");
+        press(&mut rt, Key::Enter);
+        assert_eq!(recorded(), [Intent::CopyInstallId]);
+        assert!(shows(&rt, st::COPIED_INSTALL_ID));
+
+        tab_to(&mut rt, "settings-share");
+        press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.share, Share::No);
+        assert!(!shows(&rt, "Installation ID") && !shows(&rt, INSTALL));
+        assert!(!has(&rt, "settings-install-copy"));
+    }
+    for share in [Share::Unasked, Share::No] {
+        let mut s = sharing_settings();
+        s.share = share;
+        let rt = runtime(s, SIZES[0]);
+        assert!(!shows(&rt, "Installation ID") && !shows(&rt, INSTALL));
+    }
+}
+
 #[test]
 fn every_control_has_a_tooltip() {
     let mut states = poses();
     states.push(("tour-2", tour(1)));
+    states.push(("question", tour(4)));
+    states.push(("settings, sharing", sharing_settings()));
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
         let bare: Vec<_> = rt
@@ -570,12 +698,21 @@ fn large_totals_are_shortened_and_the_lanes_stay_in_the_window() {
 
 // --- The tour ---
 
+/// The tour of a new installation.
 fn tour(index: usize) -> State {
     let mut s = State::new();
-    apply(&mut s, Intent::ShowTour);
+    apply(&mut s, Intent::Restore(Restored::default()));
+    apply(&mut s, Intent::RevealTour);
     for _ in 0..index {
         apply(&mut s, Intent::TourNext);
     }
+    s
+}
+
+/// The tour shown again to someone who has answered the question.
+fn answered_tour(index: usize) -> State {
+    let mut s = tour(index);
+    s.share = Share::No;
     s
 }
 
@@ -602,6 +739,11 @@ fn tour_every_page_fits_both_window_sizes() {
                 "page {index} {page:?} runs into the bars at {size:?}"
             );
             assert_eq!(has(&rt, "tour-skip"), index < 3);
+            assert!(!shows(&rt, st::TOUR_DONE), "the question comes next");
+            assert_eq!(
+                shows(&runtime(answered_tour(index), size), st::TOUR_DONE),
+                index == 3
+            );
             assert_eq!(has(&rt, "tour-back"), index > 0);
         }
     }
@@ -609,7 +751,7 @@ fn tour_every_page_fits_both_window_sizes() {
 
 #[test]
 fn tour_by_keyboard_goes_to_the_new_session() {
-    let mut rt = runtime(tour(0), (382.0, 674.0));
+    let mut rt = runtime(answered_tour(0), (382.0, 674.0));
     tab_to(&mut rt, "tour-next");
     for _ in 0..4 {
         press(&mut rt, Key::Enter);
@@ -618,9 +760,177 @@ fn tour_by_keyboard_goes_to_the_new_session() {
     assert!(has(&rt, "setup-start"));
 }
 
+/// Return pressed once too often must not answer the question.
+#[test]
+fn the_question_is_answered_only_on_purpose() {
+    let mut rt = runtime(tour(0), (382.0, 674.0));
+    tab_to(&mut rt, "tour-next");
+    for _ in 0..8 {
+        press(&mut rt, Key::Enter);
+    }
+    assert!(rt.state.asking());
+    assert_eq!(rt.state.share, Share::Unasked);
+}
+
+/// The words are what people agree to: a change here needs a new look at the privacy policy.
+#[test]
+fn the_question_has_the_agreed_words() {
+    let rt = runtime(tour(4), SIZES[0]);
+    for words in [
+        "Help improve plodo?",
+        "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, \
+         which is also linked to the sessions you start and their statistics. No names, session codes or anything you \
+         type. The data is stored in the EU by PostHog, and you can switch this off in Settings.",
+        "Privacy policy",
+        "No, thanks",
+        "Share usage data",
+    ] {
+        assert!(shows(&rt, words), "{words}");
+    }
+    // In the colour of body text: the muted grey of the guide is below WCAG AA on the light window.
+    assert_eq!(
+        info(&rt, "tour-text").unwrap().text_color,
+        Some(crate::theme::T.colors.text.color())
+    );
+}
+
+/// Nothing may run into the buttons or off the window.
+#[test]
+fn the_question_fits_both_window_sizes() {
+    for size in SIZES {
+        let rt = runtime(tour(4), size);
+        let page = info(&rt, "tour-page4").unwrap().rect;
+        let top = info(&rt, "tour-top").unwrap().rect;
+        let foot = info(&rt, "tour-foot").unwrap().rect;
+        assert!(
+            page[1] >= top[1] + top[3] && page[1] + page[3] <= foot[1],
+            "{page:?} runs into the bars at {size:?}"
+        );
+        assert!(foot[1] + foot[3] <= size.1);
+    }
+}
+
+#[test]
+fn the_question_has_two_equal_answers_that_both_work() {
+    for size in SIZES {
+        for (key, share) in [("question-no", Share::No), ("question-yes", Share::Yes)] {
+            let mut rt = runtime(tour(4), size);
+            assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_TEXT));
+            for gone in ["tour-next", "tour-skip", "tour-back", "tour-dots"] {
+                assert!(!has(&rt, gone), "{gone}");
+            }
+            let no = info(&rt, "question-no").unwrap().rect;
+            let yes = info(&rt, "question-yes").unwrap().rect;
+            assert!((no[2] - yes[2]).abs() < 0.5 && no[3] == yes[3] && no[1] == yes[1]);
+            let look = |key: &str, label: &str| {
+                let e = info(&rt, key).unwrap();
+                let words = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| !e.exiting && e.text.as_deref() == Some(label));
+                (e.fill, e.border_color, e.radius, words.unwrap().text_color)
+            };
+            assert!(
+                look("question-no", st::QUESTION_NO) == look("question-yes", st::QUESTION_YES),
+                "neither answer stands out"
+            );
+            for (button, label) in [(no, st::QUESTION_NO), (yes, st::QUESTION_YES)] {
+                let words = rt
+                    .elements()
+                    .into_iter()
+                    .find(|e| !e.exiting && e.text.as_deref() == Some(label))
+                    .unwrap()
+                    .rect;
+                assert!(
+                    words[0] >= button[0] + 4.0
+                        && words[0] + words[2] <= button[0] + button[2] - 4.0,
+                    "{label}: {words:?} in {button:?}"
+                );
+            }
+            click(&mut rt, key);
+            assert_eq!(rt.state.share, share);
+            assert!(has(&rt, "setup-start"));
+        }
+    }
+}
+
+/// A double-click (or an impatient third press) on the button that led here must not answer: the answers are clear of every
+/// place that was pressed to get to the question.
+#[test]
+fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
+    for size in SIZES {
+        // The Mac App Store build has a page less.
+        for (support, last) in [(true, 3), (false, 2)] {
+            for (key, from) in [
+                ("tour-next", last),
+                ("tour-skip", 0),
+                ("tour-skip", last - 1),
+            ] {
+                let mut state = tour(0);
+                state.support_link = support;
+                for _ in 0..from {
+                    apply(&mut state, Intent::TourNext);
+                }
+                let mut rt = runtime(state, size);
+                let was = info(&rt, key).unwrap().rect;
+                // Its middle, and near its four corners.
+                for (fx, fy) in [(0.5, 0.5), (0.1, 0.1), (0.9, 0.1), (0.1, 0.9), (0.9, 0.9)] {
+                    let at = (was[0] + fx * was[2], was[1] + fy * was[3]);
+                    for _ in 0..4 {
+                        rt.pointer_move(at.0, at.1);
+                        rt.pointer_down(at.0, at.1);
+                        rt.pointer_up(at.0, at.1);
+                        rt.frame(1.0 / 60.0);
+                    }
+                    assert!(rt.state.asking(), "{key} at {size:?}");
+                    assert_eq!(rt.state.share, Share::Unasked, "{key} at {size:?}");
+                }
+                rt.settle_all();
+                rt.frame(1.0 / 60.0);
+                for answer in ["question-no", "question-yes"] {
+                    let r = info(&rt, answer).unwrap().rect;
+                    let clear = r[1] + r[3] + 8.0 <= was[1] || r[1] >= was[1] + was[3] + 8.0;
+                    assert!(clear, "{answer} {r:?} is too near {key} {was:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_question_by_keyboard() {
+    // Arrived at with the keyboard, or with the pointer: nothing has focus either way.
+    let mut by_key = runtime(tour(3), SIZES[0]);
+    tab_to(&mut by_key, "tour-next");
+    press(&mut by_key, Key::Enter);
+    let mut by_click = runtime(tour(3), SIZES[0]);
+    click(&mut by_click, "tour-next");
+    for mut rt in [by_key, by_click] {
+        assert!(rt.state.asking());
+        assert_eq!(focused(&rt), None);
+        for key in [Key::Escape, Key::Enter, Key::Text(" ".into())] {
+            press(&mut rt, key);
+        }
+        assert_eq!(rt.state.share, Share::Unasked);
+        for key in ["question-privacy", "question-no", "question-yes"] {
+            press(&mut rt, Key::Tab);
+            assert_eq!(focused(&rt).as_deref(), Some(key));
+            // Escape is no answer, wherever the focus is.
+            press(&mut rt, Key::Escape);
+            assert!(rt.state.asking() && rt.state.share == Share::Unasked);
+            if focused(&rt).is_none() {
+                tab_to(&mut rt, key);
+            }
+        }
+    }
+}
+
 #[test]
 fn tour_skip_and_the_settings_row_that_brings_it_back() {
     let mut rt = runtime(tour(0), (382.0, 674.0));
+    click(&mut rt, "tour-skip");
+    assert!(rt.state.asking(), "the question first");
+    let mut rt = runtime(answered_tour(0), (382.0, 674.0));
     click(&mut rt, "tour-skip");
     assert_eq!(rt.state.tour, None);
     click(&mut rt, "tabs-settings");
@@ -630,7 +940,7 @@ fn tour_skip_and_the_settings_row_that_brings_it_back() {
 
 #[test]
 fn tour_of_the_mac_store_build_has_no_support_page() {
-    let mut s = tour(0);
+    let mut s = answered_tour(0);
     s.support_link = false;
     apply(&mut s, Intent::TourNext);
     apply(&mut s, Intent::TourNext);

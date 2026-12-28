@@ -150,6 +150,11 @@ impl ApiTransport {
         Self { rest, stream }
     }
 
+    /// The REST client.
+    pub fn rest(&self) -> &RestClient {
+        &self.rest
+    }
+
     /// Builds both clients for these endpoints, with the default timeouts.
     pub fn from_endpoints(endpoints: &Endpoints, app_version: &str) -> Result<Self, ApiError> {
         Ok(Self::new(

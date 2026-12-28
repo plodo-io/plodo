@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import type { RequestContext } from "./request-context";
+import { SessionAnalytics } from "./session-analytics";
 
 /**
  * One instance per session id: the options, the session's lifetime, the open event streams.
@@ -65,9 +67,11 @@ export class SessionObject extends DurableObject<Env> {
   private buckets = new Map<string, { tokens: number; at: number }>();
   private sessionBucket = { tokens: SESSION_VOTE_BURST, at: Date.now() };
   private cached: Live | null | undefined;
+  private analytics: SessionAnalytics;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.analytics = new SessionAnalytics(ctx.storage.sql, env, (p) => ctx.waitUntil(p));
   }
 
   private sql() {
@@ -115,7 +119,16 @@ export class SessionObject extends DurableObject<Env> {
 
   // ---- RPC from the Worker ----
 
-  async create(args: { sessionId: string; hostId: string; options: string[]; epoch: string; expiresAt: number }): Promise<CreateResult> {
+  async create(args: {
+    sessionId: string;
+    hostId: string;
+    options: string[];
+    epoch: string;
+    expiresAt: number;
+    appVersion?: string;
+    country?: string;
+    install?: string;
+  }): Promise<CreateResult> {
     if (this.live()) return "exists";
     this.ensure();
     const now = Date.now();
@@ -132,13 +145,18 @@ export class SessionObject extends DurableObject<Env> {
     });
     await this.ctx.storage.setAlarm(Math.min(now + this.unactivatedMs(), args.expiresAt));
     this.cached = { options: args.options, epoch: args.epoch, createdAt: now, expiresAt: args.expiresAt, activated: false };
+    const { options, appVersion, country, install } = args;
+    this.analytics.create({ options, appVersion, country, install });
     return "created";
   }
 
   /** Whether the session exists, with what a new token needs. Nothing is stored. */
-  async join(): Promise<JoinResult> {
+  async join(audienceId: string, context: RequestContext): Promise<JoinResult> {
     const s = this.live();
-    if (!s || Date.now() >= s.expiresAt) return { status: "notFound" };
+    const left = s ? s.expiresAt - Date.now() : 0;
+    if (!s || left <= 0) return { status: "notFound" };
+    // With less than a second left the Worker answers 404: nobody joined.
+    if (left >= 1000) this.analytics.join(audienceId, context);
     return { status: "ok", options: s.options, epoch: s.epoch, expiresAt: s.expiresAt };
   }
 
@@ -146,8 +164,12 @@ export class SessionObject extends DurableObject<Env> {
     const s = this.live();
     if (!s || s.epoch !== epoch || Date.now() >= s.expiresAt) return "notMember";
     if (!s.options.includes(vote)) return "badOption";
-    if (!this.takeVoteToken(audienceId) || !this.takeSessionToken()) return "tooFast";
+    if (!this.takeVoteToken(audienceId) || !this.takeSessionToken()) {
+      this.analytics.refused();
+      return "tooFast";
+    }
     this.broadcast(VOTE(vote));
+    this.analytics.reaction(audienceId, vote);
     return "ok";
   }
 
@@ -155,7 +177,7 @@ export class SessionObject extends DurableObject<Env> {
   async end(epoch: string): Promise<EndResult> {
     const s = this.live();
     if (s && s.epoch !== epoch) return "wrongEpoch";
-    await this.terminateAll();
+    await this.terminateAll("host");
     return "ok";
   }
 
@@ -164,11 +186,11 @@ export class SessionObject extends DurableObject<Env> {
     const s = this.live();
     const now = Date.now();
     if (!s) {
-      await this.terminateAll();
+      await this.terminateAll("expired");
       return;
     }
     const due = s.activated ? s.expiresAt : Math.min(s.createdAt + this.unactivatedMs(), s.expiresAt);
-    if (now >= due) await this.terminateAll();
+    if (now >= due) await this.terminateAll("expired");
     else await this.ctx.storage.setAlarm(due);
   }
 
@@ -217,6 +239,7 @@ export class SessionObject extends DurableObject<Env> {
       stream.expiry = setTimeout(() => this.dropStream(id), Math.min(MAX_TIMER_MS, Math.max(0, exp * 1000 - Date.now())));
     }
     this.streams.set(id, stream);
+    this.analytics.started();
     this.send(id, stream, CONNECTED);
     this.startKeepalive();
     const drop = () => this.dropStream(id);
@@ -250,7 +273,10 @@ export class SessionObject extends DurableObject<Env> {
     if (st.expiry) clearTimeout(st.expiry);
     // A close would queue behind the writes that are stuck; an abort ends the stream now.
     (abort ? st.writer.abort() : st.writer.close()).catch(() => {});
-    if (this.streams.size === 0) this.stopKeepalive();
+    if (this.streams.size === 0) {
+      this.stopKeepalive();
+      this.analytics.disconnected();
+    }
   }
 
   private startKeepalive() {
@@ -264,7 +290,9 @@ export class SessionObject extends DurableObject<Env> {
     this.keepalive = null;
   }
 
-  private async terminateAll() {
+  private async terminateAll(reason: "host" | "expired") {
+    // Before the first await: a second end or the alarm can get here while this one waits. Nothing here waits for PostHog.
+    this.analytics.ended(reason);
     const open = [...this.streams.values()];
     for (const st of open) if (st.expiry) clearTimeout(st.expiry);
     this.streams.clear();

@@ -2,7 +2,7 @@
 //! line and two small links.
 
 use plodo_core::app::strings as st;
-use plodo_core::app::{Intent, MAX_OPTIONS, State};
+use plodo_core::app::{Intent, Link, MAX_OPTIONS, State};
 use plodo_core::emoji::PALETTE;
 use rune::{Cx, El, col, el, row, text};
 
@@ -100,14 +100,14 @@ fn site_links(support: bool) -> Vec<Seg<'static>> {
         line.push(Seg::Link(
             "setup-link-support",
             st::SETUP_FOOTER_SUPPORT_LINK,
-            st::SETUP_FOOTER_SUPPORT_URL,
+            Link::Support,
         ));
         line.push(Seg::Words(" · "));
     }
     line.push(Seg::Link(
         "setup-link-site",
         st::SETUP_FOOTER_SITE_LINK,
-        st::SETUP_FOOTER_SITE_URL,
+        Link::Site,
     ));
     line
 }
@@ -161,6 +161,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             T.colors.footnote.color(),
             T.colors.muted.color(),
             true,
+            dispatch,
         )
     };
     let count = format!("{} of {MAX_OPTIONS}", s.setup.chosen_count());
@@ -205,11 +206,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             "setup-foot3",
             &[
                 Seg::Words(st::SETUP_TERMS_BEFORE),
-                Seg::Link(
-                    "setup-link-terms",
-                    st::SETUP_TERMS_LINK,
-                    st::SETUP_TERMS_URL,
-                ),
+                Seg::Link("setup-link-terms", st::SETUP_TERMS_LINK, Link::Terms),
             ],
         )))
         .child(

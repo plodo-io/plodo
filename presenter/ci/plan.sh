@@ -63,6 +63,9 @@ if [[ "$run" != true ]]; then
 else
   presenter/ci/release-summary.sh "$version" "$sha" >> "$GITHUB_STEP_SUMMARY"
   [[ "$publish" == true ]] || echo $'\n**Dry run or no signing key: nothing will be published.**' >> "$GITHUB_STEP_SUMMARY"
+  if [[ "$publish" == true ]]; then
+    echo $'\n**Site first:** approve the web-deploy run of this commit, if there is one, before this release. The app\'s join links need that site, and the release stops if production has an older one without them.' >> "$GITHUB_STEP_SUMMARY"
+  fi
   if [[ "$publish" == true && "$MS_STORE_PUBLISH" == true ]]; then
     echo $'\nMicrosoft Store: version '"$store_version"' will be offered for approval after the GitHub release.' >> "$GITHUB_STEP_SUMMARY"
   else

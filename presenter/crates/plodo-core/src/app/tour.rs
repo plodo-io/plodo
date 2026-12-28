@@ -1,7 +1,10 @@
 //! The guide a new installation starts with: which page is up, and how it is left.
 
+use serde::Serialize;
+
 /// The pages of the tour, in the order they are shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Page {
     /// What the app does.
     What,
@@ -11,9 +14,18 @@ pub enum Page {
     Where,
     /// The ask for support. Left out where the build may not show it.
     Support,
+    /// "Help improve plodo?": after the guide, until it is answered.
+    Question,
 }
 
-const PAGES: [Page; 4] = [Page::What, Page::How, Page::Where, Page::Support];
+const PAGES: [Page; 5] = [
+    Page::What,
+    Page::How,
+    Page::Where,
+    Page::Support,
+    Page::Question,
+];
+const PAGES_WITHOUT_SUPPORT: [Page; 4] = [Page::What, Page::How, Page::Where, Page::Question];
 
 /// The tour while it is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,8 +39,13 @@ pub struct Tour {
     pub revealed: bool,
 }
 
-/// The pages of this build.
+/// The pages of this build, with the question at the end while it is to be asked.
 #[must_use]
-pub fn pages(support_link: bool) -> &'static [Page] {
-    &PAGES[..PAGES.len() - usize::from(!support_link)]
+pub fn pages(support_link: bool, ask: bool) -> &'static [Page] {
+    let all: &[Page] = if support_link {
+        &PAGES
+    } else {
+        &PAGES_WITHOUT_SUPPORT
+    };
+    &all[..all.len() - usize::from(!ask)]
 }

@@ -23,7 +23,7 @@ const items = [
   },
   {
     title: "What does my audience need?",
-    text: "A phone, tablet or laptop with a browser. They scan the QR code, or open plodo.io and type the code into the <a href='#/start' data-scroll='join'>join box</a>.",
+    text: "A phone, tablet or laptop with a browser. They scan the QR code, or open plodo.io and type the code into the <a href='/start' data-scroll='join'>join box</a>.",
   },
   {
     title: "Does it work with Keynote and PowerPoint?",
@@ -39,7 +39,7 @@ const items = [
   },
   {
     title: "What happens to the data?",
-    text: "There are no accounts and no tracking. The service passes each reaction on to the presenter's app and does not store it, or who is in the audience. The <a href='#/privacy'>privacy policy</a> has the details.",
+    text: "There are no accounts. The service passes each reaction on to the presenter's app and records how plodo is used, without names. Presenters can choose to share usage data from the app as well. The <a href='/privacy'>privacy policy</a> has the details.",
   },
   {
     title: "What does it cost?",

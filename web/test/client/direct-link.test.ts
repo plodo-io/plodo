@@ -1,6 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
+import { createPinia, setActivePinia } from "pinia";
 import App from "../../src/client/App.vue";
+import { resetApiConfig } from "../../src/client/api/client";
+import { createAppRouter } from "../../src/client/router";
+import { followHashLinks, forwardHashLink } from "../../src/client/router/forward-hash-link";
 import { useSessionStore } from "../../src/client/stores/session";
 import { mockFetch, setup, flush } from "./helpers";
 
@@ -47,7 +51,7 @@ describe("join link /start/<code>", () => {
     mockFetch(() => ({ json: JOINED }));
     const { wrapper } = await open("/start/ABC-DEF");
     const links = wrapper.findAll(".join-foot a");
-    expect(links.map((a) => a.attributes("href"))).toEqual(["#/start", "#/privacy", "#/terms"]);
+    expect(links.map((a) => a.attributes("href"))).toEqual(["/start", "/privacy", "/terms"]);
     expect(links.every((a) => a.attributes("target") === "_blank")).toBe(true);
   });
 
@@ -157,5 +161,98 @@ describe("the rest of the site", () => {
     await settle();
     expect(router.currentRoute.value.fullPath).toBe("/start");
     expect(wrapper.find("#how").exists()).toBe(true);
+  });
+});
+
+// The real address bar: what main.ts does, with the browser's history instead of the memory history of the other tests.
+describe("old #/ links", () => {
+  let close = () => {};
+  afterEach(() => {
+    close();
+    close = () => {};
+    window.history.replaceState(null, "", "/");
+  });
+
+  async function openAddress(url: string) {
+    window.history.replaceState(null, "", url);
+    resetApiConfig();
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    forwardHashLink();
+    const router = createAppRouter();
+    const stop = followHashLinks(router);
+    const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+    close = () => {
+      stop();
+      wrapper.unmount();
+      router.options.history.destroy();
+    };
+    await settle();
+    return { wrapper, router };
+  }
+
+  it("an_old_hash_link_is_forwarded", async () => {
+    const calls = mockFetch(() => ({ json: JOINED }));
+    const { router } = await openAddress("/#/start/ABC-DEF");
+    expect(joins(calls)).toEqual(["/v1/sessions/ABC-DEF/audience"]);
+    expect(router.currentRoute.value.fullPath).toBe("/session/ABC-DEF");
+    expect(window.location.pathname + window.location.hash).toBe("/session/ABC-DEF");
+  });
+
+  it("an_old_hash_link_without_the_slash_is_forwarded", async () => {
+    const calls = mockFetch(() => ({ json: JOINED }));
+    await openAddress("/#start/ABC-DEF");
+    expect(joins(calls)).toEqual(["/v1/sessions/ABC-DEF/audience"]);
+    expect(window.location.pathname + window.location.hash).toBe("/session/ABC-DEF");
+  });
+
+  it.each([
+    ["/start", "/start/ABC-DEF"],
+    ["/privacy", "/start/ABC-DEF"],
+    ["/start", "start/ABC-DEF"],
+  ])("an_old_link_typed_into_an_open_tab_is_forwarded from %s: #%s", async (from, hash) => {
+    const calls = mockFetch((c) => (c.url.endsWith("/app/latest") ? { status: 404 } : { json: JOINED }));
+    const { router } = await openAddress(from);
+    window.location.hash = hash;
+    await settle();
+    expect(joins(calls)).toEqual(["/v1/sessions/ABC-DEF/audience"]);
+    expect(router.currentRoute.value.fullPath).toBe("/session/ABC-DEF");
+    expect(window.location.pathname + window.location.hash).toBe("/session/ABC-DEF");
+  });
+});
+
+describe("links", () => {
+  it("has no #/ link on the site, and the footer links stay in the tab", async () => {
+    mockFetch(() => ({ status: 404 }));
+    const { wrapper, router } = await open("/start");
+    expect(wrapper.findAll("a").filter((a) => a.attributes("href")?.startsWith("#/"))).toHaveLength(0);
+    await wrapper.get(".site-footer a[href='/terms']").trigger("click");
+    await settle();
+    expect(router.currentRoute.value.path).toBe("/terms");
+    await wrapper.get("main a[href='/privacy']").trigger("click");
+    await settle();
+    expect(router.currentRoute.value.path).toBe("/privacy");
+  });
+
+  it("follows a link in an FAQ answer within the app, but leaves a modified click to the browser", async () => {
+    mockFetch(() => ({ status: 404 }));
+    const { wrapper, router } = await open("/start");
+    const link = wrapper.get(".faq a[href='/privacy']").element;
+    const click = (init: MouseEventInit) => {
+      const e = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+      // Read what the page did, then keep jsdom from navigating by itself.
+      let prevented = false;
+      const after = (ev: Event) => ((prevented = ev.defaultPrevented), ev.preventDefault());
+      document.addEventListener("click", after, { once: true });
+      link.dispatchEvent(e);
+      return prevented;
+    };
+    expect(click({ metaKey: true })).toBe(false);
+    expect(click({ button: 1 })).toBe(false);
+    await settle();
+    expect(router.currentRoute.value.path).toBe("/start");
+    expect(click({})).toBe(true);
+    await settle();
+    expect(router.currentRoute.value.path).toBe("/privacy");
   });
 });

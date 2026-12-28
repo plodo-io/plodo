@@ -8,18 +8,18 @@
     </main>
     <footer v-if="focused" class="join-foot">
       <!-- New tabs: following a link must not take anyone out of the talk they are reacting to. -->
-      <a href="#/start" target="_blank" rel="noopener">Giving a talk? Use plodo in your own presentations<span class="visually-hidden"> (opens in a new tab)</span></a>
+      <a href="/start" target="_blank" rel="noopener">Giving a talk? Use plodo in your own presentations<span class="visually-hidden"> (opens in a new tab)</span></a>
       <nav aria-label="Legal">
-        <a href="#/privacy" target="_blank" rel="noopener">Privacy<span class="visually-hidden"> (opens in a new tab)</span></a>
-        <a href="#/terms" target="_blank" rel="noopener">Terms<span class="visually-hidden"> (opens in a new tab)</span></a>
+        <a href="/privacy" target="_blank" rel="noopener">Privacy<span class="visually-hidden"> (opens in a new tab)</span></a>
+        <a href="/terms" target="_blank" rel="noopener">Terms<span class="visually-hidden"> (opens in a new tab)</span></a>
       </nav>
     </footer>
     <footer v-if="site" class="site-footer">
       <div class="container">
         <Logo :height="24" />
         <nav aria-label="Footer">
-          <a href="#/privacy">Privacy</a>
-          <a href="#/terms">Terms</a>
+          <RouterLink to="/privacy">Privacy</RouterLink>
+          <RouterLink to="/terms">Terms</RouterLink>
           <a href="https://github.com/plodo-io/plodo">Source on GitHub</a>
           <a href="https://github.com/plodo-io/plodo/issues">Send feedback</a>
           <a href="mailto:hello@thinkability.dk">Contact</a>
@@ -52,6 +52,6 @@ const focused = computed(() => route.name === "Session" || (route.name === "Star
 const site = computed(() => route.matched.length > 0 && !focused.value);
 
 const main = ref<HTMLElement | null>(null);
-// A plain "#main" link would collide with the hash router.
+// Move the focus rather than follow "#main", which would leave the fragment in the address.
 const focusMain = () => main.value?.focus();
 </script>

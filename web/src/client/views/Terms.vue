@@ -26,7 +26,7 @@
               <h2>Law</h2>
               <p>Danish law applies. Consumers keep the protection and the courts of their home country.</p>
 
-              <p><a href="#/privacy">Privacy policy</a></p>
+              <p><RouterLink to="/privacy">Privacy policy</RouterLink></p>
             </div>
           </div>
         </div>

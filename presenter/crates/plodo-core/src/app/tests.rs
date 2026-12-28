@@ -420,13 +420,13 @@ fn app_copy_and_open_url() {
     assert_eq!(
         apply(&mut s, Intent::CopyJoinQr),
         vec![AppEffect::CopyJoinQr(
-            "https://www.plodo.io/#/start/ZIT-JH7".into()
+            "https://www.plodo.io/start/ZIT-JH7".into()
         )]
     );
     assert_eq!(
         apply(&mut s, Intent::OpenJoinPage),
         vec![AppEffect::OpenUrl(
-            "https://www.plodo.io/#/start/ZIT-JH7".into()
+            "https://www.plodo.io/start/ZIT-JH7".into()
         )]
     );
 }
@@ -453,7 +453,10 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: true,
@@ -489,7 +492,10 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -512,7 +518,10 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -582,7 +591,10 @@ fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_doe
     let restored = |glow| {
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -618,7 +630,10 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
         &mut s,
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -677,7 +692,10 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: true,
@@ -696,7 +714,10 @@ fn all_intents() -> Vec<Intent> {
         }),
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             pinned: false,
             celebrate: false,
@@ -819,7 +840,10 @@ fn stay_on_top_is_saved_and_restored() {
         &mut restored,
         Intent::Restore(Restored {
             tour_seen: true,
+            share: Share::No,
+            install: None,
             new_installation: false,
+            unreadable: false,
             talk: None,
             celebrate: false,
             pinned: true,
@@ -911,7 +935,10 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
             &mut s,
             Intent::Restore(Restored {
                 tour_seen: true,
+                share: Share::No,
+                install: None,
                 new_installation: false,
+                unreadable: false,
                 celebrate: false,
                 pinned: false,
                 layout: Layout::default(),
@@ -975,8 +1002,19 @@ fn restored(new_installation: bool, tour_seen: bool) -> Restored {
         now: 0,
         t: f64::NAN,
         tour_seen,
+        share: Share::Unasked,
+        install: None,
         new_installation,
+        unreadable: false,
     }
+}
+
+/// An installation ID, as the app layer makes it.
+const INSTALL: &str = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
+
+/// The saved ID that goes with the saved answer `share`.
+fn install_of(share: Share) -> Option<SavedInstallId> {
+    (share == Share::Yes).then(|| INSTALL.into())
 }
 
 #[test]
@@ -994,7 +1032,12 @@ fn tour_starts_for_a_new_installation_and_counts_as_seen_at_once() {
 fn tour_stays_away_from_an_installation_that_has_saved_anything() {
     for (new_installation, seen) in [(false, false), (false, true), (true, true)] {
         let mut s = State::new();
-        let fx = apply(&mut s, Intent::Restore(restored(new_installation, seen)));
+        let answered = Restored {
+            share: Share::No,
+            install: None,
+            ..restored(new_installation, seen)
+        };
+        let fx = apply(&mut s, Intent::Restore(answered));
         assert_eq!(s.tour, None, "{new_installation} {seen}");
         assert_eq!(s.tour_seen, seen);
         assert!(!fx.contains(&AppEffect::ShowTourWindow));
@@ -1006,6 +1049,7 @@ fn tour_has_four_pages_and_three_without_the_support_link() {
     for (support_link, count) in [(true, 4), (false, 3)] {
         let mut s = State::new();
         s.support_link = support_link;
+        s.share = Share::No;
         apply(&mut s, Intent::ShowTour);
         for i in 1..count {
             apply(&mut s, Intent::TourNext);
@@ -1054,4 +1098,954 @@ fn tour_skip_and_replay_leave_to_the_running_session() {
     apply(&mut s, Intent::GoTab(Route::Settings));
     apply(&mut s, Intent::EndTour);
     assert_eq!(s.route, Route::Settings);
+}
+
+// --- Usage data: the answer and the events ---
+
+use super::tour::Page;
+
+const DAY: i64 = 86_400;
+
+fn telemetry_in(fx: Vec<AppEffect>) -> Vec<AppEvent> {
+    fx.into_iter()
+        .filter_map(|e| match e {
+            AppEffect::Telemetry(event) => Some(event),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Applies the intents and returns the usage events they made.
+fn events(s: &mut State, intents: impl IntoIterator<Item = Intent>) -> Vec<AppEvent> {
+    intents
+        .into_iter()
+        .flat_map(|i| telemetry_in(apply(s, i)))
+        .collect()
+}
+
+/// What an event is sent as.
+fn wire(events: &[AppEvent]) -> serde_json::Value {
+    serde_json::to_value(events).unwrap()
+}
+
+fn opened(first_run: bool) -> AppEvent {
+    AppEvent::AppOpened {
+        first_run,
+        displays: 2,
+    }
+}
+
+/// A started app with the saved answer `share`, the start's own events left out.
+fn started(share: Share) -> State {
+    let mut s = State::new();
+    let r = Restored {
+        share,
+        install: install_of(share),
+        now: NOW,
+        ..restored(false, true)
+    };
+    apply(&mut s, Intent::Restore(r));
+    apply(&mut s, Intent::DisplaysChanged(two_displays()));
+    s
+}
+
+/// A new installation with the guide up.
+fn new_installation() -> State {
+    let mut s = State::new();
+    let r = Restored {
+        now: NOW,
+        ..restored(true, false)
+    };
+    assert_eq!(events(&mut s, [Intent::Restore(r)]), []);
+    assert_eq!(
+        events(&mut s, [Intent::DisplaysChanged(two_displays())]),
+        []
+    );
+    s
+}
+
+fn create_ok() -> Intent {
+    Intent::Session(Event::CreateOk {
+        session_id: "ZIT-JH7".into(),
+        token: live_token(),
+    })
+}
+
+fn stream_ended() -> Intent {
+    Intent::Session(Event::StreamEnded { jitter: 0.5 })
+}
+
+/// Everything that is counted, in one talk and around it.
+fn a_whole_talk() -> Vec<Intent> {
+    let start = |status| {
+        [
+            Intent::ChooseEmoji { slot: 0, id: id(0) },
+            Intent::Start,
+            status,
+        ]
+    };
+    let mut all = vec![
+        Intent::OverlayReported(OverlayReport::ALL_SUPPORTED),
+        Intent::SetLayout(Layout::AllSides),
+        Intent::SetGlow(false),
+        Intent::SetCelebrate(false),
+        Intent::SetPinned(true),
+        Intent::ChooseDisplay(two_displays()[1].key()),
+        Intent::OpenLink(Link::Issue),
+        Intent::UpdateOutcome(UpdateOutcome::CheckFailed),
+        Intent::UpdateOutcome(UpdateOutcome::Answered {
+            step: UpdateStep::Install,
+            accept: true,
+        }),
+    ];
+    all.extend(start(Intent::Session(Event::CreateFailed {
+        title: Some("Bad".into()),
+        status: Some(400),
+    })));
+    all.push(Intent::ResetDraft);
+    all.extend(start(create_ok()));
+    all.extend([
+        stream_ended(),
+        Intent::Session(Event::StreamOpened),
+        Intent::CopySessionId,
+        Intent::CopyJoinQr,
+        Intent::OpenJoinPage,
+        Intent::Session(Event::Vote { emoji: id(0) }),
+        stream_ended(),
+        Intent::EndSession { now: NOW },
+        Intent::Session(Event::EndFailed { status: Some(500) }),
+        Intent::EndSession { now: NOW },
+        Intent::Session(Event::EndOk),
+        Intent::CopyRecap,
+        Intent::Clock { now: NOW + DAY },
+        Intent::ShowTour,
+        Intent::EndTour,
+    ]);
+    all
+}
+
+#[test]
+fn nothing_is_emitted_without_a_yes() {
+    // Not answered: the guide was closed before the question.
+    let mut unasked = new_installation();
+    apply(&mut unasked, Intent::EndTour);
+    for (mut s, share) in [(unasked, Share::Unasked), (started(Share::No), Share::No)] {
+        assert_eq!(events(&mut s, a_whole_talk()), [], "{share:?}");
+        assert_eq!(s.share, share, "none of it is an answer");
+    }
+    // The same talk does have something to tell.
+    let told = events(&mut started(Share::Yes), a_whole_talk());
+    assert_eq!(told.len(), 19, "{told:?}");
+}
+
+#[test]
+fn the_question_itself_tells_nothing_before_or_after_a_no() {
+    let mut s = new_installation();
+    let intents = [
+        Intent::OpenLink(Link::Support),
+        Intent::SkipTour,
+        Intent::OpenLink(Link::Privacy),
+        Intent::AnswerShare(false),
+    ];
+    assert_eq!(events(&mut s, intents), []);
+    assert_eq!(events(&mut s, a_whole_talk()), []);
+}
+
+#[test]
+fn skip_still_asks() {
+    let mut s = new_installation();
+    let fx = apply(&mut s, Intent::SkipTour);
+    assert!(s.asking());
+    assert!(s.share_asked);
+    assert_eq!((s.share, s.share_to_save()), (Share::Unasked, Share::No));
+    assert_eq!(fx, [AppEffect::SavePrefs]);
+    // Skipping or going on or back does not get past it.
+    for i in [Intent::SkipTour, Intent::TourNext, Intent::TourBack] {
+        assert_eq!(apply(&mut s, i), []);
+        assert!(s.asking());
+    }
+}
+
+#[test]
+fn the_question_follows_the_last_page_with_and_without_the_support_link() {
+    for (support_link, last) in [(true, Page::Support), (false, Page::Where)] {
+        let mut s = State::new();
+        s.support_link = support_link;
+        apply(&mut s, Intent::Restore(restored(true, false)));
+        while s.tour_page() != Some(last) {
+            assert_ne!(s.tour_page(), Some(Page::Question));
+            apply(&mut s, Intent::TourNext);
+        }
+        assert!(!s.share_asked);
+        apply(&mut s, Intent::TourNext);
+        assert!(s.asking() && s.share_asked);
+        apply(&mut s, Intent::AnswerShare(true));
+        assert_eq!((s.tour, s.route), (None, Route::Setup));
+    }
+}
+
+#[test]
+fn closing_on_the_question_is_a_no() {
+    let mut s = new_installation();
+    apply(&mut s, Intent::SkipTour);
+    let fx = apply(&mut s, Intent::EndTour);
+    assert_eq!(fx, [AppEffect::SavePrefs]);
+    assert_eq!((s.share, s.tour), (Share::No, None));
+    // What was held is gone: a later yes tells of today, not of the guide.
+    assert_eq!(
+        events(&mut s, [Intent::SetShare(true)]),
+        [opened(true)],
+        "no tour_done"
+    );
+}
+
+#[test]
+fn closing_the_tour_is_not_an_answer() {
+    let mut s = new_installation();
+    apply(&mut s, Intent::TourNext);
+    let fx = apply(&mut s, Intent::EndTour);
+    assert_eq!(fx, []);
+    assert_eq!(s.tour, None);
+    assert!(!s.share_asked);
+    assert_eq!(s.share_to_save(), Share::Unasked);
+}
+
+#[test]
+fn a_replay_keeps_the_answer() {
+    for share in [Share::No, Share::Yes] {
+        let mut s = started(share);
+        apply(&mut s, Intent::ShowTour);
+        apply(&mut s, Intent::SkipTour);
+        assert_eq!((s.tour, s.share), (None, share), "skipped");
+        apply(&mut s, Intent::ShowTour);
+        for _ in 0..4 {
+            assert!(!s.asking());
+            apply(&mut s, Intent::TourNext);
+        }
+        assert_eq!((s.tour, s.share), (None, share), "to the end");
+        assert!(!s.share_asked);
+    }
+}
+
+#[test]
+fn an_answer_without_the_question_is_ignored() {
+    let mut s = new_installation();
+    apply(&mut s, Intent::SkipTour);
+    apply(&mut s, Intent::AnswerShare(false));
+    // The page is still fading out when the other button is pressed.
+    assert_eq!(apply(&mut s, Intent::AnswerShare(true)), []);
+    assert_eq!(s.share, Share::No);
+}
+
+#[test]
+fn the_switch_answers_while_unasked() {
+    // Yes: what is held is sent, and there is no question any more.
+    let mut s = new_installation();
+    apply(&mut s, Intent::EndTour);
+    let fx = apply(&mut s, Intent::SetShare(true));
+    assert_eq!(fx[0], AppEffect::SavePrefs, "the answer comes first");
+    assert_eq!(
+        telemetry_in(fx),
+        [
+            opened(true),
+            AppEvent::TourDone {
+                left: TourLeft::Skipped,
+                page: Page::What
+            }
+        ]
+    );
+    apply(&mut s, Intent::ShowTour);
+    apply(&mut s, Intent::SkipTour);
+    assert_eq!(s.tour, None);
+    // No: dropped.
+    let mut s = new_installation();
+    apply(&mut s, Intent::EndTour);
+    assert_eq!(
+        apply(&mut s, Intent::SetShare(false)),
+        [AppEffect::SavePrefs]
+    );
+    assert_eq!(s.share, Share::No);
+}
+
+#[test]
+fn a_yes_emits_the_held_events() {
+    let mut s = new_installation();
+    apply(&mut s, Intent::TourNext);
+    apply(&mut s, Intent::SkipTour);
+    // A day goes by on the question: still one app_opened.
+    assert_eq!(events(&mut s, [Intent::Clock { now: NOW + DAY }]), []);
+    let told = events(&mut s, [Intent::AnswerShare(true)]);
+    assert_eq!(
+        told,
+        [
+            opened(true),
+            AppEvent::TourDone {
+                left: TourLeft::Skipped,
+                page: Page::How
+            }
+        ]
+    );
+    assert_eq!((s.tour, s.route), (None, Route::Setup));
+    assert_eq!(events(&mut s, [Intent::Clock { now: NOW + DAY }]), []);
+}
+
+#[test]
+fn a_later_yes_sends_one_app_opened() {
+    let mut s = started(Share::No);
+    assert_eq!(events(&mut s, [Intent::SetShare(true)]), [opened(false)]);
+    // The switch pressed to where it is, the same day, another list of displays: nothing more.
+    let again = [
+        Intent::SetShare(true),
+        Intent::Clock { now: NOW + 60 },
+        Intent::DisplaysChanged(two_displays()),
+    ];
+    assert_eq!(events(&mut s, again), []);
+    // Off and on again the same day: a new installation ID, so it opens again.
+    assert_eq!(events(&mut s, [Intent::SetShare(false)]), []);
+    assert_eq!(events(&mut s, [Intent::SetShare(true)]), [opened(false)]);
+}
+
+#[test]
+fn app_opened_waits_for_the_preferences_and_the_displays() {
+    let saved_yes = || {
+        Intent::Restore(Restored {
+            share: Share::Yes,
+            install: install_of(Share::Yes),
+            now: NOW,
+            ..restored(false, true)
+        })
+    };
+    let displays = || Intent::DisplaysChanged(two_displays());
+    let mut s = State::new();
+    assert_eq!(events(&mut s, [saved_yes()]), []);
+    assert_eq!(events(&mut s, [displays()]), [opened(false)]);
+    let mut s = State::new();
+    assert_eq!(events(&mut s, [Intent::Clock { now: NOW }, displays()]), []);
+    assert_eq!(events(&mut s, [saved_yes()]), [opened(false)]);
+}
+
+#[test]
+fn a_new_day_opens_again() {
+    let mut s = started(Share::Yes);
+    assert!(s.session().is_none());
+    let midnight = (NOW / DAY + 1) * DAY;
+    let clock = |now| [Intent::Clock { now }];
+    assert_eq!(events(&mut s, clock(midnight - 1)), []);
+    assert_eq!(events(&mut s, clock(midnight)), [opened(false)]);
+    assert_eq!(events(&mut s, clock(midnight + 3600)), []);
+    // A clock set back is not a new day.
+    assert_eq!(events(&mut s, clock(midnight - 1)), []);
+    assert_eq!(events(&mut s, clock(midnight + DAY)), [opened(false)]);
+}
+
+#[test]
+fn an_old_install_is_asked_once_and_not_during_a_session() {
+    let session = Session {
+        id: "ZIT-JH7".into(),
+        options: vec![],
+    };
+    for tour_seen in [false, true] {
+        let mut s = State::new();
+        let fx = apply(&mut s, Intent::Restore(restored(false, tour_seen)));
+        assert!(s.asking(), "the question alone");
+        assert!(s.tour.is_some_and(|t| !t.revealed));
+        assert!(fx.contains(&AppEffect::SavePrefs) && fx.contains(&AppEffect::ShowTourWindow));
+        assert_eq!(s.share_to_save(), Share::No, "once");
+        // The guide was not up, so it was not left either.
+        apply(&mut s, Intent::DisplaysChanged(two_displays()));
+        assert_eq!(events(&mut s, [Intent::AnswerShare(true)]), [opened(false)]);
+
+        // Into a session, running or expired: not now, and not later in this run.
+        let expired = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode("{\"exp\":5}"));
+        for token in [live_token(), expired] {
+            let mut s = State::new();
+            let r = Restored {
+                session: Some((session.clone(), token)),
+                now: NOW,
+                ..restored(false, tour_seen)
+            };
+            let fx = apply(&mut s, Intent::Restore(r));
+            assert_eq!((s.tour, s.share_asked), (None, false));
+            assert!(!fx.contains(&AppEffect::ShowTourWindow));
+            assert_eq!(s.share_to_save(), Share::Unasked);
+        }
+    }
+}
+
+#[test]
+fn switching_off_forgets() {
+    let mut s = started(Share::Yes);
+    assert_eq!(
+        apply(&mut s, Intent::SetShare(false)),
+        [AppEffect::ForgetInstall, AppEffect::SavePrefs]
+    );
+    assert_eq!(events(&mut s, a_whole_talk()), []);
+}
+
+#[test]
+fn the_install_id_stays_out_of_debug() {
+    let mut s = started(Share::Yes);
+    assert_eq!(s.install_id(), Some(INSTALL));
+    let intent = Intent::InstallId(Some(INSTALL.into()));
+    let restored = saved(Share::Yes);
+    let shown = format!("{s:?} {intent:?} {restored:?}");
+    assert!(!shown.contains(INSTALL), "{shown}");
+    apply(&mut s, intent);
+    assert_eq!(s.install_id(), Some(INSTALL));
+}
+
+/// Every variant of an enum without data. A new one does not compile until it is listed.
+macro_rules! every {
+    ($t:ident: $($v:ident),+) => {{
+        let _ = |x: $t| match x { $($t::$v => ()),+ };
+        [$($t::$v),+]
+    }};
+}
+
+/// Every event with every value the app can send. The matches are there to fail when a kind is added: list it below then.
+fn every_event() -> Vec<AppEvent> {
+    let _ = |e: AppEvent| match e {
+        AppEvent::AppOpened { .. }
+        | AppEvent::TourDone { .. }
+        | AppEvent::OverlayChecked { .. }
+        | AppEvent::SettingChanged(
+            Setting::Layout(_)
+            | Setting::Glow(_)
+            | Setting::Celebrate(_)
+            | Setting::Pinned(_)
+            | Setting::Display(DisplayChange::Changed),
+        )
+        | AppEvent::InviteUsed { .. }
+        | AppEvent::RecapCopied {}
+        | AppEvent::Failed(
+            Failure::Create { .. }
+            | Failure::Stream
+            | Failure::End { .. }
+            | Failure::UpdateCheck
+            | Failure::UpdateDownload
+            | Failure::UpdateRestart,
+        )
+        | AppEvent::UpdateAnswered { .. }
+        | AppEvent::LinkOpened { .. } => (),
+    };
+    let mut all = vec![AppEvent::AppOpened {
+        first_run: true,
+        displays: 2,
+    }];
+    for left in every!(TourLeft: Finished, Skipped) {
+        // The guide is never left on the question.
+        let pages = every!(Page: What, How, Where, Support, Question);
+        all.extend(
+            pages
+                .into_iter()
+                .filter(|page| *page != Page::Question)
+                .map(|page| AppEvent::TourDone { left, page }),
+        );
+    }
+    all.extend(every!(Capability: Supported, Unsupported, Failed).map(|c| {
+        AppEvent::OverlayChecked {
+            click_through: c,
+            on_top: c,
+            placement: c,
+        }
+    }));
+    let layouts = every!(Layout: BottomRight, BottomLeft, FullWidth, AllSides);
+    all.extend(layouts.map(|l| AppEvent::SettingChanged(Setting::Layout(l))));
+    all.extend(
+        [
+            Setting::Glow(false),
+            Setting::Celebrate(false),
+            Setting::Pinned(false),
+            Setting::Display(DisplayChange::Changed),
+        ]
+        .map(AppEvent::SettingChanged),
+    );
+    all.extend(every!(Invite: Code, Qr, Page).map(|how| AppEvent::InviteUsed { how }));
+    all.push(AppEvent::RecapCopied {});
+    all.extend(
+        [
+            Failure::Create { status: Some(429) },
+            Failure::Create { status: None },
+            Failure::End { status: Some(500) },
+            Failure::End { status: None },
+            Failure::Stream,
+            Failure::UpdateCheck,
+            Failure::UpdateDownload,
+            Failure::UpdateRestart,
+        ]
+        .map(AppEvent::Failed),
+    );
+    all.extend(
+        every!(UpdateStep: Install, Restart)
+            .map(|step| AppEvent::UpdateAnswered { step, accept: true }),
+    );
+    let links = every!(Link: Support, Issue, Source, Licences, Site, Terms, Privacy);
+    all.extend(links.map(|link| AppEvent::LinkOpened { link }));
+    all
+}
+
+/// The server drops what it does not know, without a word. So the web tests send it this file, which is what the app can send:
+/// a new event fails here first, and there until the server lists it.
+#[test]
+fn the_server_is_tested_with_every_event() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../web/test/fixtures/app-events.json"
+    );
+    let want = serde_json::to_value(every_event()).unwrap();
+    if std::env::var_os("PLODO_WRITE_FIXTURES").is_some() {
+        let text = serde_json::to_string_pretty(&want).unwrap();
+        std::fs::write(path, text + "\n").unwrap();
+    }
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let have: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    assert!(
+        have == want,
+        "{path} is out of date: run this test with PLODO_WRITE_FIXTURES=1, then the web tests"
+    );
+}
+
+fn saved(share: Share) -> Intent {
+    Intent::Restore(Restored {
+        share,
+        install: install_of(share),
+        now: NOW,
+        ..restored(false, true)
+    })
+}
+
+/// Before the restore the saved answer is not known, so none is taken: the saved one stands.
+#[test]
+fn an_answer_before_the_restore_is_not_taken() {
+    for share in [Share::No, Share::Yes] {
+        for on in [false, true] {
+            let mut s = State::new();
+            assert_eq!(apply(&mut s, Intent::SetShare(on)), []);
+            assert_eq!(s.share, Share::Unasked);
+            let fx = apply(&mut s, saved(share));
+            assert_eq!(s.share, share, "saved {share:?}, pressed {on}");
+            assert!(!fx.contains(&AppEffect::SavePrefs));
+        }
+    }
+}
+
+#[test]
+fn the_guide_before_the_restore_does_not_ask_and_saves_nothing() {
+    for leave in [Intent::SkipTour, Intent::EndTour] {
+        let mut s = State::new();
+        for i in [Intent::ShowTour, leave] {
+            assert_eq!(apply(&mut s, i), []);
+        }
+        assert_eq!((s.tour, s.share_asked), (None, false));
+        assert_eq!(apply(&mut s, Intent::AnswerShare(true)), []);
+        assert_eq!(s.share, Share::Unasked);
+    }
+}
+
+#[test]
+fn a_restore_during_the_guide_leaves_it_working() {
+    for share in [Share::Unasked, Share::No, Share::Yes] {
+        let mut s = State::new();
+        apply(&mut s, Intent::ShowTour);
+        apply(&mut s, Intent::TourNext);
+        apply(&mut s, saved(share));
+        assert_eq!(s.tour_page(), Some(Page::How), "{share:?}: still there");
+        apply(&mut s, Intent::SkipTour);
+        assert_eq!(s.asking(), share == Share::Unasked);
+        assert_eq!(s.tour.is_none(), share != Share::Unasked);
+    }
+}
+
+#[test]
+fn a_guide_left_before_the_restore_is_told_only_after_a_saved_yes() {
+    let done = AppEvent::TourDone {
+        left: TourLeft::Skipped,
+        page: Page::What,
+    };
+    for (share, want) in [(Share::No, vec![]), (Share::Yes, vec![done])] {
+        let mut s = State::new();
+        assert_eq!(events(&mut s, [Intent::ShowTour, Intent::SkipTour]), []);
+        assert_eq!(events(&mut s, [saved(share)]), want);
+        // And only then: nothing is left over for a later change of mind.
+        apply(&mut s, Intent::SetShare(false));
+        assert_eq!(events(&mut s, [Intent::SetShare(true)]), []);
+    }
+}
+
+#[test]
+fn a_session_made_before_the_restore_is_not_covered_by_the_question() {
+    let mut creating = State::new();
+    choose(&mut creating, 0, 0);
+    apply(&mut creating, Intent::Start);
+    for mut s in [creating, running()] {
+        let fx = apply(&mut s, saved(Share::Unasked));
+        assert_eq!((s.tour, s.share_asked), (None, false));
+        assert!(!fx.contains(&AppEffect::ShowTourWindow));
+    }
+}
+
+#[test]
+fn unreadable_settings_are_not_asked_about() {
+    let mut s = State::new();
+    let r = Restored {
+        unreadable: true,
+        ..restored(false, false)
+    };
+    assert!(!apply(&mut s, Intent::Restore(r)).contains(&AppEffect::SavePrefs));
+    assert_eq!((s.tour, s.share_asked), (None, false));
+}
+
+#[test]
+fn the_install_id_is_kept_only_with_a_yes() {
+    let give = || Intent::InstallId(Some(INSTALL.into()));
+    for share in [Share::Unasked, Share::No] {
+        let mut s = started(share);
+        assert_eq!(apply(&mut s, give()), []);
+        assert_eq!(s.install_id(), None, "{share:?}");
+        assert_eq!(apply(&mut s, Intent::CopyInstallId), []);
+    }
+    let mut s = started(Share::No);
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!(s.install_id(), None, "the app layer makes it");
+    apply(&mut s, give());
+    assert_eq!(s.install_id(), Some(INSTALL));
+    // Copying it tells nobody: only the clipboard gets it.
+    assert_eq!(
+        apply(&mut s, Intent::CopyInstallId),
+        [AppEffect::CopyText(INSTALL.into())]
+    );
+    assert_eq!(s.copied().map(|c| c.0), Some(Copied::InstallId));
+    apply(&mut s, Intent::SetShare(false));
+    assert_eq!(s.install_id(), None);
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!(s.install_id(), None, "a new yes needs a new one");
+}
+
+/// A crash, or a hand edit, can part the answer from its ID. Whatever is in doubt is a no, and is put right on disk.
+#[test]
+fn an_answer_and_an_id_that_do_not_match_are_a_no() {
+    for (share, install, after) in [
+        (Share::Yes, None, Share::No),
+        (Share::No, Some(INSTALL), Share::No),
+        (Share::Unasked, Some(INSTALL), Share::Unasked),
+    ] {
+        for unreadable in [false, true] {
+            let mut s = State::new();
+            let r = Restored {
+                share,
+                install: install.map(SavedInstallId::from),
+                unreadable,
+                tour_seen: true,
+                ..restored(false, true)
+            };
+            let fx = apply(&mut s, Intent::Restore(r));
+            assert_eq!((s.share, s.install_id()), (after, None));
+            assert_eq!(
+                fx.contains(&AppEffect::SavePrefs),
+                !unreadable,
+                "{share:?}, unreadable {unreadable}"
+            );
+            apply(&mut s, Intent::DisplaysChanged(two_displays()));
+            assert_eq!(events(&mut s, [Intent::Clock { now: NOW + DAY }]), []);
+        }
+    }
+}
+
+fn failed_stream() -> AppEvent {
+    AppEvent::Failed(Failure::Stream)
+}
+
+/// A session of someone who shares, its stream not open yet.
+fn sharing_session() -> State {
+    let mut s = started(Share::Yes);
+    choose(&mut s, 0, 0);
+    assert_eq!(events(&mut s, [Intent::Start, create_ok()]), []);
+    s
+}
+
+#[test]
+fn a_stream_that_never_opens_fails_once() {
+    let mut s = sharing_session();
+    assert_eq!(events(&mut s, [stream_ended()]), [failed_stream()]);
+    for _ in 0..5 {
+        let retry = [Intent::Session(Event::RetryTimerFired), stream_ended()];
+        assert_eq!(events(&mut s, retry), []);
+    }
+    // The next session counts for itself.
+    let next = [
+        Intent::EndSession { now: NOW },
+        Intent::Session(Event::EndOk),
+        Intent::ChooseEmoji { slot: 0, id: id(0) },
+        Intent::Start,
+        create_ok(),
+        stream_ended(),
+    ];
+    assert_eq!(events(&mut s, next), [failed_stream()]);
+}
+
+#[test]
+fn an_offline_stream_fails_once() {
+    let mut s = sharing_session();
+    for _ in 0..2 {
+        assert_eq!(
+            events(&mut s, [Intent::Session(Event::StreamOpened)]),
+            [],
+            "open"
+        );
+        assert_eq!(events(&mut s, [stream_ended()]), [failed_stream()]);
+        let refused = Event::StreamRefused {
+            now: NOW,
+            jitter: 0.5,
+        };
+        let retries = [
+            Intent::Session(Event::RetryTimerFired),
+            stream_ended(),
+            Intent::Reconnect,
+            Intent::Session(refused),
+        ];
+        assert_eq!(events(&mut s, retries), []);
+    }
+}
+
+#[test]
+fn an_outage_from_before_the_yes_is_not_told() {
+    let mut s = sharing_session();
+    apply(&mut s, Intent::SetShare(false));
+    apply(&mut s, stream_ended());
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!(events(&mut s, [stream_ended()]), []);
+}
+
+// One test per row of the catalogue, as it is sent.
+
+#[test]
+fn event_app_opened() {
+    let mut s = new_installation();
+    apply(&mut s, Intent::EndTour);
+    let told = events(&mut s, [Intent::SetShare(true)]);
+    assert_eq!(
+        wire(&told[..1]),
+        serde_json::json!([{"name": "app_opened", "props": {"first_run": true, "displays": 2}}])
+    );
+}
+
+#[test]
+fn event_tour_done() {
+    let pages = ["what", "how", "where", "support"];
+    for (i, page) in pages.into_iter().enumerate() {
+        for (leave, how) in [
+            (Intent::SkipTour, "skipped"),
+            (Intent::EndTour, "skipped"),
+            (Intent::TourNext, "finished"),
+        ] {
+            if how == "finished" && i + 1 < pages.len() {
+                continue;
+            }
+            let mut s = started(Share::Yes);
+            apply(&mut s, Intent::ShowTour);
+            for _ in 0..i {
+                assert_eq!(events(&mut s, [Intent::TourNext]), []);
+            }
+            assert_eq!(
+                wire(&events(&mut s, [leave])),
+                serde_json::json!([{"name": "tour_done", "props": {"left": how, "page": page}}])
+            );
+        }
+    }
+}
+
+#[test]
+fn event_overlay_checked() {
+    let report = OverlayReport {
+        click_through: Capability::Supported,
+        always_on_top: Capability::Unsupported,
+        placement: Capability::Failed,
+    };
+    let told = events(&mut started(Share::Yes), [Intent::OverlayReported(report)]);
+    assert_eq!(
+        wire(&told),
+        serde_json::json!([{"name": "overlay_checked", "props": {
+            "click_through": "supported", "on_top": "unsupported", "placement": "failed"
+        }}])
+    );
+}
+
+#[test]
+fn event_setting_changed() {
+    let mut s = started(Share::Yes);
+    let other = two_displays()[1].key();
+    let cases = [
+        (
+            Intent::SetLayout(Layout::BottomLeft),
+            "layout",
+            serde_json::json!("bottom-left"),
+        ),
+        (
+            Intent::SetLayout(Layout::FullWidth),
+            "layout",
+            serde_json::json!("full-width"),
+        ),
+        (
+            Intent::SetLayout(Layout::AllSides),
+            "layout",
+            serde_json::json!("all-sides"),
+        ),
+        (
+            Intent::SetLayout(Layout::BottomRight),
+            "layout",
+            serde_json::json!("bottom-right"),
+        ),
+        (Intent::SetGlow(false), "glow", serde_json::json!(false)),
+        (
+            Intent::SetCelebrate(false),
+            "celebrate",
+            serde_json::json!(false),
+        ),
+        (Intent::SetPinned(true), "pinned", serde_json::json!(true)),
+        (
+            Intent::ChooseDisplay(other),
+            "display",
+            serde_json::json!("changed"),
+        ),
+    ];
+    for (intent, name, value) in cases {
+        assert_eq!(
+            wire(&events(&mut s, [intent.clone()])),
+            serde_json::json!([{"name": "setting_changed", "props": {"name": name, "value": value}}])
+        );
+        assert_eq!(events(&mut s, [intent]), [], "{name}: not changed");
+    }
+}
+
+#[test]
+fn event_invite_used() {
+    let mut s = sharing_session();
+    for (intent, how) in [
+        (Intent::CopySessionId, "code"),
+        (Intent::CopyJoinQr, "qr"),
+        (Intent::OpenJoinPage, "page"),
+    ] {
+        assert_eq!(
+            wire(&events(&mut s, [intent])),
+            serde_json::json!([{"name": "invite_used", "props": {"how": how}}])
+        );
+    }
+}
+
+#[test]
+fn event_recap_copied() {
+    let mut s = sharing_session();
+    assert_eq!(events(&mut s, [Intent::CopyRecap]), [], "no recap yet");
+    let end = [
+        Intent::Session(Event::Vote { emoji: id(0) }),
+        Intent::EndSession { now: NOW },
+        Intent::Session(Event::EndOk),
+    ];
+    assert_eq!(events(&mut s, end), []);
+    assert_eq!(
+        wire(&events(&mut s, [Intent::CopyRecap])),
+        serde_json::json!([{"name": "recap_copied", "props": {}}])
+    );
+}
+
+#[test]
+fn event_failed() {
+    let failed = |props: serde_json::Value| serde_json::json!([{"name": "failed", "props": props}]);
+    for (status, props) in [
+        (
+            Some(429),
+            serde_json::json!({"what": "create", "status": 429}),
+        ),
+        (None, serde_json::json!({"what": "create"})),
+    ] {
+        let mut s = started(Share::Yes);
+        let event = || {
+            Intent::Session(Event::CreateFailed {
+                title: Some("Text of the server".into()),
+                status,
+            })
+        };
+        assert_eq!(events(&mut s, [event()]), [], "nothing was being created");
+        choose(&mut s, 0, 0);
+        assert_eq!(
+            wire(&events(&mut s, [Intent::Start, event()])),
+            failed(props)
+        );
+    }
+    let mut s = sharing_session();
+    let end = |status| {
+        [
+            Intent::EndSession { now: NOW },
+            Intent::Session(Event::EndFailed { status }),
+        ]
+    };
+    assert_eq!(
+        wire(&events(&mut s, end(Some(500)))),
+        failed(serde_json::json!({"what": "end", "status": 500}))
+    );
+    assert_eq!(
+        wire(&events(&mut s, end(None))),
+        failed(serde_json::json!({"what": "end"}))
+    );
+    assert_eq!(
+        wire(&events(&mut s, [stream_ended()])),
+        failed(serde_json::json!({"what": "stream"}))
+    );
+    // The server has forgotten the session: it is over, which is what was asked for.
+    assert_eq!(events(&mut s, end(Some(404))), []);
+    assert!(s.session().is_none());
+    for (outcome, what) in [
+        (UpdateOutcome::CheckFailed, "update_check"),
+        (UpdateOutcome::DownloadFailed, "update_download"),
+        (UpdateOutcome::RestartFailed, "update_restart"),
+    ] {
+        assert_eq!(
+            wire(&events(&mut s, [Intent::UpdateOutcome(outcome)])),
+            failed(serde_json::json!({"what": what}))
+        );
+    }
+}
+
+#[test]
+fn event_update_answered() {
+    let mut s = started(Share::Yes);
+    for (step, name) in [
+        (UpdateStep::Install, "install"),
+        (UpdateStep::Restart, "restart"),
+    ] {
+        for accept in [true, false] {
+            let outcome = UpdateOutcome::Answered { step, accept };
+            assert_eq!(
+                wire(&events(&mut s, [Intent::UpdateOutcome(outcome)])),
+                serde_json::json!([{"name": "update_answered", "props": {"step": name, "accept": accept}}])
+            );
+        }
+    }
+}
+
+#[test]
+fn event_link_opened() {
+    for (link, name) in [
+        (Link::Support, "support"),
+        (Link::Issue, "issue"),
+        (Link::Source, "source"),
+        (Link::Licences, "licences"),
+        (Link::Site, "site"),
+        (Link::Terms, "terms"),
+        (Link::Privacy, "privacy"),
+    ] {
+        let open = AppEffect::OpenUrl(link.url().into());
+        let fx = apply(&mut started(Share::No), Intent::OpenLink(link));
+        assert_eq!(
+            fx.as_slice(),
+            std::slice::from_ref(&open),
+            "opened without a yes, and that is all"
+        );
+        let fx = apply(&mut started(Share::Yes), Intent::OpenLink(link));
+        assert_eq!(fx[0], open);
+        assert_eq!(
+            wire(&telemetry_in(fx)),
+            serde_json::json!([{"name": "link_opened", "props": {"link": name}}])
+        );
+    }
 }

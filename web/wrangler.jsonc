@@ -11,7 +11,8 @@
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash",
     // /media/*: the Worker cuts byte ranges out of these files (src/worker/media.ts); static assets alone do not.
-    "run_worker_first": ["/v1/*", "/session-stream", "/health", "/js/*", "/css/*", "/media/*"]
+    // The pages (plain addresses, src/client/router) go through the Worker too, and so do the download links (/go/*).
+    "run_worker_first": ["/v1/*", "/session-stream", "/health", "/js/*", "/css/*", "/media/*", "/", "/privacy", "/privacy/", "/terms", "/terms/", "/start", "/start/*", "/session", "/session/*", "/go/*"]
   },
   "durable_objects": {
     "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }]
@@ -20,7 +21,8 @@
     { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
     { "name": "RL_JOIN", "namespace_id": "1004", "simple": { "limit": 600, "period": 60 } },
     { "name": "RL_JOIN_MISS", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
-    { "name": "RL_STREAM", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } }
+    { "name": "RL_STREAM", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_EVENTS", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } }
   ],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionObject"] }],
   "vars": {
@@ -71,7 +73,8 @@
         { "name": "RL_CREATE", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
         { "name": "RL_JOIN", "namespace_id": "2004", "simple": { "limit": 600, "period": 60 } },
         { "name": "RL_JOIN_MISS", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RL_STREAM", "namespace_id": "2003", "simple": { "limit": 60, "period": 60 } }
+        { "name": "RL_STREAM", "namespace_id": "2003", "simple": { "limit": 60, "period": 60 } },
+        { "name": "RL_EVENTS", "namespace_id": "2005", "simple": { "limit": 20, "period": 60 } }
       ]
     }
   }

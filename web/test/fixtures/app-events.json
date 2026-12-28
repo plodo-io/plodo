@@ -1,0 +1,273 @@
+[
+  {
+    "name": "app_opened",
+    "props": {
+      "displays": 2,
+      "first_run": true
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "finished",
+      "page": "what"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "finished",
+      "page": "how"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "finished",
+      "page": "where"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "finished",
+      "page": "support"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "skipped",
+      "page": "what"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "skipped",
+      "page": "how"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "skipped",
+      "page": "where"
+    }
+  },
+  {
+    "name": "tour_done",
+    "props": {
+      "left": "skipped",
+      "page": "support"
+    }
+  },
+  {
+    "name": "overlay_checked",
+    "props": {
+      "click_through": "supported",
+      "on_top": "supported",
+      "placement": "supported"
+    }
+  },
+  {
+    "name": "overlay_checked",
+    "props": {
+      "click_through": "unsupported",
+      "on_top": "unsupported",
+      "placement": "unsupported"
+    }
+  },
+  {
+    "name": "overlay_checked",
+    "props": {
+      "click_through": "failed",
+      "on_top": "failed",
+      "placement": "failed"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "layout",
+      "value": "bottom-right"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "layout",
+      "value": "bottom-left"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "layout",
+      "value": "full-width"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "layout",
+      "value": "all-sides"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "glow",
+      "value": false
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "celebrate",
+      "value": false
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "pinned",
+      "value": false
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "display",
+      "value": "changed"
+    }
+  },
+  {
+    "name": "invite_used",
+    "props": {
+      "how": "code"
+    }
+  },
+  {
+    "name": "invite_used",
+    "props": {
+      "how": "qr"
+    }
+  },
+  {
+    "name": "invite_used",
+    "props": {
+      "how": "page"
+    }
+  },
+  {
+    "name": "recap_copied",
+    "props": {}
+  },
+  {
+    "name": "failed",
+    "props": {
+      "status": 429,
+      "what": "create"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "what": "create"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "status": 500,
+      "what": "end"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "what": "end"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "what": "stream"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "what": "update_check"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "what": "update_download"
+    }
+  },
+  {
+    "name": "failed",
+    "props": {
+      "what": "update_restart"
+    }
+  },
+  {
+    "name": "update_answered",
+    "props": {
+      "accept": true,
+      "step": "install"
+    }
+  },
+  {
+    "name": "update_answered",
+    "props": {
+      "accept": true,
+      "step": "restart"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "support"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "issue"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "source"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "licences"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "site"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "terms"
+    }
+  },
+  {
+    "name": "link_opened",
+    "props": {
+      "link": "privacy"
+    }
+  }
+]

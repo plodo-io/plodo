@@ -1501,6 +1501,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1525,6 +1526,7 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "tokio",
+ "windows-registry",
 ]
 
 [[package]]

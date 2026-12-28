@@ -5,11 +5,11 @@
 
 use plodo_core::app::strings as st;
 use plodo_core::app::tour::{Page, Tour, pages};
-use plodo_core::app::{Intent, State};
+use plodo_core::app::{Intent, Link, State};
 use plodo_core::emoji::PALETTE;
 use rune::{Color, El, Spring, SpringPair, Transition, col, el, row, text};
 
-use super::{Dispatch, go};
+use super::{Dispatch, Seg, flow, go};
 use crate::components::button::{PillVariant, pill_button};
 use crate::components::emoji::emoji;
 use crate::components::icon::{Icons, icon, tray_mark};
@@ -35,6 +35,9 @@ const FLOATING: [(usize, f32, f32, f32); 5] = [
     (0, 188.0, 44.0, 24.0),
     (4, 222.0, 16.0, 22.0),
 ];
+/// The gap between the parts at the foot of a page, and the height kept for "Back".
+const FOOT_GAP: f32 = rem(0.9);
+const BACK_SLOT: f32 = rem(2.25);
 /// The picture of the menu bar or the taskbar.
 const BAR_W: f32 = 300.0;
 const BAR_H: f32 = 136.0;
@@ -270,8 +273,8 @@ fn heart() -> El {
         .enter_delay(FIRST_S)
 }
 
-/// The tinted chip that opens the sponsorship page.
-fn support_chip() -> El {
+/// The look of a tinted chip.
+fn chip(key: &str, label: &str) -> El {
     row()
         .px(rem(1.25))
         .py(rem(0.75))
@@ -279,18 +282,24 @@ fn support_chip() -> El {
         .items_center()
         .radius(T.radius.control)
         .fill(T.colors.lightblue.color())
-        .key("tour-support")
-        .href(st::SETUP_FOOTER_SUPPORT_URL)
-        .label(st::SETUP_FOOTER_SUPPORT_LINK)
+        .key(key.to_string())
+        .label(label)
         .focusable(true)
         .press_on_return()
         .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
         .child(
-            text(st::SETUP_FOOTER_SUPPORT_LINK)
+            text(label.to_string())
                 .font(fonts::style(Role::Strong))
                 .color(T.colors.secondary.color())
                 .nowrap(),
         )
+}
+
+/// The tinted chip that opens the sponsorship page.
+fn support_chip(dispatch: Dispatch) -> El {
+    chip("tour-support", st::SETUP_FOOTER_SUPPORT_LINK)
+        .href(Link::Support.url())
+        .on_press(go(dispatch, Intent::OpenLink(Link::Support)))
         .child(icon(
             Icons::ExternalLinkAlt,
             rem(0.85),
@@ -298,7 +307,36 @@ fn support_chip() -> El {
         ))
 }
 
-fn page(which: Page) -> El {
+/// The two answers: the same chip twice, neither the default button, so that Return pressed through the guide answers nothing.
+fn answers(dispatch: Dispatch) -> El {
+    let answer = |key, label, tooltip: &str, yes| {
+        chip(key, label)
+            .role("button")
+            .help(tooltip)
+            .grow(1.0)
+            .flex_basis(0.0)
+            .justify_center()
+            .on_press(go(dispatch, Intent::AnswerShare(yes)))
+    };
+    row()
+        .key("question-answers")
+        .w_full()
+        .gap(rem(0.75))
+        .child(answer(
+            "question-no",
+            st::QUESTION_NO,
+            st::QUESTION_NO_TOOLTIP,
+            false,
+        ))
+        .child(answer(
+            "question-yes",
+            st::QUESTION_YES,
+            st::QUESTION_YES_TOOLTIP,
+            true,
+        ))
+}
+
+fn page(which: Page, dispatch: Dispatch) -> El {
     let c = col().w_full().items_center().gap(rem(1.5));
     match which {
         Page::What => c
@@ -322,7 +360,24 @@ fn page(which: Page) -> El {
             .child(heart())
             .child(title(st::TOUR_SUPPORT_TITLE, FIRST_S + STEP_S))
             .child(words(st::TOUR_SUPPORT_TEXT, FIRST_S + 2.0 * STEP_S))
-            .child(rise(support_chip(), FIRST_S + 3.0 * STEP_S)),
+            .child(rise(support_chip(dispatch), FIRST_S + 3.0 * STEP_S)),
+        Page::Question => c
+            .child(title(st::QUESTION_TITLE, 0.0))
+            // To be read, not skimmed: the body colour, not the guide's muted one.
+            .child(words(st::QUESTION_TEXT, FIRST_S).color(T.colors.text.color()))
+            .child(flow(
+                "question-links",
+                &[Seg::Link(
+                    "question-privacy",
+                    st::SETTINGS_PRIVACY_LINK,
+                    Link::Privacy,
+                )],
+                fonts::style(Role::Body),
+                T.colors.muted.color(),
+                T.colors.secondary.color(),
+                true,
+                dispatch,
+            )),
     }
 }
 
@@ -350,9 +405,17 @@ fn plain(key: &str, label: &str, tooltip: &str, intent: Intent, dispatch: Dispat
 
 /// The tour, to be put in the window's surface.
 pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
-    let all = pages(s.support_link);
-    let index = t.index.min(all.len() - 1);
-    let last = index + 1 == all.len();
+    // The question comes after the guide and is not one of its pages: no dots, no way on but an answer.
+    let guide = pages(s.support_link, false);
+    let asking = s.asking();
+    let index = if asking {
+        guide.len()
+    } else {
+        t.index.min(guide.len() - 1)
+    };
+    let which = if asking { Page::Question } else { guide[index] };
+    let last = index + 1 >= guide.len();
+    let done = last && !s.tour_pages().contains(&Page::Question);
 
     // The strip drags the window, as the tab bar does elsewhere; the traffic lights are at its left.
     let mut top = row()
@@ -368,7 +431,7 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
             "tour-skip",
             st::TOUR_SKIP,
             st::TOUR_SKIP_TOOLTIP,
-            Intent::EndTour,
+            Intent::SkipTour,
             dispatch,
         ));
     }
@@ -385,7 +448,7 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
     if t.revealed {
         let from = if t.backwards { -PAGE_SLIDE } else { PAGE_SLIDE };
         middle = middle.child(
-            page(all[index])
+            page(which, dispatch)
                 .key(format!("tour-page{index}"))
                 // In from the side of the step; the page before only fades, so it never travels against it.
                 .transition(Transition::asymmetric(
@@ -401,8 +464,8 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
         row()
             .key("tour-dots")
             .gap(8.0)
-            .label(format!("Page {} of {}", index + 1, all.len()));
-    for i in 0..all.len() {
+            .label(format!("Page {} of {}", index + 1, guide.len()));
+    for i in 0..guide.len() {
         let on = i == index;
         dots = dots.child(
             el().key(format!("tour-dot{i}"))
@@ -420,12 +483,12 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
     let next = pill_button(
         "tour-next",
         PillVariant::Primary,
-        if last { st::TOUR_DONE } else { st::TOUR_NEXT },
+        if done { st::TOUR_DONE } else { st::TOUR_NEXT },
         None,
         true,
         go(dispatch, Intent::TourNext),
     )
-    .help(if last {
+    .help(if done {
         st::TOUR_DONE_TOOLTIP
     } else {
         st::TOUR_NEXT_TOOLTIP
@@ -435,7 +498,7 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
     .default_button();
 
     // The slot keeps its height on the first page, so the button does not move.
-    let mut back = row().w_full().h(rem(2.25)).justify_center();
+    let mut back = row().w_full().h(BACK_SLOT).justify_center();
     if index > 0 {
         back = back.child(plain(
             "tour-back",
@@ -446,22 +509,27 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
         ));
     }
 
+    let foot = col()
+        .key("tour-foot")
+        .w_full()
+        .items_center()
+        .gap(FOOT_GAP)
+        .px(rem(1.75))
+        .pb(rem(0.9));
+    let foot = if asking {
+        // Above where the guide's button and "Back" were: a double-click on "Next" must not answer.
+        let next = T.control.height(fonts::style(Role::ButtonLarge).size);
+        foot.child(answers(dispatch))
+            .child(row().h(next + FOOT_GAP + BACK_SLOT))
+    } else {
+        foot.child(dots).child(next).child(back)
+    };
+
     col()
         .key("tour")
         .w_full()
         .h_full()
         .child(top)
         .child(middle)
-        .child(
-            col()
-                .key("tour-foot")
-                .w_full()
-                .items_center()
-                .gap(rem(0.9))
-                .px(rem(1.75))
-                .pb(rem(0.9))
-                .child(dots)
-                .child(next)
-                .child(back),
-        )
+        .child(foot)
 }

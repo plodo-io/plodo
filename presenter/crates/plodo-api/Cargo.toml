@@ -16,6 +16,8 @@ reqwest = { workspace = true, default-features = true, features = ["json", "stre
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 thiserror.workspace = true
+# The random ID of an installation that shares usage data.
+uuid = { version = "1.29.3", features = ["v4"] }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]

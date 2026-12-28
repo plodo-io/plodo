@@ -35,6 +35,8 @@ pub enum RestRoute {
     Vote,
     /// `GET /v1/app/latest`
     App,
+    /// `POST /v1/app/events`
+    Events,
 }
 
 impl FromStr for RestRoute {
@@ -46,7 +48,12 @@ impl FromStr for RestRoute {
             "join" => Self::Join,
             "vote" => Self::Vote,
             "app" => Self::App,
-            o => return Err(format!("unknown route '{o}' (create|delete|join|vote|app)")),
+            "events" => Self::Events,
+            o => {
+                return Err(format!(
+                    "unknown route '{o}' (create|delete|join|vote|app|events)"
+                ));
+            }
         })
     }
 }
@@ -60,6 +67,7 @@ impl RestRoute {
             ("POST", ["v1", "sessions", _, "audience"]) => Some(Self::Join),
             ("POST", ["v1", "sessions", _, "votes"]) => Some(Self::Vote),
             ("GET", ["v1", "app", _]) => Some(Self::App),
+            ("POST", ["v1", "app", "events"]) => Some(Self::Events),
             _ => None,
         }
     }

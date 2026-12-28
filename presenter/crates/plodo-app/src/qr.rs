@@ -276,7 +276,7 @@ mod tests {
     #[test]
     #[ignore = "writes the picture for a look: QR_OUT=/path.png cargo test -p plodo-app --lib dump -- --ignored"]
     fn dump() {
-        let p = render("https://www.plodo.io/#/start/ZIT-JH7").unwrap();
+        let p = render("https://www.plodo.io/start/ZIT-JH7").unwrap();
         let mut pm = Pixmap::new(p.width, p.height).unwrap();
         for (d, s) in pm
             .data_mut()
@@ -297,9 +297,9 @@ mod tests {
     #[test]
     fn the_picture_reads_back_as_the_join_link() {
         for url in [
-            "https://www.plodo.io/#/start/ZIT-JH7",
-            "https://www.plodo.io/#/start/A2C-9ZX",
-            "http://127.0.0.1:5173/#/start/ZIT-JH7",
+            "https://www.plodo.io/start/ZIT-JH7",
+            "https://www.plodo.io/start/A2C-9ZX",
+            "http://127.0.0.1:5173/start/ZIT-JH7",
         ] {
             let p = render(url).unwrap();
             assert_eq!(read_back(&p), [url], "{url}");
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn the_code_on_screen_reads_back_as_the_join_link() {
-        let url = "https://www.plodo.io/#/start/ZIT-JH7";
+        let url = "https://www.plodo.io/start/ZIT-JH7";
         let (side, rgba) = plodo_ui::components::qr::bitmap(url).unwrap();
         let p = Picture {
             width: side,
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn the_picture_is_a_big_square_card_with_rounded_transparent_corners() {
-        let p = render("https://www.plodo.io/#/start/ZIT-JH7").unwrap();
+        let p = render("https://www.plodo.io/start/ZIT-JH7").unwrap();
         assert_eq!(p.width, p.height);
         assert!(p.width >= 1000 && p.width <= 1300, "{}", p.width);
         assert_eq!(p.rgba.len(), (p.width * p.height * 4) as usize);
@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn the_logo_sits_in_the_middle_and_the_code_is_in_the_brand_blue() {
-        let p = render("https://www.plodo.io/#/start/ZIT-JH7").unwrap();
+        let p = render("https://www.plodo.io/start/ZIT-JH7").unwrap();
         let at = |x: u32, y: u32| {
             let i = ((y * p.width + x) * 4) as usize;
             [p.rgba[i], p.rgba[i + 1], p.rgba[i + 2]]
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     #[ignore = "puts a picture on the real clipboard: cargo test -p plodo-app --lib real_clipboard -- --ignored"]
     fn real_clipboard() {
-        copy_to_clipboard("https://www.plodo.io/#/start/ZIT-JH7").unwrap();
+        copy_to_clipboard("https://www.plodo.io/start/ZIT-JH7").unwrap();
     }
 
     #[test]
@@ -391,7 +391,7 @@ mod tests {
         set_sink(Some(Box::new(move |p| {
             *g.borrow_mut() = Some((p.width, p.height))
         })));
-        copy_to_clipboard("https://www.plodo.io/#/start/ZIT-JH7").unwrap();
+        copy_to_clipboard("https://www.plodo.io/start/ZIT-JH7").unwrap();
         set_sink(None);
         assert!(got.borrow().is_some());
     }

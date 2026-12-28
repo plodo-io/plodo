@@ -16,8 +16,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use plodo_api::telemetry::InstallId;
 use plodo_core::app::display::DisplayKey;
-use plodo_core::app::{AppEffect, Intent, Restored, State};
+use plodo_core::app::{AppEffect, Intent, Restored, SavedInstallId, Share, State};
 use plodo_core::layout::Layout;
 use plodo_core::persist::{
     CredentialStore, MemoryStore, Prefs, SavedTalk, StoreError, clear_session, parse_prefs,
@@ -36,19 +37,21 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 11] = [
     "celebrate",
     "display",
     "glow",
+    "install",
     "layout",
     "pinned",
     "session",
+    "share",
     "talk",
     "window",
     "tour_seen",
 ];
-/// The members this module writes. `window` belongs to a later task and is left alone.
-const OWNED: [&str; 8] = [
+/// The members this module writes, `install` last (see [`write_order`]). `window` belongs to a later task and is left alone.
+const OWNED: [&str; 10] = [
     "tour_seen",
     "celebrate",
     "display",
@@ -56,7 +59,9 @@ const OWNED: [&str; 8] = [
     "layout",
     "pinned",
     "session",
+    "share",
     "talk",
+    "install",
 ];
 /// At most one write of a session per this long.
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
@@ -199,20 +204,38 @@ impl Files {
     }
 }
 
-/// The saved preferences as plodo-core's type. A file that does not parse gives the defaults and
-/// one log line.
+/// The saved preferences as plodo-core's type, and whether they could be read. A file that does not parse gives the defaults and
+/// one log line; the answer about usage data and its ID are then read by themselves, so that another value does not lose them.
 fn read_prefs(rp: &rune::prefs::Prefs) -> (Prefs, bool) {
     let members: Vec<(String, Value)> = KEYS
         .iter()
         .filter_map(|k| rp.get::<Value>(k).map(|v| ((*k).to_owned(), v)))
         .collect();
-    let text = rune_json::to_string(&Value::Object(members)).unwrap_or_else(|_| "{}".into());
-    let (prefs, err) = parse_prefs(&text);
+    let text =
+        rune_json::to_string(&Value::Object(members.clone())).unwrap_or_else(|_| "{}".into());
+    let (mut prefs, err) = parse_prefs(&text);
     let ok = err.is_none();
     if let Some(e) = err {
         log::warn(&e.to_string());
+        let alone = |key: &str| {
+            let member = members.iter().filter(|(k, _)| k == key).cloned().collect();
+            let text = rune_json::to_string(&Value::Object(member)).unwrap_or_else(|_| "{}".into());
+            parse_prefs(&text).0
+        };
+        prefs.share = alone("share").share;
+        prefs.install = alone("install").install;
     }
     (prefs, ok)
+}
+
+/// The order of writing. Each member is a write of its own, and a crash can come between two: an ID is written before its yes and
+/// removed after the no, so that no yes is ever without its ID, and an ID without a yes is removed at the next start.
+fn write_order(share: Share) -> Vec<&'static str> {
+    let mut keys = OWNED.to_vec();
+    if share == Share::Yes {
+        keys.rotate_right(1);
+    }
+    keys
 }
 
 /// Writes the owned members that differ between `old` and `new`; the others are not touched.
@@ -229,8 +252,9 @@ fn write_changes(rp: &mut rune::prefs::Prefs, old: Option<&Prefs>, new: &Prefs) 
             Err(_) => Vec::new(),
         }
     };
+    let new_share = new.share;
     let (old, new) = (old.map(members), members(new));
-    for key in OWNED {
+    for key in write_order(new_share) {
         let a = old
             .as_ref()
             .map(|o| o.iter().find(|(k, _)| k == key).map(|(_, v)| v));
@@ -260,6 +284,8 @@ struct PrefsJob {
     layout: Layout,
     glow: bool,
     tour_seen: bool,
+    share: Share,
+    install: Option<SavedInstallId>,
 }
 
 /// A session with its token, or none.
@@ -273,7 +299,7 @@ struct SessionJob {
 
 #[derive(Default)]
 struct Pending {
-    /// Set by `SavePrefs`: the celebrate switch, the display choice, the layout and the glow.
+    /// Set by `SavePrefs`.
     prefs: Option<PrefsJob>,
     /// Set by `SaveSession`: `Some(None)` clears the saved session.
     session: Option<SessionJob>,
@@ -334,14 +360,17 @@ impl Saver {
     pub fn on_effect(&self, effect: &AppEffect, state: &State) {
         match effect {
             AppEffect::SavePrefs => {
-                self.submit_prefs(
-                    state.celebrate,
-                    state.pinned,
-                    state.preferred_display().cloned(),
-                    state.layout,
-                    state.glow,
-                    state.tour_seen,
-                );
+                self.submit_prefs(PrefsJob {
+                    celebrate: state.celebrate,
+                    pinned: state.pinned,
+                    display: state.preferred_display().cloned(),
+                    layout: state.layout,
+                    glow: state.glow,
+                    tour_seen: state.tour_seen,
+                    // Quitting on the question is a no: that is what is on disk while it is up.
+                    share: state.share_to_save(),
+                    install: state.install_id().map(SavedInstallId::from),
+                });
             }
             AppEffect::SaveSession => {
                 let m = &state.machine;
@@ -357,26 +386,11 @@ impl Saver {
         }
     }
 
-    /// Queues the celebrate switch, the display choice, the layout of the reactions and the edge glow.
-    pub fn submit_prefs(
-        &self,
-        celebrate: bool,
-        pinned: bool,
-        display: Option<DisplayKey>,
-        layout: Layout,
-        glow: bool,
-        tour_seen: bool,
-    ) {
+    /// Queues the preferences.
+    fn submit_prefs(&self, job: PrefsJob) {
         let (m, cv) = &*self.shared;
         let mut g = lock(m);
-        g.pending.prefs = Some(PrefsJob {
-            celebrate,
-            pinned,
-            display,
-            layout,
-            glow,
-            tour_seen,
-        });
+        g.pending.prefs = Some(job);
         g.urgent = true;
         cv.notify_all();
     }
@@ -484,6 +498,15 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
         new.layout = p.layout;
         new.glow = p.glow;
         new.tour_seen = p.tour_seen;
+        // An answer is never taken back: "not answered" only means that it was not known yet.
+        if !p.share.is_unasked() {
+            new.share = p.share;
+            new.install = p.install;
+        }
+    }
+    // Without a yes no ID stays on disk, whatever was there.
+    if new.share != Share::Yes {
+        new.install = None;
     }
     if let Some(j) = &job.session {
         new.talk = j.talk.clone();
@@ -520,7 +543,7 @@ pub fn flush() {
     }
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -534,12 +557,13 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
     let rp = files.open();
     // No file at all. A file that cannot be read is somebody's, not a new installation's: Rune has by now moved it aside, to
     // `<name>.bad`.
-    let new_installation = rp.path().is_some_and(|p| {
+    let (missing, aside) = rp.path().map_or((false, false), |p| {
         let mut aside = p.as_os_str().to_owned();
         aside.push(".bad");
-        !p.exists() && !std::path::Path::new(&aside).exists()
+        (!p.exists(), std::path::Path::new(&aside).exists())
     });
-    let (mut prefs, _) = read_prefs(&rp);
+    let new_installation = missing && !aside;
+    let (mut prefs, parsed) = read_prefs(&rp);
     let session = restore_session(&mut prefs, store);
     Restored {
         celebrate: prefs.celebrate,
@@ -553,7 +577,13 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         // Not a finite number: the clock of the app model is left as it is.
         t: f64::NAN,
         tour_seen: prefs.tour_seen,
+        share: prefs.share,
+        // Anything else than an ID counts as none.
+        install: prefs
+            .install
+            .filter(|id| InstallId::parse(id.expose()).is_some()),
         new_installation,
+        unreadable: !parsed || (missing && aside),
     }
 }
 
@@ -596,6 +626,29 @@ pub fn restore(ctx: &Install) {
     if let Err(e) = started {
         log::warn(&format!("could not start the restore: {e}"));
     }
+}
+
+/// Saves these settings, with the question not asked.
+#[cfg(test)]
+fn save(
+    saver: &Saver,
+    celebrate: bool,
+    pinned: bool,
+    display: Option<DisplayKey>,
+    layout: Layout,
+    glow: bool,
+    tour_seen: bool,
+) {
+    saver.submit_prefs(PrefsJob {
+        celebrate,
+        pinned,
+        display,
+        layout,
+        glow,
+        tour_seen,
+        share: Share::Unasked,
+        install: None,
+    });
 }
 
 #[cfg(test)]
@@ -692,7 +745,15 @@ mod tests {
         };
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, false, Some(display()), Layout::default(), true, false);
+            save(
+                &s,
+                true,
+                false,
+                Some(display()),
+                Layout::default(),
+                true,
+                false,
+            );
             s.submit_talk(Some((session(1), jwt(4_102_444_800))), Some(talk.clone()));
             s.flush();
         }
@@ -722,7 +783,15 @@ mod tests {
         let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
-            s.submit_prefs(true, false, Some(display()), Layout::default(), true, false);
+            save(
+                &s,
+                true,
+                false,
+                Some(display()),
+                Layout::default(),
+                true,
+                false,
+            );
             s.flush();
         }
         let got = read_restored(&dir.files(), store.as_ref(), 0);
@@ -731,7 +800,7 @@ mod tests {
         assert!(got.session.is_none());
         // and off, display forgotten: the choice is kept although a new installation starts with it on
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), true, false);
+        save(&s, false, false, None, Layout::default(), true, false);
         s.flush();
         let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert!(!got.celebrate, "switched off stays off");
@@ -745,7 +814,7 @@ mod tests {
         {
             let s = saver(&dir, store.clone(), Duration::ZERO);
             // The glow switched off: it is on by default, so this is the choice that has to be kept.
-            s.submit_prefs(false, false, None, Layout::FullWidth, false, false);
+            save(&s, false, false, None, Layout::FullWidth, false, false);
             s.flush();
         }
         assert!(
@@ -757,7 +826,7 @@ mod tests {
         assert_eq!((got.layout, got.glow), (Layout::FullWidth, false));
         // And back to the default look.
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), true, false);
+        save(&s, false, false, None, Layout::default(), true, false);
         s.flush();
         let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert_eq!((got.layout, got.glow), (Layout::default(), true));
@@ -801,7 +870,8 @@ mod tests {
         let creds = TempDir::new("b13c");
         let token = jwt(2_000_000_000);
         let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
-        s.submit_prefs(
+        save(
+            &s,
             true,
             false,
             Some(display()),
@@ -839,7 +909,7 @@ mod tests {
         assert!(got.celebrate && got.session.is_none());
         // and saving afterwards works
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(false, false, None, Layout::default(), false, false);
+        save(&s, false, false, None, Layout::default(), false, false);
         s.flush();
         assert!(!read_restored(&dir.files(), &store, 0).celebrate);
     }
@@ -853,7 +923,7 @@ mod tests {
         )
         .unwrap();
         let s = saver(&dir, Arc::new(MemoryStore::new()), Duration::ZERO);
-        s.submit_prefs(true, false, None, Layout::default(), false, false);
+        save(&s, true, false, None, Layout::default(), false, false);
         s.flush();
         assert!(file_text(&dir).contains("window"));
     }
@@ -904,7 +974,7 @@ mod tests {
         let dir = TempDir::new("down");
         let store = Arc::new(FallbackStore::new(Box::new(Down)));
         let s = saver(&dir, store.clone(), Duration::ZERO);
-        s.submit_prefs(true, false, None, Layout::default(), false, false);
+        save(&s, true, false, None, Layout::default(), false, false);
         s.submit_session(Some((session(2), jwt(2_000_000_000))));
         s.flush();
         // this run still has the token in memory
@@ -934,6 +1004,8 @@ mod tour_tests {
     use super::*;
     use plodo_core::persist::FileStoreFake;
 
+    const INSTALL: &str = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
+
     fn files(name: &str) -> Files {
         let dir = std::env::temp_dir().join(format!("plodo-tour-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -962,9 +1034,193 @@ mod tour_tests {
             dir.prefs_file.as_ref().unwrap().parent().unwrap(),
         ));
         let saver = Saver::new(dir.clone(), store.clone(), MIN_INTERVAL);
-        saver.submit_prefs(true, false, None, Layout::default(), true, true);
+        save(&saver, true, false, None, Layout::default(), true, true);
         saver.flush();
         let got = read_restored(&dir, store.as_ref(), 0);
         assert!(got.tour_seen && !got.new_installation);
+    }
+
+    /// Starts over from what is on disk.
+    fn restart(files: &Files) -> (State, Vec<AppEffect>) {
+        let mut s = State::new();
+        let store = MemoryStore::new();
+        let fx = plodo_core::app::apply(
+            &mut s,
+            Intent::Restore(read_restored(files, &store, 1_000_000)),
+        );
+        (s, fx)
+    }
+
+    /// Carries out the saving of `fx`, as the handler does.
+    fn carry_out(saver: &Saver, s: &State, fx: &[AppEffect]) {
+        for e in fx {
+            saver.on_effect(e, s);
+        }
+        saver.flush();
+    }
+
+    #[test]
+    fn quitting_on_the_question_is_not_asked_again() {
+        let f = files("quit-on-question");
+        let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+        let (mut s, fx) = restart(&f);
+        carry_out(&saver, &s, &fx);
+        let text = || std::fs::read_to_string(f.prefs_file.as_ref().unwrap()).unwrap();
+        assert!(!text().contains("share"), "nothing before the question");
+        let fx = plodo_core::app::apply(&mut s, Intent::SkipTour);
+        carry_out(&saver, &s, &fx);
+        assert!(s.asking() && s.share == Share::Unasked);
+
+        let (s, fx) = restart(&f);
+        assert_eq!((s.share, s.tour), (Share::No, None));
+        assert!(!fx.contains(&AppEffect::ShowTourWindow), "{fx:?}");
+    }
+
+    #[test]
+    fn the_answer_is_saved_and_kept() {
+        let f = files("answer");
+        let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+        let (mut s, _) = restart(&f);
+        for (on, share) in [(true, Share::Yes), (false, Share::No), (true, Share::Yes)] {
+            let fx = plodo_core::app::apply(&mut s, Intent::SetShare(on));
+            // As `dispatch` does before it carries the effects out.
+            plodo_core::app::apply(&mut s, Intent::InstallId(Some(INSTALL.into())));
+            carry_out(&saver, &s, &fx);
+            let (again, fx) = restart(&f);
+            assert_eq!(again.share, share);
+            assert_eq!(again.install_id(), on.then_some(INSTALL));
+            assert!(!fx.contains(&AppEffect::SavePrefs), "nothing to put right");
+            let text = std::fs::read_to_string(f.prefs_file.as_ref().unwrap()).unwrap();
+            assert_eq!(text.contains(INSTALL), on, "{text}");
+        }
+        // Another setting saved later does not touch it.
+        let fx = plodo_core::app::apply(&mut s, Intent::SetGlow(false));
+        carry_out(&saver, &s, &fx);
+        let again = restart(&f).0;
+        assert_eq!(
+            (again.share, again.install_id()),
+            (Share::Yes, Some(INSTALL))
+        );
+    }
+
+    /// The answer and the ID are written one after the other. Whatever a crash in between leaves, nothing is shared after it, and
+    /// no ID stays behind.
+    #[test]
+    fn half_an_answer_on_disk_is_a_no() {
+        for (name, text, share) in [
+            ("yes-alone", r#"{"share":"yes"}"#.to_string(), Share::No),
+            (
+                "yes-and-junk",
+                r#"{"share":"yes","install":"Lars's Mac"}"#.to_string(),
+                Share::No,
+            ),
+            (
+                "no-with-id",
+                format!(r#"{{"share":"no","install":"{INSTALL}"}}"#),
+                Share::No,
+            ),
+        ] {
+            let f = files(name);
+            let path = f.prefs_file.as_ref().unwrap();
+            std::fs::write(path, text).unwrap();
+            let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+            let (s, fx) = restart(&f);
+            assert_eq!((s.share, s.install_id()), (share, None), "{name}");
+            carry_out(&saver, &s, &fx);
+            let text = std::fs::read_to_string(path).unwrap();
+            assert!(!text.contains("install"), "{name}: {text}");
+            assert!(text.contains(r#""share": "no""#), "{name}: {text}");
+        }
+    }
+
+    /// Never an ID on disk whose answer is not a yes for longer than it takes to write the next value.
+    #[test]
+    fn a_yes_is_written_after_its_id_and_a_no_before_it_goes() {
+        assert_eq!(write_order(Share::Yes)[0], "install");
+        for share in [Share::No, Share::Unasked] {
+            assert_eq!(write_order(share).last(), Some(&"install"));
+        }
+        for share in [Share::No, Share::Yes] {
+            let mut all = write_order(share);
+            all.sort_unstable();
+            let mut owned = OWNED.to_vec();
+            owned.sort_unstable();
+            assert_eq!(all, owned);
+        }
+    }
+
+    #[test]
+    fn closing_the_guide_before_the_question_asks_at_the_next_start() {
+        let f = files("closed-early");
+        let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+        let (mut s, fx) = restart(&f);
+        carry_out(&saver, &s, &fx);
+        let fx = plodo_core::app::apply(&mut s, Intent::EndTour);
+        carry_out(&saver, &s, &fx);
+        assert_eq!(s.tour, None);
+        let (s, fx) = restart(&f);
+        assert!(s.asking());
+        assert!(fx.contains(&AppEffect::ShowTourWindow));
+    }
+
+    /// One value this version does not know (a downgrade, a hand edit) makes the whole file unreadable to the app.
+    #[test]
+    fn an_unreadable_settings_file_is_not_asked_about_nor_written_at_start() {
+        let yes = format!(r#""share":"yes","install":"{INSTALL}","#);
+        for (name, share, want) in [
+            ("bad-no", r#""share":"no","#, Share::No),
+            ("bad-yes", yes.as_str(), Share::Yes),
+            ("bad-id", r#""share":"yes","install":5,"#, Share::No),
+            ("bad-unasked", "", Share::Unasked),
+            ("bad-share", r#""share":"maybe","#, Share::Unasked),
+        ] {
+            let f = files(name);
+            let path = f.prefs_file.as_ref().unwrap();
+            let text = format!(
+                r#"{{"celebrate":false,"glow":false,"pinned":true,"layout":"diagonal",{share}"tour_seen":true,"session":{{"id":"sess-1","options":[]}}}}"#
+            );
+            std::fs::write(path, &text).unwrap();
+            let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+            let (mut s, fx) = restart(&f);
+            carry_out(&saver, &s, &fx);
+            assert_eq!((s.share, s.tour), (want, None), "{name}");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), text, "{name}");
+            // A setting changed later replaces the file, and keeps the answer.
+            let fx = plodo_core::app::apply(&mut s, Intent::SetGlow(false));
+            carry_out(&saver, &s, &fx);
+            assert_eq!(read_restored(&f, &MemoryStore::new(), 0).share, want);
+        }
+    }
+
+    #[test]
+    fn a_file_moved_aside_is_not_asked_about() {
+        let f = files("aside");
+        std::fs::write(f.prefs_file.as_ref().unwrap(), "not json").unwrap();
+        let (s, fx) = restart(&f);
+        assert_eq!(s.tour, None);
+        assert!(!fx.contains(&AppEffect::SavePrefs));
+    }
+
+    #[test]
+    fn a_setting_saved_before_the_restore_keeps_the_saved_answer() {
+        let f = files("early-save");
+        let yes = format!(r#"{{"share":"yes","install":"{INSTALL}"}}"#);
+        for (text, share) in [(r#"{"share":"no"}"#, Share::No), (&yes, Share::Yes)] {
+            std::fs::write(f.prefs_file.as_ref().unwrap(), text).unwrap();
+            let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+            let mut s = State::new();
+            let fx = plodo_core::app::apply(&mut s, Intent::SetGlow(false));
+            carry_out(&saver, &s, &fx);
+            assert_eq!(restart(&f).0.share, share);
+        }
+        // An ID left behind beside a no goes with the first write, whatever that is for.
+        let left = format!(r#"{{"share":"no","install":"{INSTALL}"}}"#);
+        std::fs::write(f.prefs_file.as_ref().unwrap(), left).unwrap();
+        let saver = Saver::new(f.clone(), Arc::new(MemoryStore::new()), MIN_INTERVAL);
+        let mut s = State::new();
+        let fx = plodo_core::app::apply(&mut s, Intent::SetGlow(false));
+        carry_out(&saver, &s, &fx);
+        let text = std::fs::read_to_string(f.prefs_file.as_ref().unwrap()).unwrap();
+        assert!(!text.contains(INSTALL), "{text}");
     }
 }

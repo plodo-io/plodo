@@ -1,10 +1,13 @@
-//! Tests of `.github/workflows/presenter.yml` and `ci/plan.sh`: what would otherwise first show when a run on master goes wrong
+//! Tests of `.github/workflows/presenter.yml`, `ci/plan.sh` and `ci/check-site.sh`: what would otherwise first show when a run on master goes wrong
 //! or a release is approved.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
 
 fn repository() -> PathBuf {
     crate::ci::workspace_root().join("..")
@@ -96,6 +99,96 @@ fn a_release_waits_for_every_build_test_and_signature() {
 }
 
 #[test]
+fn nothing_is_published_before_the_site_is_asked() {
+    // In the job itself, after its approval: a job before it would have asked before the approval, and only once.
+    let jobs = jobs();
+    for (name, publishes) in [
+        ("publish", "gh release create"),
+        ("store", "msstore publish"),
+        ("mac-store", "altool --upload-package"),
+    ] {
+        let job = &jobs[name];
+        let at = |text: &str| {
+            job.lines()
+                .position(|l| !l.trim_start().starts_with('#') && l.contains(text))
+        };
+        let asks = at("run: presenter/ci/check-site.sh").expect(name);
+        assert!(asks < at(publishes).expect(name), "{name}");
+        assert!(at("actions/checkout@").expect(name) < asks, "{name}");
+        assert!(!job.contains("continue-on-error"), "{name}");
+    }
+}
+
+/// Runs `check-site.sh` against a server that gives these answers, the last one for good. Whether it passed, what it printed and
+/// how many requests came.
+fn check_site(answers: &'static [&'static str]) -> (bool, String, usize) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = server.local_addr().unwrap();
+    let serve = thread::spawn(move || {
+        for n in 0.. {
+            let (mut client, _) = server.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0];
+            while !request.ends_with(b"\r\n\r\n") && client.read(&mut byte).unwrap_or(0) == 1 {
+                request.push(byte[0]);
+            }
+            if request.starts_with(b"STOP") {
+                return n;
+            }
+            // GET would be counted as a download.
+            assert!(request.starts_with(b"HEAD /go/macos "));
+            // An empty answer is a connection that is cut.
+            let status = answers[n.min(answers.len() - 1)];
+            if !status.is_empty() {
+                let head =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                client.write_all(head.as_bytes()).unwrap();
+            }
+        }
+        unreachable!()
+    });
+    let ran = Command::new("bash")
+        .arg(crate::ci::workspace_root().join("ci/check-site.sh"))
+        .arg(format!("http://{address}/go/macos"))
+        .env("CHECK_SITE_PAUSE", "0")
+        .env("NO_PROXY", "*")
+        .output()
+        .unwrap();
+    let mut stop = std::net::TcpStream::connect(address).unwrap();
+    stop.write_all(b"STOP\r\n\r\n").unwrap();
+    let requests = serve.join().unwrap();
+    let printed = String::from_utf8_lossy(&ran.stdout).into_owned();
+    (ran.status.success(), printed, requests)
+}
+
+#[test]
+fn a_site_with_the_join_links_lets_a_release_through() {
+    let (passed, _, requests) = check_site(&["302 Found"]);
+    assert!(passed);
+    assert_eq!(requests, 1, "no waiting when all is well");
+    let (passed, printed, requests) = check_site(&["503 Busy", "", "302 Found"]);
+    assert!(passed, "a short outage: {printed}");
+    assert_eq!(requests, 3);
+}
+
+#[test]
+fn an_older_or_silent_site_stops_a_release_and_says_why() {
+    for (answers, why) in [
+        (&["200 OK"] as &[&str], "older than this app"),
+        (&["503 Busy"], "503 instead of 302"),
+        (&[""], "000 instead of 302"),
+    ] {
+        let (passed, printed, requests) = check_site(answers);
+        assert!(!passed, "{answers:?}");
+        assert!(
+            printed.contains("::error::") && printed.contains(why),
+            "{printed}"
+        );
+        assert_eq!(requests, 6);
+    }
+}
+
+#[test]
 fn signing_certificates_are_not_in_a_job_that_builds() {
     let jobs = jobs();
     for name in ["sign-exe", "sign-setup", "sign-mac", "mac-store", "store"] {
@@ -173,9 +266,11 @@ fn plan(event: &str, dry_run: bool, git_ref: &str, path: &str) -> Option<BTreeMa
         .unwrap();
     let outputs = ran.status.success().then(|| {
         let text = fs::read_to_string(dir.join(".out")).unwrap();
+        let summary = fs::read_to_string(dir.join(".summary")).unwrap_or_default();
         text.lines()
             .filter_map(|l| l.split_once('='))
             .map(|(k, v)| (k.to_string(), v.to_string()))
+            .chain([("summary".to_string(), summary)])
             .collect()
     });
     let _ = fs::remove_dir_all(&dir);
@@ -210,6 +305,7 @@ fn plan_of_a_merge_builds_and_offers_the_next_version() {
     ];
     assert_plan(&got, &expected);
     assert_plan(&got, &[("version", "2.0.5"), ("mac_sign", "true")]);
+    assert!(got["summary"].contains("**Site first:**"));
     let docs = plan("push", false, "refs/heads/master", "presenter/x.md").unwrap();
     assert_plan(&docs, &[("run", "false"), ("mac", "false")]);
 }
@@ -220,6 +316,7 @@ fn plan_releases_only_from_master() {
     let dry = plan("workflow_dispatch", true, "refs/heads/x", "presenter/x.rs").unwrap();
     let expected = [("publish", "false"), ("mac", "true"), ("mac_sign", "false")];
     assert_plan(&dry, &expected);
+    assert!(!dry["summary"].contains("Site first"));
 }
 
 #[test]

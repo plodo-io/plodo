@@ -9,18 +9,21 @@ pub mod display;
 pub mod overlay;
 pub mod placement;
 pub mod strings;
+pub mod telemetry;
 #[cfg(test)]
 mod tests;
 pub mod tour;
 
 use crate::emoji::{PALETTE, PaletteEmoji};
 use crate::layout::Layout;
-use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine};
+use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine, StreamState};
 use crate::session::Session;
 use crate::stats::RateHistory;
 use crate::timeline::Timeline;
 pub use display::{DisplayInfo, DisplayKey};
 pub use overlay::{Capability, OverlayReport, OverlayStatus};
+pub use telemetry::{AppEvent, Link, SavedInstallId, Share, UpdateOutcome, UpdateStep};
+use telemetry::{DisplayChange, Failure, Invite, Setting, TourLeft, Usage, emit};
 pub use tour::Tour;
 
 /// Most emoji one session can have.
@@ -91,6 +94,8 @@ pub enum Copied {
     Qr,
     /// The recap of a talk.
     Recap,
+    /// The installation ID.
+    InstallId,
 }
 
 /// What is left of a talk that has ended.
@@ -125,6 +130,14 @@ pub struct State {
     pub tour: Option<Tour>,
     /// Whether the guide has been shown to this installation (saved).
     pub tour_seen: bool,
+    /// Whether usage data may be shared.
+    pub share: Share,
+    /// Whether the question about it has been on the screen: from then on, no answer is a no ([`State::share_to_save`]).
+    pub share_asked: bool,
+    /// The random ID of this installation, while usage data is shared: to show, to copy and to save.
+    install: Option<SavedInstallId>,
+    /// What the usage events need to remember.
+    usage: Usage,
     /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
     talk_origin: Option<f64>,
     /// The sample clock's time of the first sample of these histories: after a restart, later than the talk's start.
@@ -173,6 +186,10 @@ impl State {
             support_link: true,
             tour: None,
             tour_seen: false,
+            share: Share::Unasked,
+            share_asked: false,
+            install: None,
+            usage: Usage::default(),
             talk_origin: None,
             live_since: None,
             celebrate: true,
@@ -206,7 +223,7 @@ impl State {
     pub fn join_url(&self) -> Option<String> {
         self.machine
             .session()
-            .map(|s| format!("{}/#/start/{}", self.site, s.id))
+            .map(|s| format!("{}/start/{}", self.site, s.id))
     }
 
     /// The site as people type it: no scheme and no `www.`.
@@ -262,6 +279,45 @@ impl State {
     pub fn can_start(&self) -> bool {
         (1..=MAX_OPTIONS).contains(&self.setup.chosen_count())
             && self.machine.phase() == Phase::NoSession
+    }
+
+    /// The pages of the tour, the question included while it is not answered. Whether it is, is known after the restore.
+    pub fn tour_pages(&self) -> &'static [tour::Page] {
+        let ask = self.share.is_unasked() && self.usage.restored();
+        tour::pages(self.support_link, ask)
+    }
+
+    /// The page of the tour that is up.
+    pub fn tour_page(&self) -> Option<tour::Page> {
+        let index = self.tour?.index;
+        self.tour_pages().get(index).copied()
+    }
+
+    /// Whether the question about usage data is up.
+    pub fn asking(&self) -> bool {
+        self.tour_page() == Some(tour::Page::Question)
+    }
+
+    /// Whether the saved preferences are known. Before that, a new answer about usage data is not taken.
+    pub fn prefs_known(&self) -> bool {
+        self.usage.restored()
+    }
+
+    /// The answer to save: quitting on the question counts as a no.
+    pub fn share_to_save(&self) -> Share {
+        if self.share.is_unasked() && self.share_asked {
+            Share::No
+        } else {
+            self.share
+        }
+    }
+
+    /// The random ID of this installation; `None` unless usage data is shared.
+    pub fn install_id(&self) -> Option<&str> {
+        self.install
+            .as_ref()
+            .filter(|_| self.share == Share::Yes)
+            .map(SavedInstallId::expose)
     }
 
     fn overlay_ok(&self) -> bool {
@@ -341,12 +397,31 @@ pub enum Intent {
     ShowTour,
     /// The window of a new installation is open: bring the guide's content in.
     RevealTour,
-    /// The next page of the guide; on the last one, leave it.
+    /// The next page of the guide; after the last one, the question or out.
     TourNext,
     /// The page before.
     TourBack,
-    /// Leave the guide: "Skip", or the window was closed.
+    /// "Skip": to the question, or out if it is answered.
+    SkipTour,
+    /// The window was closed: leave the guide. On the question that is a no; on a page before it the question stays open.
     EndTour,
+    /// An answer to the question about usage data. Ignored when the question is not up (a second press while it leaves).
+    AnswerShare(bool),
+    /// The switch in the settings: an answer too.
+    SetShare(bool),
+    /// The ID the app layer made for this installation, after a yes. Not taken without one.
+    InstallId(Option<SavedInstallId>),
+    /// Copy that ID.
+    CopyInstallId,
+    /// Time passed; it comes about once an hour, with or without a window or a session.
+    Clock {
+        /// Unix seconds.
+        now: i64,
+    },
+    /// Open one of the app's links in the browser.
+    OpenLink(Link),
+    /// The updater reports.
+    UpdateOutcome(UpdateOutcome),
 }
 
 /// What is read back at start.
@@ -372,8 +447,37 @@ pub struct Restored {
     pub t: f64,
     /// Whether the guide has been shown before.
     pub tour_seen: bool,
+    /// The saved answer about usage data.
+    pub share: Share,
+    /// The saved ID that goes with a yes.
+    pub install: Option<SavedInstallId>,
     /// Nothing at all has been saved yet.
     pub new_installation: bool,
+    /// There is a settings file, but it could not be read: the rest are defaults (except an answer that could be read).
+    pub unreadable: bool,
+}
+
+impl Default for Restored {
+    /// What a new installation starts with.
+    fn default() -> Self {
+        let prefs = crate::persist::Prefs::default();
+        Self {
+            celebrate: prefs.celebrate,
+            pinned: prefs.pinned,
+            layout: prefs.layout,
+            glow: prefs.glow,
+            display: None,
+            session: None,
+            talk: None,
+            now: 0,
+            t: f64::NAN,
+            tour_seen: false,
+            share: Share::Unasked,
+            install: None,
+            new_installation: true,
+            unreadable: false,
+        }
+    }
 }
 
 /// Commands for the overlay.
@@ -416,12 +520,18 @@ pub enum AppEffect {
     CopyJoinQr(String),
     /// Open a URL in the browser.
     OpenUrl(String),
-    /// Save the preferences (celebrate, pinned, display, layout, glow, whether the guide was shown).
+    /// Save the preferences (celebrate, pinned, display, layout, glow, whether the guide was shown, the answer about
+    /// usage data: [`State::share_to_save`], and the installation ID that goes with a yes: [`State::install_id`]).
     SavePrefs,
     /// Open the window for the guide, and reveal it once the window is up.
     ShowTourWindow,
     /// Save the session and token (the machine's Persist).
     SaveSession,
+    /// Send a usage event. Only made while the presenter shares usage data.
+    Telemetry(AppEvent),
+    /// The presenter stopped sharing: drop whatever is waiting to be sent. The [`AppEffect::SavePrefs`] after it removes the
+    /// installation's ID from the disk.
+    ForgetInstall,
 }
 
 /// Applies one intent and returns the effects. Total: never panics.
@@ -465,6 +575,7 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             if let Some(s) = state.machine.session() {
                 fx.push(AppEffect::CopyText(s.id.clone()));
                 state.note_copy(Copied::Code);
+                emit(state, AppEvent::InviteUsed { how: Invite::Code }, &mut fx);
             }
         }
         Intent::Copied(what) => state.note_copy(what),
@@ -472,55 +583,64 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::CopyJoinQr => {
             if let Some(url) = state.join_url() {
                 fx.push(AppEffect::CopyJoinQr(url));
+                emit(state, AppEvent::InviteUsed { how: Invite::Qr }, &mut fx);
             }
         }
         Intent::OpenJoinPage => {
             if let Some(url) = state.join_url() {
                 fx.push(AppEffect::OpenUrl(url));
+                emit(state, AppEvent::InviteUsed { how: Invite::Page }, &mut fx);
             }
         }
         Intent::CopyRecap => {
             if let Some(text) = state.recap.as_ref().map(recap_text) {
                 fx.push(AppEffect::CopyText(text));
                 state.note_copy(Copied::Recap);
+                emit(state, AppEvent::RecapCopied {}, &mut fx);
             }
         }
         Intent::CloseRecap => state.recap = None,
         Intent::SetCelebrate(on) => {
-            state.celebrate = on;
+            let changed = std::mem::replace(&mut state.celebrate, on) != on;
             if !on {
                 fx.push(AppEffect::Overlay(OverlayCmd::Hide));
             } else if state.overlay_ok() {
                 fx.push(AppEffect::Overlay(OverlayCmd::Show));
             }
             fx.push(AppEffect::SavePrefs);
+            setting(state, changed, Setting::Celebrate(on), &mut fx);
         }
         Intent::SetPinned(on) => {
-            state.pinned = on;
+            let changed = std::mem::replace(&mut state.pinned, on) != on;
             fx.push(AppEffect::SavePrefs);
+            setting(state, changed, Setting::Pinned(on), &mut fx);
         }
         Intent::SetLayout(layout) => {
-            state.layout = layout;
+            let changed = std::mem::replace(&mut state.layout, layout) != layout;
             fx.push(AppEffect::Overlay(OverlayCmd::Look {
                 layout,
                 glow: state.glow,
             }));
             fx.push(AppEffect::SavePrefs);
+            setting(state, changed, Setting::Layout(layout), &mut fx);
         }
         Intent::SetGlow(on) => {
-            state.glow = on;
+            let changed = std::mem::replace(&mut state.glow, on) != on;
             fx.push(AppEffect::Overlay(OverlayCmd::Look {
                 layout: state.layout,
                 glow: on,
             }));
             fx.push(AppEffect::SavePrefs);
+            setting(state, changed, Setting::Glow(on), &mut fx);
         }
         Intent::ChooseDisplay(key) => {
             if display::resolve(&key, &state.displays).is_some() {
                 state.preferred = Some(key.clone());
-                state.chosen = Some(key.clone());
+                let changed = state.chosen.replace(key.clone()).as_ref() != Some(&key);
                 fx.push(AppEffect::Overlay(OverlayCmd::MoveTo(key)));
                 fx.push(AppEffect::SavePrefs);
+                let value = Setting::Display(DisplayChange::Changed);
+                setting(state, changed, value, &mut fx);
             }
         }
         Intent::EndSession { now } => run_machine(state, Event::UserEnd { now }, &mut fx),
@@ -541,12 +661,19 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::DisplaysChanged(list) => {
             state.displays = list;
             reresolve(state, &mut fx);
+            telemetry::displays_listed(state, &mut fx);
         }
         Intent::OverlayReported(report) => {
             state.overlay_status = overlay::evaluate(&report);
             if !state.overlay_ok() {
                 fx.push(AppEffect::Overlay(OverlayCmd::Hide));
             }
+            let event = AppEvent::OverlayChecked {
+                click_through: report.click_through,
+                on_top: report.always_on_top,
+                placement: report.placement,
+            };
+            emit(state, event, &mut fx);
         }
         Intent::Session(event) => run_machine(state, event, &mut fx),
         Intent::Sample { t } => {
@@ -583,31 +710,83 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             }
         }
         Intent::TourNext => {
-            let last = tour::pages(state.support_link).len() - 1;
+            let last = tour::pages(state.support_link, false).len() - 1;
             match &mut state.tour {
                 Some(t) if t.index < last => {
                     t.index += 1;
                     t.backwards = false;
                 }
-                Some(_) => end_tour(state),
-                None => {}
+                _ => finish_guide(state, TourLeft::Finished, &mut fx),
             }
         }
         Intent::TourBack => {
-            if let Some(t) = &mut state.tour
+            // Not from the question: once it has been shown, leaving it is an answer.
+            if !state.asking()
+                && let Some(t) = &mut state.tour
                 && t.index > 0
             {
                 t.index -= 1;
                 t.backwards = true;
             }
         }
-        Intent::EndTour => end_tour(state),
+        Intent::SkipTour => finish_guide(state, TourLeft::Skipped, &mut fx),
+        Intent::EndTour => {
+            if state.asking() {
+                telemetry::answer(state, false, &mut fx);
+            } else if let Some(page) = state.tour_page() {
+                telemetry::tour_done(state, TourLeft::Skipped, page, &mut fx);
+                leave_tour(state);
+            }
+        }
+        Intent::AnswerShare(yes) => {
+            if state.asking() {
+                telemetry::answer(state, yes, &mut fx);
+            }
+        }
+        Intent::SetShare(on) => telemetry::answer(state, on, &mut fx),
+        Intent::InstallId(id) => {
+            if state.share == Share::Yes {
+                state.install = id;
+            }
+        }
+        Intent::CopyInstallId => {
+            if let Some(id) = state.install_id() {
+                fx.push(AppEffect::CopyText(id.to_string()));
+                state.note_copy(Copied::InstallId);
+            }
+        }
+        Intent::Clock { now } => telemetry::clock(state, now, &mut fx),
+        Intent::OpenLink(link) => {
+            fx.push(AppEffect::OpenUrl(link.url().to_string()));
+            emit(state, AppEvent::LinkOpened { link }, &mut fx);
+        }
+        Intent::UpdateOutcome(outcome) => emit(state, outcome.into(), &mut fx),
     }
     fx
 }
 
+/// Counts a setting that got another value, not a press on the value it had.
+fn setting(state: &State, changed: bool, value: Setting, fx: &mut Vec<AppEffect>) {
+    if changed {
+        emit(state, AppEvent::SettingChanged(value), fx);
+    }
+}
+
+/// From a page of the guide to the question, or out when that is answered. Nothing on the question itself: it has its answers.
+fn finish_guide(state: &mut State, left: TourLeft, fx: &mut Vec<AppEffect>) {
+    let Some(page) = state.tour_page().filter(|p| *p != tour::Page::Question) else {
+        return;
+    };
+    telemetry::tour_done(state, left, page, fx);
+    if state.tour_pages().contains(&tour::Page::Question) {
+        telemetry::ask(state, true, fx);
+    } else {
+        leave_tour(state);
+    }
+}
+
 /// Leaves the guide, to the session if there is one, else to a new one.
-fn end_tour(state: &mut State) {
+fn leave_tour(state: &mut State) {
     if state.tour.take().is_some() {
         state.route = if state.machine.session().is_some() {
             Route::Session
@@ -631,6 +810,17 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
                 .collect()
         })
         .unwrap_or_default();
+    let phase = state.machine.phase();
+    let failure = match &event {
+        Event::CreateFailed { status, .. } if phase == Phase::Creating => {
+            Some(Failure::Create { status: *status })
+        }
+        Event::EndFailed { status } if phase == Phase::Ending => {
+            Some(Failure::End { status: *status })
+        }
+        Event::StreamEnded { .. } | Event::StreamRefused { .. } => Some(Failure::Stream),
+        _ => None,
+    };
     let effects = machine::step(&mut state.machine, event);
     for e in effects {
         match e {
@@ -648,8 +838,15 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         }
     }
     let has = state.machine.session().is_some();
+    if let Some(what) = failure.filter(|what| is_failure(state, *what)) {
+        emit(state, AppEvent::Failed(what), fx);
+    }
+    if state.machine.stream() == StreamState::Connected {
+        state.usage.outage_counted = false;
+    }
     match (had, has) {
         (false, true) => {
+            state.usage.outage_counted = false;
             state.timeline = Timeline::default();
             state.talk_origin = None;
             state.live_since = None;
@@ -697,6 +894,20 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
     }
 }
 
+/// Whether what went wrong is a failure to the presenter, after the machine has taken it in.
+fn is_failure(state: &mut State, what: Failure) -> bool {
+    match what {
+        // One per outage, whether the stream had been open or not; the retries after it are the same outage.
+        Failure::Stream => {
+            matches!(state.machine.stream(), StreamState::Retrying { .. })
+                && !std::mem::replace(&mut state.usage.outage_counted, true)
+        }
+        // A session the server no longer knows has ended all the same (B11).
+        Failure::End { .. } => state.machine.session().is_some(),
+        _ => true,
+    }
+}
+
 /// The recap as text, to paste into notes or a message.
 fn recap_text(r: &Recap) -> String {
     let total: u64 = r.options.iter().map(|(_, n)| n).sum();
@@ -738,6 +949,26 @@ fn reresolve(state: &mut State, fx: &mut Vec<AppEffect>) {
 }
 
 fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
+    // A yes and its ID are saved together. One without the other is what a crash in the middle of an answer leaves behind; then
+    // nothing is shared, and what is on disk is put right.
+    let whole = (r.share == Share::Yes) == r.install.is_some();
+    state.share = match r.share {
+        Share::Yes if !whole => Share::No,
+        share => share,
+    };
+    state.install = r.install.filter(|_| state.share == Share::Yes);
+    if !whole && !r.unreadable {
+        fx.push(AppEffect::SavePrefs);
+    }
+    telemetry::restored(state, r.now, r.new_installation, fx);
+    // Not over a session, saved or already begun, nor over the guide, which leads to the question itself. And not when the
+    // settings could not be read: asking saves, which would write over a file somebody may still repair.
+    let ask = state.share.is_unasked()
+        && !r.new_installation
+        && !r.unreadable
+        && r.session.is_none()
+        && state.tour.is_none()
+        && state.machine.phase() == Phase::NoSession;
     state.celebrate = r.celebrate;
     state.pinned = r.pinned;
     state.layout = r.layout;
@@ -795,6 +1026,10 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
         // Seen as soon as it is shown: quitting half way through does not bring it back.
         state.tour_seen = true;
         fx.push(AppEffect::SavePrefs);
+        fx.push(AppEffect::ShowTourWindow);
+    } else if ask {
+        // Someone who had the app before the question existed, or closed the guide before it: asked once, on its own.
+        telemetry::ask(state, false, fx);
         fx.push(AppEffect::ShowTourWindow);
     }
 }

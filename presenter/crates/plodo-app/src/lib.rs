@@ -17,6 +17,7 @@ mod screen_names;
 pub mod tray;
 #[cfg(feature = "self-update")]
 pub mod update;
+pub mod usage;
 pub mod view;
 #[cfg(all(windows, feature = "self-update"))]
 pub mod win;

@@ -24,6 +24,8 @@ watching remotely see the reactions when you share your entire screen. They don'
 
 plodo has been rebuilt, with a new look. Your audience still joins from their phone with a code.
 
+plodo now asks whether you want to share usage data to help improve it. It sends none unless you say yes, and you can switch it off in Settings.
+
 ## Product features
 
 - Emoji reactions over your slides
@@ -52,9 +54,11 @@ This is what is on the App Store Connect record (entered 2026-12-27). Name `plod
 - **Subtitle** (30 characters at most): Emoji reactions on your slides
 - **Promotional text:** A talk comes alive when the audience joins in. They tap an emoji on their phone, it floats across your slides, and you can feel how it is going while you speak.
 - **Keywords** (100 at most, no third-party product names): audience,emoji,feedback,presentation,slides,live,reaction,talk,speaker,meeting,event,overlay,qr
-- **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/#/privacy
+- **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/privacy
 
-**Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle):
+**Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle).
+**Owner enters before release:** `reactions are not stored` is now `reactions are recorded without names`. The sentence after it, on how long
+session codes, request logs and usage statistics are kept, is new too. App Store Connect still has the old wording.
 
 ```text
 A good talk is something you and your audience share. plodo helps you create that connection.
@@ -80,16 +84,19 @@ Let the reactions rise from the bottom right, the bottom left, the full width or
 WHERE IT CAME FROM
 plodo was first built in 2019. When talks moved online, it became hard to feel any connection with the people on the other end. plodo was made to bring some of it back, and today it is just as much at home in the room.
 
-plodo is free and open source. It has no accounts and no ads, and reactions are not stored. Session codes and request logs are kept briefly.
+plodo is free and open source. It has no accounts and no ads, and reactions are recorded without names. Session codes and request logs are kept for about a month, and usage statistics without names for a year.
 
 Contact: hello@thinkability.dk
 ```
 
 Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. 
 **App Privacy, as the owner published it (2026-12-27).** Four data types, each *linked to the user's identity* and used for *App
-Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data. This is wider than
-what the service does today (request logs, 7 days), and leaves room for usage totals. The privacy policy does not mention
-analytics yet: update it when usage totals ship.
+Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data.
+**Owner enters before release:** add **Coarse Location** (the country, used for *Analytics*): the server records usage, with the
+country, as the privacy policy says (`../web/ANALYTICS.md`). Whether Coarse Location is "linked to the user's identity" is
+the owner's decision. Without a yes the records have no account or lasting identifier, so "not linked" looks defensible. With a yes
+("Share usage data") a random installation ID that lasts until it is switched off goes with the app's events, the country among
+them, and with the sessions started. That argument does not hold for these.
 
 ### Notes for App Review
 
@@ -101,6 +108,7 @@ downloads no code. No account, login or payment is needed.
 To test, on the Mac alone:
 
 1. Start plodo. Its window opens with a short tour; click Next through it, or choose Skip.
+   Then it asks "Help improve plodo?"; either answer lets you continue.
 2. Pick up to three reactions and choose Start session.
 3. Choose Open page. The audience page for your session opens in the browser.
 4. Tap an emoji there. It floats across the screen and is counted in the plodo window.

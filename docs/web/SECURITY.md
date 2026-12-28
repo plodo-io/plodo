@@ -8,7 +8,7 @@ tested**: the capacity figures below are derived from the code and from Cloudfla
 
 | Actor | Gets | Can do |
 | --- | --- | --- |
-| Anyone on the internet | `POST /v1/sessions`, `POST .../audience` (needs a valid code), `GET /v1/app/*`, the static site | Create sessions (20 a minute per address), join a session whose code they know |
+| Anyone on the internet | `POST /v1/sessions`, `POST .../audience` (needs a valid code), `GET /v1/app/*`, `POST /v1/app/events`, the static site | Create sessions (20 a minute per address), join a session whose code they know, add made-up app usage events (see "Usage analytics") |
 | Audience member | An Audience token: vote in one session | Send votes (10 a second each) |
 | Presenter | A Host token: read the stream and end one session | Open up to 100 streams |
 
@@ -25,13 +25,14 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
     token never outlives its session: the lifetime is cut to the time the session has left.
   - **Roles**, checked after authentication and before anything else is read from the request:
 
-    | Route | Needs | Wrong role | Also checked |
+    | Route | Needs | Wrong role / wrong session | Also checked |
     | --- | --- | --- | --- |
     | `POST /v1/sessions` | nothing (anonymous) | n/a | 20 a minute per client key |
     | `POST /v1/sessions/{id}/audience` | nothing | n/a | 600 attempts and 30 misses a minute per client key |
-    | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 403 | 10 a second per member, 800 a second per session |
-    | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 403 | |
+    | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 401 | 10 a second per member, 800 a second per session |
+    | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 401 | |
     | `GET /session-stream` | `Host`, epoch | 403 | 60 a minute per client key, 100 streams per session |
+    | `POST /v1/app/events` | nothing (anonymous) | n/a | 20 a minute per client key, 16 KB, 50 events |
 
     The two roles share one key, which is fine for HMAC: the role is inside the signed payload, so an audience token cannot be turned into
     a host token. A host token is also useless against a later session that reuses its code (the epoch differs).
@@ -83,13 +84,13 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
   million guesses on average for one hit): a single address needs about 18 days; an attacker holding 100,000 distinct keys (a botnet, or
   IPv6 /64s) hits a live session about every 15 seconds. What they get is the right to vote in that session, within the limits above; the
   presenter's screen shows the votes and the presenter can end the session. That is the price of a code people can type; see finding 13 for
-  the levers, and the zone rate limiting rule below.
+  the levers.
 - **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
   one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 15
   minutes, nothing fills, no id space runs out: 30 million junk sessions, a botnet creating two million a minute for the 15 minutes they live, occupy about 2% of the codes, and a create that meets an occupied code retries up to 6 times, so it fails with a chance of about 1e-10) but does not make it free. The
   defence for that belongs at the Cloudflare edge and needs account settings, not code: a rate limiting rule on the zone for
-  `POST /v1/sessions` and `POST /v1/sessions/*/audience` (for example 10 requests per 10 seconds per IP, block for 10 minutes), Bot Fight
-  Mode, and a billing alert. Requests blocked by a zone rule do not reach the Worker and are not billed as Worker requests.
+  `POST /v1/sessions` only (for example 10 requests per 10 seconds per IP, block for 10 minutes; not for joining, as a whole venue
+  shares one address), and a billing alert. Requests blocked by a zone rule do not reach the Worker and are not billed as Worker requests.
 - **Rate limiting counts per Cloudflare location** and is approximate. The Cloudflare dashboard's own WAF rate limiting (per zone)
   would add a second layer in front of the Worker; it needs no code.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.
@@ -98,6 +99,18 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
   `web/package.json`).
 - **The `eventsource_stream` crate** in the presenter buffers one SSE line without a limit; the server it talks to is ours, over TLS.
 - **Unauthenticated `/health`** is fine. It reveals nothing.
+
+## Usage analytics (`ANALYTICS.md`)
+
+| Threat | What it gives | Defence |
+| --- | --- | --- |
+| The PostHog project token leaks | Junk events can be sent; it reads nothing | It is a Worker secret. Replace it in PostHog and set the new one |
+| The Analytics SQL binding reads the whole account: other sites' figures, and logs with addresses that can hold session codes | A fault or a bad change in the Worker that holds it could copy them out | Only `plodo-collector` has it: no route, no `workers.dev`, constant queries, never `logs.` or `rum` (a test checks) |
+| A CI token that may deploy Workers leaks or is misused | A Worker can be deployed with that binding | Keep the token's scope as narrow as Cloudflare allows, only in the protected deploy environments |
+| A scripted flood of requests | Uses up the month's event quota: recording stops, the service does not | No payment card, or a billing limit of 0; page events have no limit of their own |
+| Forged app events: anyone can post to `/v1/app/events`, under a made-up install ID or someone else's (the app sends no secret) | Noise only, within the listed values: no text gets in, but digits of their choice do, in the version fields (`app_version`, `os_version`), and hex digits in the UUID. It can skew the app figures, and at 1,000 events a minute per client key (per Cloudflare location, approximate) use up the month's quota | Listed names, properties and values only, else dropped; the envelope is checked; a time outside the last day becomes now; 20 requests a minute per client key |
+| A session is created with someone else's install ID (`X-Install-Token`) | That session's `session_created` is counted as theirs | Only a UUID is taken; IDs are random. One is held by the app and in PostHog; the session's storage does not have it. Cloudflare's request logs should not hold it: they replace the value of a header whose name contains `token` (by their documentation; not checked in our logs) |
+| A client writes text into what is recorded (headers, `utm_*`, a custom reaction) | A name or a session code in an event | Every value is from a fixed set or a strict pattern, else it is left out; a custom reaction is `other` |
 
 ## Capacity (derived, not measured)
 
@@ -111,7 +124,7 @@ The design has no shared hot spot: a Worker is stateless, a session is its own D
 | Streams of one session | A writer each, cut when not read | 100, Host only |
 | All sessions | Independent objects, no shared key | No account-wide limit besides cost |
 | `/v1/app/*` | Edge cache (60 s per version), GitHub only on a miss, misses limited | Bounded |
-| Storage | One small SQLite database per live session, one row; deleted at the end, after 15 minutes if the presenter never connects, or after 30 days at most | Nothing outlives a session |
+| Storage | One small SQLite database per live session, one row and one for usage analytics; deleted at the end, after 15 minutes if the presenter never connects, or after 30 days at most | Nothing in this storage outlives a session; usage events stay in PostHog for a year |
 
 What a large talk looks like: 5,000 people tapping once every 5 seconds is 1,000 votes a second, so the session sheds a little at the very
 top, and the presenter's screen throttles the emoji long before that. A talk of 500 people is 100 votes a second, well inside the limit.

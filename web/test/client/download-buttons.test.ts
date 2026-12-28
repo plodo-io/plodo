@@ -15,7 +15,9 @@ describe("DownloadButtons", () => {
     await flush();
     expect(calls[0]).toMatchObject({ url: "/v1/app/latest", method: "GET" });
     const links = w.findAll("a").map((a) => a.attributes("href"));
-    expect(links).toEqual(["https://x/mac.dmg", "https://x/win.exe"]); // macOS first: not a Windows browser
+    // Through the site, which counts the click and redirects to the release. macOS first: not a Windows browser.
+    expect(links).toEqual(["/go/macos", "/go/windows"]);
+    expect(w.findAll("a").map((a) => a.text().replace(/\s+/g, " "))).toEqual(["Download for macOS v1.2.3", "Windows v1.2.3"]);
     expect(w.text()).toContain("v1.2.3");
   });
 

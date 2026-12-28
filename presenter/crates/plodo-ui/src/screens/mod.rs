@@ -1,12 +1,11 @@
 //! The three screens (Setup, Session, Settings) inside the common shell: tab bar, scrollable content, footer.
 //!
 //! Every state change goes through the `Dispatch` function the app passes in; a screen never calls
-//! `plodo_core::app::apply`, never touches the clipboard and never opens a URL itself, except plain external links
-//! (GitHub Sponsors, the site, GitHub), which use Rune's link element.
+//! `plodo_core::app::apply`, never touches the clipboard and never opens a URL itself: links are `Intent::OpenLink`.
 
 use std::cell::Cell;
 
-use plodo_core::app::{Copied, Intent, Route, State, display, strings};
+use plodo_core::app::{Copied, Intent, Link, Route, State, display, strings};
 use rune::tok::TextStyle;
 use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Transition, Tx, col, el, row, text};
 
@@ -120,7 +119,7 @@ pub(crate) enum Seg<'a> {
     /// Plain words.
     Words(&'a str),
     /// A link: key, text and target.
-    Link(&'a str, &'a str, &'a str),
+    Link(&'a str, &'a str, Link),
 }
 
 /// A paragraph as a wrapping row of words, links and emoji, `style` and `colour` for the words, `link_colour` for the
@@ -132,6 +131,7 @@ pub(crate) fn flow(
     colour: Color,
     link_colour: Color,
     centred: bool,
+    dispatch: Dispatch,
 ) -> El {
     let mut units: Vec<El> = Vec::new();
     for seg in segs {
@@ -153,13 +153,15 @@ pub(crate) fn flow(
                     }
                 }
             }
-            Seg::Link(key, label, url) => units.push(
+            Seg::Link(key, label, link) => units.push(
                 text(label.to_string())
                     .key(key.to_string())
                     .font(style)
                     .color(link_colour)
                     .nowrap()
-                    .href(url)
+                    // The address is for the context menu and assistive technology; a press goes through `dispatch`.
+                    .href(link.url())
+                    .on_press(go(dispatch, Intent::OpenLink(link)))
                     .label(label)
                     .focusable(true)
                     .press_on_return()
@@ -233,6 +235,7 @@ fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
         Copied::Code => strings::COPIED_CODE,
         Copied::Qr => strings::COPIED_QR,
         Copied::Recap => strings::COPIED_RECAP,
+        Copied::InstallId => strings::COPIED_INSTALL_ID,
     };
     row()
         .key("copied-layer")

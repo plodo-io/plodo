@@ -30,7 +30,7 @@ const stub = `
 const page = await openPage({ width: 390, height: 760, scale: 3, mobile: true });
 try {
   await page.preload(stub);
-  await page.goto(`${site}/#/start`);
+  await page.goto(`${site}/start`);
   await page.eval("document.fonts.ready.then(() => true)");
   await sleep(1500);
 

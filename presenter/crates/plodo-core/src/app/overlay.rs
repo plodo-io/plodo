@@ -4,8 +4,11 @@
 //! three is not supported the overlay is hidden again and the reason is shown next to the switch:
 //! an opaque or click-blocking window over a live presentation must be impossible.
 
+use serde::Serialize;
+
 /// What the overlay reported for one capability.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Capability {
     /// Works.
     Supported,

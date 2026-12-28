@@ -27,7 +27,7 @@ pub const SETUP_TERMS_BEFORE: &str = "By starting a session you accept the";
 /// Link text of the terms line.
 pub const SETUP_TERMS_LINK: &str = "terms";
 /// Target of the terms link.
-pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/#/terms";
+pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/terms";
 
 // --- Session (views/PlayingSession.vue) ---
 /// Tooltip of the id button and the copy button.
@@ -67,7 +67,17 @@ pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/n
 /// The row about data: Apple asks for the privacy policy to be reachable from inside the app.
 pub const SETTINGS_PRIVACY_LINK: &str = "Privacy policy";
 /// Target of [`SETTINGS_PRIVACY_LINK`].
-pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/#/privacy";
+pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/privacy";
+/// Row of the usage data switch, and its tooltip (the tooltip's wording is ours).
+pub const SETTINGS_SHARE_LABEL: &str = "Share usage data";
+pub const SETTINGS_SHARE_TOOLTIP: &str = "Which features you use and what goes wrong";
+/// The row under it while the switch is on. The tooltip's wording is ours.
+pub const SETTINGS_INSTALL_LABEL: &str = "Installation ID";
+pub const SETTINGS_INSTALL_COPY: &str = "Copy";
+pub const SETTINGS_INSTALL_COPY_TOOLTIP: &str = "Copy the ID your usage data is stored under";
+/// The attributions and licence texts of everything the app contains.
+pub const SETTINGS_LICENCES_URL: &str =
+    "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.
@@ -112,6 +122,8 @@ pub const COPIED_CODE: &str = "Code copied";
 pub const COPIED_RECAP: &str = "Summary copied";
 /// Notice after the QR code was copied.
 pub const COPIED_QR: &str = "QR code copied";
+/// Notice after the installation ID was copied.
+pub const COPIED_INSTALL_ID: &str = "ID copied";
 
 /// The production site; a QA or local build replaces it with its backend's.
 pub const SITE_URL: &str = "https://www.plodo.io";
@@ -175,3 +187,12 @@ pub const SETTINGS_TOUR_TOOLTIP: &str = "What plodo does and where to find it";
 pub const TOUR_WHERE_CLICK: &str = "Click here";
 pub const TOUR_SUPPORT_TITLE: &str = "Free and open source";
 pub const TOUR_SUPPORT_TEXT: &str = "If plodo helps your talks, you can support its development.";
+
+// --- The question about usage data, after the tour ---
+pub const QUESTION_TITLE: &str = "Help improve plodo?";
+pub const QUESTION_TEXT: &str = "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, which is also linked to the sessions you start and their statistics. No names, session codes or anything you type. The data is stored in the EU by PostHog, and you can switch this off in Settings.";
+pub const QUESTION_NO: &str = "No, thanks";
+pub const QUESTION_YES: &str = "Share usage data";
+/// Tooltips of the two answers. The wording is ours.
+pub const QUESTION_NO_TOOLTIP: &str = "No usage data is sent";
+pub const QUESTION_YES_TOOLTIP: &str = "You can switch this off in Settings";

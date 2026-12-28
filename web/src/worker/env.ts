@@ -9,6 +9,7 @@ export interface Env {
   RL_JOIN: RateLimit;
   RL_JOIN_MISS: RateLimit;
   RL_STREAM: RateLimit;
+  RL_EVENTS: RateLimit;
   WEB_ORIGIN: string;
   CORS_ORIGINS: string;
   RELEASE_REPO: string;
@@ -20,6 +21,12 @@ export interface Env {
   UNACTIVATED_MINUTES?: string;
   /** Set in QA only: every response says not to index it, and robots.txt disallows everything. */
   NOINDEX?: string;
+  /** The PostHog project token. Without it no usage analytics is sent. */
+  POSTHOG_TOKEN?: string;
+  /** Default https://eu.i.posthog.com. */
+  POSTHOG_HOST?: string;
+  /** Set in tests only: how long a session keeps its events before it sends them (default 10 seconds). */
+  ANALYTICS_FLUSH_MS?: number;
   JWT_SECRET: string;
   JWT_SECRET_PREVIOUS?: string;
 }

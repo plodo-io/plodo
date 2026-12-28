@@ -1,4 +1,4 @@
-//! REST client: create and end a session.
+//! REST client: create and end a session, and send usage events.
 
 use std::fmt;
 use std::time::Duration;
@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Endpoints;
 use crate::error::{ApiError, ProblemDetails};
+use crate::telemetry::{Body, Usage};
 
 /// Default request timeout.
 // 15 s: project decision 2026-12-20.
@@ -81,6 +82,7 @@ pub struct RestClient {
     http: reqwest::Client,
     base: String,
     app_version: String,
+    usage: Usage,
 }
 
 impl RestClient {
@@ -99,15 +101,53 @@ impl RestClient {
             http,
             base: format!("{}/v1", endpoints.api.trim_end_matches('/')),
             app_version: app_version.into(),
+            usage: Usage::default(),
         })
+    }
+
+    /// Whether usage data is shared, and under which ID: the same for every clone, and it can change while they run.
+    pub fn usage(&self) -> &Usage {
+        &self.usage
+    }
+
+    pub(crate) fn app_version(&self) -> &str {
+        &self.app_version
+    }
+
+    /// `POST {api}/v1/app/events`. Any 2xx is success; the body of the answer is not read.
+    pub(crate) async fn send_events(&self, body: &Body<'_>) -> Result<(), ApiError> {
+        let resp = self
+            .http
+            .post(format!("{}/app/events", self.base))
+            .header("X-App-Version", &self.app_version)
+            .json(body)
+            .send()
+            .await
+            .map_err(ApiError::from_reqwest)?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(ApiError::Status {
+                status: resp.status().as_u16(),
+                problem: None,
+            })
+        }
     }
 
     /// `POST {api}/v1/sessions`. Any 2xx is success (M11); `expires` is ignored (M2).
     pub async fn create_session(&self, option_ids: &[String]) -> Result<CreatedSession, ApiError> {
-        let resp = self
+        let mut request = self
             .http
             .post(format!("{}/sessions", self.base))
-            .header("X-App-Version", &self.app_version)
+            .header("X-App-Version", &self.app_version);
+        // Only while the presenter shares usage data: it links the session's statistics to the installation. A no while this is
+        // under way does not stop it, that would fail the session: it was asked for under the yes, and the server puts the ID on
+        // the event of the creation only and does not keep it. "Token" is in the name because Cloudflare's logs leave out the
+        // value of such a header.
+        if let Some(install) = self.usage.install() {
+            request = request.header("X-Install-Token", install.expose());
+        }
+        let resp = request
             .json(&CreateBody {
                 voting_options: option_ids,
             })

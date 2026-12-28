@@ -6,3 +6,4 @@ pub mod error;
 pub mod latest;
 pub mod rest;
 pub mod stream;
+pub mod telemetry;
