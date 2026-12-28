@@ -3,6 +3,10 @@
 `presenter/` is the Rust tray app (see `presenter/CLAUDE.md`), `web/` is the Cloudflare Worker and the audience website (see
 `docs/web/ARCHITECTURE.md`), `artwork/` is the source of the logos (keep it, never edit the originals), `docs/` the documentation.
 
+**Status lives in GitHub issues only** (owner rule, 2026-12-28): what is open, unverified, chosen without the owner or waiting.
+Do not add status files or status sections to the markdown files. An issue is a piece of work someone can finish and close: group
+what is done in one go, add to an open issue before creating one, and do not keep records (what was seen or chosen) there.
+
 ## Visual identity (CVI): Medium Blue on white; in dark a navy site and a grey glass app
 The site and the presenter app look like one product, in light and in dark (owner decisions, 2026-12-26).
 

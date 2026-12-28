@@ -1,8 +1,8 @@
 # plodo presenter (Rust): pick-up notes for Claude
 
 You have no memory of earlier sessions. Everything you need is in the repo. Read this file, then `docs/web/ARCHITECTURE.md` and
-`docs/web/SECURITY.md` for the backend, `docs/presenter/RELEASING.md` for how the app ships and updates itself, and
-`docs/presenter/STATUS.md` (what is open, unverified or waiting for the owner).
+`docs/web/SECURITY.md` for the backend and `docs/presenter/RELEASING.md` for how the app ships and updates itself. What is open,
+unverified or waiting for the owner is in the GitHub issues (`gh issue list`).
 
 ## What this is
 The plodo presenter: a tray app that shows the audience's emoji reactions floating over the slides (macOS and Windows; Linux is best
@@ -72,10 +72,10 @@ thinkability ApS. `../docs/legal/` holds drafts that are not in effect; the term
 ## Rules the owner set (keep following them)
 - Everything must work on macOS, Windows and Linux. Check the CI renders of the other platforms, not only that tests pass.
 - Do not invent product wording or layout numbers without saying so.
-- Report honestly what is verified and what is not; record anything unverified in `docs/presenter/STATUS.md`.
-- Work on branches and pull requests unless the owner says to work directly on master. Keep this file and `docs/presenter/STATUS.md` current.
+- Report honestly what is verified and what is not; record anything unverified on a GitHub issue.
+- Work on branches and pull requests unless the owner says to work directly on master. Keep this file and the issues current.
 - The repository `plodo-io/plodo` was archived and unarchived by the owner on 2026-12-20; ask before changing that.
 
 ## Open owner decisions (do not decide for them)
 Apple Developer ID (macOS is ad hoc signed; Windows signing waits for its Azure setup), a beta channel
-(`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The full list is in `docs/presenter/STATUS.md`.
+(`plodo-beta` repository does not exist), Twemoji/Font Awesome wording. The full list: issues labelled `decision`.

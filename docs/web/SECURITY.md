@@ -121,4 +121,4 @@ Cost grows with the number of open streams (an open stream keeps the object acti
 and an object request each). `ARCHITECTURE.md` has the estimate. Set a billing alert in Cloudflare.
 
 To check these numbers when it matters: a k6 run against QA with one session and 2,000 virtual voters, watching the Durable Object's
-request rate and the share of 429s; and a soak with a stalled stream to see it cut (finding 2). Both are listed as open in `STATUS.md`.
+request rate and the share of 429s; and a soak with a stalled stream to see it cut (finding 2). Both are listed as open in issue #119.
