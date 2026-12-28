@@ -71,7 +71,7 @@ describe("FeedbackSession", () => {
   it("tries a reaction again when the failure may pass, and says so only when it stays", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      let status = 429;
+      let status = 503;
       const calls = mockFetch(() => ({ status }));
       const { w } = await mountIt();
       await w.find("button.vote-button").trigger("click");
@@ -86,6 +86,12 @@ describe("FeedbackSession", () => {
       await vi.advanceTimersByTimeAsync(6_000);
       expect(calls).toHaveLength(5);
       expect(useToast().state.message).toBe("Your reaction didn't get through.");
+
+      // Busy is not sent again: it would add to it.
+      status = 429;
+      await w.findAll("button.vote-button")[2].trigger("click");
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(calls).toHaveLength(6);
     } finally {
       vi.useRealTimers();
     }

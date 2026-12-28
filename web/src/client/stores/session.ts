@@ -10,7 +10,7 @@ const MAX_WAITING_VOTES = 4;
 
 /** The caller of a join can follow it and give it up. */
 export interface JoinWatch {
-  retrying?: () => void;
+  retrying?: (status: number, tries: number) => void;
   cancelled?: () => boolean;
 }
 
@@ -64,7 +64,7 @@ export const useSessionStore = defineStore("session", () => {
           else toast.showError(e);
           return false;
         }
-        watch.retrying?.();
+        watch.retrying?.(status, tries);
         await sleep(waitMs(wait));
         if (watch.cancelled?.()) return false;
       }
@@ -74,9 +74,9 @@ export const useSessionStore = defineStore("session", () => {
   let waitingVotes = 0;
 
   /**
-   * Sends one vote; true when it was accepted. A failure that may pass is tried twice more without a word. A 401 or 403 means
-   * the session is over for this token (the audience has no event stream, so this is how it finds out). A 429 that stays is
-   * silent: the person is tapping fast, or everyone is at once.
+   * Sends one vote; true when it was accepted. A lost connection or a fault is tried twice more without a word. A 401 or 403
+   * means the session is over for this token (the audience has no event stream, so this is how it finds out). A 429 is silent:
+   * the person is tapping fast, or everyone is at once.
    */
   async function castVote(vote: string): Promise<boolean> {
     const current = session.value;
@@ -92,7 +92,10 @@ export const useSessionStore = defineStore("session", () => {
           end("ended");
           return false;
         }
-        const wait = isPassing(status) ? VOTE_WAITS[tries] : undefined;
+        // Sent again only when the server cannot have counted it, or said it failed. Not after a timeout (it may have been counted,
+        // and the moment is over), and not when the server is busy (that would add to it).
+        const timedOut = e instanceof DOMException && e.name === "TimeoutError";
+        const wait = !timedOut && status !== 429 && isPassing(status) ? VOTE_WAITS[tries] : undefined;
         if (!wait || waitingVotes >= MAX_WAITING_VOTES) {
           if (status === 0 || status >= 500) toast.show("Your reaction didn't get through.");
           else if (status !== 429) toast.showError(e);

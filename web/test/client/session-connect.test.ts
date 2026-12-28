@@ -102,3 +102,29 @@ describe("a typed code when the server is busy", () => {
     }
   });
 });
+
+describe("changing the code while a join is being tried again", () => {
+  it("gives the old one up at once", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const calls = mockFetch(() => ({ status: 429 }));
+      const { pinia, router } = setup();
+      await router.push("/start");
+      const w = mount(SessionConnect, { global: { plugins: [pinia, router] } });
+      await w.get("input").setValue("ABC-123");
+      await w.get("button").trigger("click");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(w.text()).toContain("We'll keep trying.");
+      const before = calls.length;
+      await w.get("input").setValue("XYZ-789");
+      expect(w.get("button").text()).toBe("Join");
+      expect(w.text()).not.toContain("We'll keep trying.");
+      await w.get("button").trigger("click");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls.slice(before).map((c) => c.url)).toEqual(["/v1/sessions/XYZ-789/audience"]);
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

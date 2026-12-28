@@ -28,7 +28,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
     | Route | Needs | Wrong role / wrong session | Also checked |
     | --- | --- | --- | --- |
     | `POST /v1/sessions` | nothing (anonymous) | n/a | 60 a minute per client key |
-    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 3,000 attempts and 300 misses a minute per client key |
+    | `POST /v1/sessions/{id}/audience` | nothing | n/a | 3,000 attempts a minute per client key (the first 30 misses are recorded) |
     | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 401 | 10 a second per member (and 200 per 10 s before the object is asked), 800 a second per session |
     | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 401 | |
     | `GET /session-stream` | `Host`, epoch | 403 | 600 a minute per client key, 100 streams per session |
@@ -79,8 +79,8 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 ## Accepted or open
 
 - **The token travels in a header only**: the stream no longer reads `?access_token=` (it existed for the old presenter), so no token ends up in a URL or in the request logs.
-- **Clients retry what may pass.** The audience page tries a join up to five more times over 74 to 131 s and a reaction twice within a few
-  seconds; the app tries to create or end a session twice more (after 2 s and 10 s) and reconnects its stream with backoff. Only an answer
+- **Clients retry what may pass.** The audience page tries a join up to five more times over 74 to 131 s, and a reaction twice more within a few
+  seconds after a lost connection or a 5xx (not after a 429 or a timeout); the app tries to create or end a session twice more (after 2 s and 10 s) and reconnects its stream with backoff. Only an answer
   such as "no such session" is shown at once.
 - **Joining is anonymous**, and its limit per address (3,000 a minute; the join page retries a 429 by itself) is high because a townhall or a conference shares one address among thousands. Someone who knows a
   code can join and vote, within the member and session limits (10 a second each, 800 a second for the session). Without making the
@@ -93,8 +93,8 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 - **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
   one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 24
   hours, and a create that meets an occupied code retries up to 6 times) but does not make it free, and a large botnet could now fill the
-  code space: at 60 creates a minute, about 3,000 addresses kept up for a day would occupy a quarter of the 1.5e9 codes, and 12,000 all of
-  them. That is the price of the 24 hours; a shorter life or a lower create limit takes it back. The
+  code space: at 60 creates a minute (86,400 a day per address), 3,000 addresses kept up for a day would occupy about 17% of the 1.54e9
+  codes, and about 18,000 all of them. That is the price of the 24 hours; a shorter life or a lower create limit takes it back. The
   defences for that are at the Cloudflare edge, set on the account and the `plodo.io` zone (2026-12-28), not in this repository:
   - Workers Paid, with spending alerts at $10 and $50 and a block at $500. On the Free plan's 100,000 requests a day, shared by every
     Worker on the account, one script could have stopped them all. The Workers spending limit does not cover Durable Object charges,

@@ -36,7 +36,8 @@ pub const NOTICE_TERMINATED: &str = "Session was closed";
 /// Notice when create fails without a ProblemDetails title.
 pub const NOTICE_CREATE_FAILED: &str = "Could not create the session";
 /// Notice when ending fails and the session stays active.
-pub const NOTICE_END_FAILED: &str = "Could not end the session";
+pub const NOTICE_END_FAILED: &str =
+    "Could not end the session. Check your connection and try again.";
 /// Notice when the host token has expired (M3).
 pub const NOTICE_TOKEN_EXPIRED: &str = "Session expired";
 
@@ -76,6 +77,8 @@ pub enum StreamState {
 pub enum Pill {
     /// No session.
     Ready,
+    /// A session is being created.
+    Starting,
     /// Connecting to the stream.
     Connecting,
     /// Stream open.
@@ -92,6 +95,7 @@ impl Pill {
     pub fn label(&self) -> String {
         match self {
             Pill::Ready => "Ready".to_string(),
+            Pill::Starting => "Starting\u{2026}".to_string(),
             Pill::Connecting => "Connecting\u{2026}".to_string(),
             Pill::Connected => "Connected".to_string(),
             Pill::Reconnecting { in_secs } => format!("Reconnecting in {in_secs}s"),
@@ -307,6 +311,9 @@ impl SessionMachine {
 
     /// What the status pill shows (B9).
     pub fn pill(&self) -> Pill {
+        if self.phase == Phase::Creating {
+            return Pill::Starting;
+        }
         if self.session.is_none() {
             return Pill::Ready;
         }

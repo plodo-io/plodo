@@ -284,14 +284,11 @@ describe("evaluation order (5b): authentication, role, validation, then the sess
 describe("rate limits (5c)", () => {
   const ip = () => `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
 
-  it("join misses past 300 a minute from one address are 429", async () => {
-    const addr = ip();
-    let last = 0;
-    // The local limiter counts by the clock's minutes: up to two windows' worth, in case one ends on the way.
-    for (let i = 0; i < 601 && last !== 429; i++) {
-      last = (await call("/v1/sessions/ZZZ-ZZZ/audience", { method: "POST", headers: { "CF-Connecting-IP": addr } })).status;
-    }
-    expect(last).toBe(429);
+  it("a miss stays a 404 past the miss limit, so a dead link never looks busy", async () => {
+    const RL_JOIN_MISS = { limit: async () => ({ success: false }) };
+    const request = new Request("https://api.plodo.io/v1/sessions/ZZZ-ZZZ/audience", { method: "POST" });
+    const res = await worker.fetch(request, { ...(env as unknown as Env), RL_JOIN_MISS }, fakeContext().ctx);
+    expect(res.status).toBe(404);
   });
 
   it("past the join limit even a valid code is refused (guessing cannot continue past a 429)", async () => {

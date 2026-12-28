@@ -307,7 +307,7 @@ it("join_failed_has_no_code", async () => {
 it("a join over a limit is not recorded", async () => {
   const posthog = fakePostHog();
   const no = { limit: async () => ({ success: false }) };
-  expect((await join("ZZZ-ZZZ", { overrides: { RL_JOIN_MISS: no } })).status).toBe(429);
+  expect((await join("ZZZ-ZZZ", { overrides: { RL_JOIN_MISS: no } })).status).toBe(404);
   expect((await join("ZZZ-ZZZ", { overrides: { RL_JOIN: no } })).status).toBe(429);
   expect(posthog.events()).toEqual([]);
 });

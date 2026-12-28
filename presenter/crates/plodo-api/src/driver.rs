@@ -327,10 +327,8 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         self.sink.send(Event::CreateOk { session_id: c.session_id, token });
                     }
                     Done::Created(Err(e)) => {
-                        let title = match &e {
-                            ApiError::Status { problem: Some(p), .. } => p.title.clone(),
-                            _ => None,
-                        };
+                        // The server's own words, or why there are none (offline, too slow).
+                        let title = Some(e.user_message());
                         self.sink.send(Event::CreateFailed { title, status: e.status() });
                     }
                     Done::Ended(Ok(EndOutcome::Ended)) => self.sink.send(Event::EndOk),

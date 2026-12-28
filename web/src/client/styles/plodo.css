@@ -1384,3 +1384,9 @@ video {
 .skip-link:focus {
   left: 0.75rem;
 }
+
+.connect-why {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.95rem;
+}

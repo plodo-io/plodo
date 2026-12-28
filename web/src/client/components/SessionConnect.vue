@@ -19,6 +19,7 @@
       <span class="icon"><Icon name="play" /></span>
       <span aria-live="polite">{{ !busy ? "Join" : retrying ? "Still trying…" : "Joining…" }}</span>
     </button>
+    <p v-if="why" class="connect-why" role="status">{{ why }}</p>
   </div>
 </template>
 
@@ -27,21 +28,29 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Icon from "./Icon.vue";
 import { CODE_LENGTH, formatCode } from "../lib/code";
+import { QUIET_TRIES } from "../lib/retry";
 import { useSessionStore } from "../stores/session";
 
 const props = defineProps<{ id?: string }>();
 const code = ref(formatCode(props.id ?? ""));
 const busy = ref(false);
 const retrying = ref(false);
-// Leaving the screen or typing another code gives up the join that is on its way.
-let gone = false;
-onBeforeUnmount(() => (gone = true));
+/** Why it is taking long, once the quiet tries are over. */
+const why = ref("");
+// Only the latest attempt counts. Leaving the screen or changing the code gives up the one on its way, at once.
+let attempt = 0;
+onBeforeUnmount(() => attempt++);
 const ready = computed(() => code.value.length === CODE_LENGTH);
 const store = useSessionStore();
 const router = useRouter();
 const route = useRoute();
 
 watch(() => props.id, (id) => (code.value = formatCode(id ?? "")));
+watch(code, () => {
+  attempt++;
+  busy.value = retrying.value = false;
+  why.value = "";
+});
 
 function onInput(e: Event) {
   const el = e.target as HTMLInputElement;
@@ -53,16 +62,27 @@ async function joinSession() {
   if (!ready.value || busy.value) return;
   busy.value = true;
   retrying.value = false;
+  why.value = "";
   const id = code.value;
+  const mine = ++attempt;
   try {
     // On the screen of a join link the code replaces the link's, so Back does not return to the dead one.
     const fromLink = route.name === "Start" && !!route.params.id;
-    const watching = { retrying: () => (retrying.value = true), cancelled: () => gone || code.value !== id };
+    const watching = {
+      retrying: (status: number, tries: number) => {
+        retrying.value = true;
+        if (tries >= QUIET_TRIES) why.value = status === 429 ? "It's busy right now. We'll keep trying." : "Check your internet connection. We'll keep trying.";
+      },
+      cancelled: () => mine !== attempt,
+    };
     if (await store.join(id, fromLink, watching)) {
       await router[fromLink ? "replace" : "push"]({ name: "Session", params: { id } });
     }
   } finally {
-    busy.value = false;
+    if (mine === attempt) {
+      busy.value = false;
+      why.value = "";
+    }
   }
 }
 </script>
