@@ -11,35 +11,8 @@ the section "App" below (app, built second, issue #110).
 - **Consent:** anything the app would send or store for statistics (ePrivacy article 5(3)). Nothing is sent without a yes.
 
 ## Server: recorded without consent
-
-| Event | Answers | Made when | Properties | Basis |
-|---|---|---|---|---|
-| `session_created` | How much is plodo used? Which emojis? | a session is created | `option_count`, `emojis`, `app_version`, `country` | server |
-| `session_create_refused` | Does an app version send something we refuse? | create answers 400 | `app_version`, `country` | server |
-| `session_started` | How many sessions are presented? How long after set-up? | the presenter's first stream | `seconds_since_created` | server |
-| `presenter_disconnected`, `session_reconnected` | Does the connection hold in real rooms? | last stream drops; a later one opens | | server |
-| `join` | Audience size, devices, languages | a participant joins | `participant`, `country`, `device`, `os`, `browser`, `language` | server |
-| `join_failed` | Do people mistype or arrive too late? | join answers 404 | `country`, `device`; never the code | server |
-| `reaction` | Engagement, timing, which emojis | a vote is accepted | `participant`, `emoji` | server |
-| `session_ended` | How long are talks? How do they end? | host or 30-day limit | `reason`, `duration_seconds`, `votes_refused` (too fast), `reactions_dropped` | server |
-| `$pageview` (front, privacy, terms) | Visitors, visits, sources, campaigns | the page is served | page type, `$referring_domain`, `utm_*`, country, device, OS, browser, `$ip` and browser string (dropped by PostHog) | server, visitor |
-| `page_load` (join, session) | Do QR codes and links get opened? | the page is served | `page`, `country`, `device`, `os`, `browser`, `language` | server |
-| `download_click` | Which visitors download? Which source works? | `/go/macos`, `/go/windows` | `target`, as for `$pageview` | server, visitor |
-| `video_played` | Is the explainer watched? | the video's first byte range | as for `$pageview` | server, visitor |
-| `latest_requested` | Which versions ask us (installs that cannot update)? | `/v1/app/latest` | `from` (`app`, `site`, `other`), `app_version`, `country` | server |
-| `download_total` | Downloads; app starts of direct installs (`latest.json`) | nightly, from GitHub | `asset`, `version`, `total` | public |
-| `cloudflare_day` | Traffic and errors beside the rest | nightly | `metric`, `host`, `status`, `count` | public |
-
-Read with care: a reload is a new `participant`, so audience size overcounts people; for talk length use only `reason = host`
-(a session nobody ends is recorded after 30 days as `expired`).
-While old `/#/start` links are in use, a join through one counts as a front-page view, not as a join page load.
-A deploy or restart in the middle of a session resets the cap on recorded reactions, lowers `votes_refused` and
-`reactions_dropped`, loses up to 10 seconds of queued events, and can give a `session_reconnected` without a
-`presenter_disconnected`.
-
-Queries, not events: audience size, reactions per session, time to first reaction, sessions created but never presented,
-visit → download. **Not possible without consent:** whether a presenter comes back, how many presenters there are, and
-everything that happens only inside the app. Sales and sponsorships happen elsewhere (stores, GitHub Sponsors).
+The events, their properties and how to read them: `../../web/ANALYTICS.md`, "Events" and "Limits of the numbers". Sales and
+sponsorships happen elsewhere (stores, GitHub Sponsors) and are not recorded.
 
 ## App: recorded only after a yes
 

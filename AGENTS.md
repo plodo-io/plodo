@@ -12,6 +12,8 @@ The instructions were written for Claude Code, which loads them by itself. Any o
    | [`design.md`](.claude/rules/design.md) | what people see: the site's client, the app's UI, screenshots, the video |
    | [`presenter-app.md`](.claude/rules/presenter-app.md) | the app's code and manifests |
    | [`web-worker.md`](.claude/rules/web-worker.md) | the Worker, the collector and their tests |
+   | [`usage-events.md`](.claude/rules/usage-events.md) | the analytics code, in the app, the Worker and the collector |
+   | [`reactions.md`](.claude/rules/reactions.md) | sampling, motion and the overlay |
    | [`release-pipeline.md`](.claude/rules/release-pipeline.md) | workflows, CI scripts, signing and packaging |
 
 3. **Procedures**, in [`.claude/skills/`](.claude/skills)`/<name>/SKILL.md`. Read one when the task is its subject.
@@ -22,4 +24,5 @@ The instructions were written for Claude Code, which loads them by itself. Any o
    | [`run-presenter-app`](.claude/skills/run-presenter-app/SKILL.md) | running and driving the app locally |
    | [`try-update-locally`](.claude/skills/try-update-locally/SKILL.md) | trying the self-update with a throwaway key |
    | [`add-usage-event`](.claude/skills/add-usage-event/SKILL.md) | adding or changing a usage analytics event |
+   | [`add-presenter-setting`](.claude/skills/add-presenter-setting/SKILL.md) | adding or changing a setting of the app |
    | [`release-guide`](.claude/skills/release-guide/SKILL.md) | finding the release and signing steps (it publishes nothing) |

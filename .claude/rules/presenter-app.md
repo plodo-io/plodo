@@ -19,3 +19,4 @@ paths:
   enforces it. After a dependency change run `cargo xtask notices`.
 - Tools must pass Rune flags as `--out=<file>`: a bare `--out` is taken by Rune's own parser.
 - The tests check behaviour, not pixels: after a change to a screen, look at it (skill `render-screens`).
+- A new or changed setting: skill `add-presenter-setting`.

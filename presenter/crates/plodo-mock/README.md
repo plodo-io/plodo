@@ -2,8 +2,7 @@
 
 A local stand-in for the plodo backend (`web/`, the Cloudflare Worker). It speaks the same wire contract: the REST routes, the
 event stream, problem+json errors, 401/403 shapes. The Rust client's contract tests and day-to-day development run against it.
-In-memory state only. It shares no types with the client on purpose. It is simpler than the real server: it has no rate limits,
-no session lifetime, and it does not check that a vote is one of the options.
+It shares no types with the client on purpose. It is simpler than the real server: see "Differences".
 
 ## Start
 
@@ -38,6 +37,7 @@ As a library: `plodo_mock::start(Config::default()).await` returns a `MockHandle
 ## Differences from the real server
 
 - In memory: nothing survives a restart; sessions never expire except by DELETE, and there are no rate limits or 30-day lifetime.
+- It does not check that a vote is one of the session's options.
 - `GET /v1/app/latest` returns configured values; it does not read GitHub (no 404/500 upstream cases).
 - `/health` is always `Healthy`.
 - No HTTPS or redirection; REST and stream share one port unless `--stream-port` is given.

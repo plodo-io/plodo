@@ -40,8 +40,7 @@ The figures are for a flood that keeps going. Its first moment can put up to 60 
   long is a flood.
 - **Representative:** the sample follows the mix that arrives. A kind that has not been drawn for `REPRESENT_S` (2 s at the
   full rate, longer in proportion at a lower one) is drawn when it comes, so a rare one is not drowned out.
-- The control is a segmented one. A choice takes effect at once and removes nothing that is flying. It is saved (`density` in the settings file, "full"
-  when missing) and, with the user's yes, reported as `setting_changed`.
+- The control is a segmented one. A choice takes effect at once and removes nothing that is flying. With the user's yes it is reported as `setting_changed` (`density`).
 
 ## Load protection
 Once a second the throttle is told how many frames the overlay drew and how many were late (over 1.5 refresh periods).
@@ -61,4 +60,4 @@ Rune cannot cap an overlay's frame rate, so this is the only lever under load.
 
 ## Checking it
 `cargo test -p plodo-core throttle` holds the sampling rules. To watch it, run the app against the stub, which sends
-reactions at the rate given: `cargo run -p plodo-mock -- --demo-votes 50` (`presenter/CLAUDE.md`, *Commands*; more in the skill `run-presenter-app`).
+reactions at the rate given: `cargo run -p plodo-mock -- --demo-votes 50` (skill `run-presenter-app`).

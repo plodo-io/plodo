@@ -1,13 +1,12 @@
 ---
 name: release-guide
-description: Find the right steps when the owner asks about releasing the presenter app or the site, a release run that is stuck, failed or waiting, version numbers, the site check, signing set-up (Apple Developer ID, notarization, Azure Artifact Signing), the update key, or the Microsoft Store and Mac App Store submissions. Read-only guidance; it publishes, deploys and approves nothing.
+description: Find the right steps when the owner asks about merging a stack of pull requests, releasing the presenter app or the site, a release run that is stuck, failed or waiting, version numbers, the site check, signing set-up (Apple Developer ID, notarization, Azure Artifact Signing), the update key, or the Microsoft Store and Mac App Store submissions. Read-only guidance; it publishes, deploys and approves nothing.
 ---
 
 # Releases and signing: where the steps are
 
 You explain, inspect and prepare. **Approving a run, publishing, deploying, submitting to a store, and setting a secret, a
-variable or an environment are the owner's actions:** give them the step and the command, do not run it. Do not re-run a
-release or deploy job either.
+variable or an environment are the owner's actions:** give them the step and the command, do not run it.
 
 | Question | Read |
 | --- | --- |
@@ -33,9 +32,17 @@ gh release list --limit 5
 presenter/ci/check-site.sh                # does the live site have the app's join links?
 ```
 
+## Failures that are not the code
+A macOS job that fails with "The job was not acquired by Runner of type hosted" is a runner capacity problem. Say so; do not
+change code for it.
+
+## Merging a native GitHub stack
+`gh pr merge` fails on it. When asked to merge:
+`gh api -X PUT repos/plodo-io/plodo/pulls/<top>/merge-async -f sha=<head of top> -f merge_method=merge`, then poll
+`.../merge-async/<uuid>`. It merges the pull requests below the top one too. A stack that "needs to be rebased" needs the
+owner's yes first: rebasing means a force-push.
+
 ## Rules that hold in every answer
 - Site first: the site is in production before an app that needs it is released.
-- Nothing is tagged by hand.
-- Not during a talk: a web deploy, and a `wrangler secret` command, can cut open streams.
-- The repository is public: no account state, spending or key material in an issue, a pull request or a document.
+- Never re-run a release or deploy job. Cancelling a stale or stuck run is allowed (`CLAUDE.md`).
 - To change the pipeline itself, the rules in `.claude/rules/release-pipeline.md` apply.

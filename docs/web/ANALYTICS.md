@@ -1,8 +1,8 @@
 # plodo: usage analytics
 
-What the server records, why, and how to stop it. The events go to **PostHog Cloud EU** (Germany), kept one year (the free plan; a paid plan defaults to two, so change the privacy policy first). Without the
-`POSTHOG_TOKEN` secret nothing is sent. The design is in `../superpowers/specs/2026-12-27-usage-analytics-design.md`; where it and
-the code differ, the code and this file are right. The presenter app sends events only after a yes (issue #110): see "App events".
+What the server records, why, and how to stop it. The events go to **PostHog Cloud EU** (Germany), kept one year (change the privacy policy before keeping them longer). Without the
+`POSTHOG_TOKEN` secret nothing is sent. The owner's decisions are in `../superpowers/specs/2026-12-27-usage-analytics-design.md`; where it
+and the code differ, the code and this file are right. The presenter app sends events only after a yes (issue #110): see "App events".
 
 ## Events
 
@@ -118,7 +118,6 @@ A judgement, not legal advice. It covers what is recorded without consent, not t
 - Not possible without consent: whether a presenter comes back, how many presenters there are, and what happens only in the app.
 - The collector's run fails, and shows as failed in Cloudflare, when a query is refused, `requests` or `worker` is empty, a day or a
   count is not one, `DAYS` is not a whole number, or PostHog refuses the events or says it is over quota. What was right is still sent.
-- Not yet tried: a deployed Worker sending, and the collector's queries against Cloudflare.
 
 ## Stopping collection
 ```bash

@@ -3,6 +3,12 @@
 The owner's rules for everything a person sees: the website, the presenter app, screenshots and the video. Read it before you
 change a colour, a layout, a component or wording on screen.
 
+## Wording (owner)
+- **Website:** speak to people hosting a session and presenting to a live or remote audience. Cut what is obvious, what is
+  repeated and what the visitor can already see. No slogans, rhetorical hooks or filler. Prefer cutting to rewording.
+- **Store listings:** start from why plodo exists, connection with the audience, not from what it does. A bit inspirational,
+  down to earth. The approved text is in `presenter/STORE-LISTING.md`.
+
 Short paths: `components/…`, `theme.rs` and `fonts.rs` are under `presenter/crates/plodo-ui/src/`, `plodo-app/…` is under
 `presenter/crates/`, and `ci/` is `presenter/ci/`.
 
@@ -54,13 +60,13 @@ Rules:
   was written for it). It uses the same real app renders and site screenshots; re-render it when the screens it shows change.
 
 ## Layout and components (presenter app; the website follows where it applies)
-- Think like an Apple designer: one idea per screen, generous space, the content is the decoration.
+- Think like an Apple designer: one idea per screen, generous space, the content is the decoration. Use native, system-like
+  controls, not custom ones (the owner rejected a custom slider).
 - **Grouped cards** (`components/list.rs`): rounded, hairlines between rows. Settings are rows (label left, control right);
   prose becomes a short link row or one footnote line.
-- **Reactions on the presenter's screen** (owner, 2026-12-28; details in `docs/presenter/REACTIONS.md`): under load, sample
-  the incoming reactions; never scale back how one looks (the edge glow is the owner's favourite part). A small session is
-  never sampled, unless the presenter chose *Calm*. The presenter's one control is *Reactions on screen*: a segmented
-  control, *Calm*, *Lively* or *Full* (the default). A choice among a few named levels is a segmented control, not a slider.
+- **Reactions on the presenter's screen** (owner, 2026-12-28): the presenter's one control is *Reactions on screen*, a
+  segmented control, *Calm*, *Lively* or *Full* (the default). A choice among a few named levels is a segmented control, not a
+  slider. How reactions are sampled under load: `presenter/REACTIONS.md`.
 - **One primary button per screen**, accent blue. Secondary actions are tinted chips (`lightblue` fill, accent text) or plain
   accent text. The action that ends something is quiet red text at the bottom, never a filled button.
 - **Controls live at the bottom**, under the content they act on. The connection

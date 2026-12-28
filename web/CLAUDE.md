@@ -19,14 +19,12 @@ npm run notices     # after a change to the runtime dependencies; CI fails if pu
 
 ## Rules and traps
 - **Deploying is CI's job** (`web-deploy.yml`): a merge to `master` that touches `web/` goes to QA, and production waits for
-  the owner's approval. A deploy, and a `wrangler secret` command, can cut open streams: never during a talk.
+  the owner's approval.
 - **The site ships before the app that needs it** (`../docs/web/ARCHITECTURE.md`, "Release order"). The old `#/` addresses are
   still forwarded; the forwarding stays until the owner removes it.
-- Security rules and the rules for usage events load with the Worker's files (`../.claude/rules/web-worker.md`). To add or
-  change a usage event: skill `add-usage-event`.
 - `test/worker/collector.test.ts` reads the release's file names from `../docs/presenter/RELEASING.md`: a change to that
   table, or to the names, shows up here.
-- The look of the site (colours, fonts, logos) is decided in `../docs/DESIGN.md`; the tokens are in
-  `src/client/styles/plodo.css`. The wording on the site is the owner's: do not reword it without saying so.
-- The terms in force are `src/client/views/Terms.vue`. `design/` holds the sources of the marketing pictures and of the
-  explainer video (`design/explainer/README.md`).
+- The look and the wording of the site are decided in `../docs/DESIGN.md`; the tokens are in `src/client/styles/plodo.css`.
+- The download links change to a store only once that store version is live and seen working (owner).
+- A planned star rating (issue #144) is about plodo, never about the talk.
+- `design/` holds the sources of the marketing pictures, of the explainer video (`design/explainer/README.md`) and mockups.

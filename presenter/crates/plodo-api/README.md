@@ -1,8 +1,7 @@
 # plodo-api
 
-Network crate of the plodo presenter. Today: endpoint configuration (`config`), the error model (`error`), the REST
-client (`rest`: create and end a session), the SSE stream client (`stream`), the net driver that runs both for the state
-machine (`driver`) and the latest-release lookup (`latest`).
+Network crate of the plodo presenter: endpoints, the REST client, the event stream and the net driver that runs them for the
+state machine.
 
 TLS certificate verification is always on. Tokens are redacted in `Debug` and never put in a URL.
 

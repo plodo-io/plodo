@@ -8,6 +8,11 @@ description: Try the presenter app's self-update on one machine with a throwaway
 The steps and commands are in `docs/presenter/RELEASING.md`, section "Try an update on one machine": read it and follow it.
 What that section assumes:
 
+- **The tools,** at the Rune rev of `presenter/Cargo.toml` (as `presenter.yml` installs them):
+  `cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-cli --locked` and
+  `cargo install --git https://github.com/anomalyco/rune --rev <rev> rune-update --features manifest-sign --bin rune-update-sign --locked`.
+- **The installed app is left alone:** the bundle id in that section is the installed app's. Change the constants first, and
+  use the same id in `rune bundle --id` (skill `run-presenter-app`, "Beside the installed app").
 - **Debug builds only.** `PLODO_UPDATE_FEED` and `PLODO_UPDATE_PUBKEY` are ignored by release builds.
 - **A throwaway key** from `rune-update-sign keygen`. Never the real `UPDATE_SIGNING_KEY`, and never change `PUBLIC_KEY_HEX`
   in `update.rs` for a trial.
@@ -18,5 +23,4 @@ Cases worth trying, beside the good one: a manifest with a lower sequence (refus
 offered), no server (shown as a failure). The test manifests for the unit tests are described in
 `presenter/crates/plodo-app/tests/fixtures/update/README.md`; `cargo test -p plodo-app update_manifest` runs them.
 
-Report which platform you tried and how far it got (check, download, install, restart). What was not seen working is
-unverified: say so, and record it on the open issue for it rather than in a document.
+Report which platform you tried and how far it got (check, download, install, restart).

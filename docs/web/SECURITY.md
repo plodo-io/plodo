@@ -1,7 +1,7 @@
 # plodo security design and review (2026-12-21)
 
 Scope: the Worker and Durable Object in `web/src/worker`, the static site in `web/src/client`, the presenter app in `presenter/`, and the
-CI/CD that ships them. Method: a read of every request path and every algorithm, plus `npm audit` and `cargo audit`. Load tested on 2026-12-28.
+CI/CD that ships them. Method: a read of every request path and every algorithm, plus `npm audit` and `cargo audit`.
 
 **This repository is public.** Capacity figures, abuse thresholds beyond what the code itself shows, how protections are set up
 at the edge, open weaknesses and spending limits are kept privately, not here.
@@ -43,7 +43,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 - **Session codes**: there is no nanoid dependency. `generateSessionId` does what nanoid's `customAlphabet` does: bytes from
   `crypto.getRandomValues`, a byte is used only if it is below 238 (the largest multiple of 34 within a byte), so all 34 characters are
   equally likely. Tests check the alphabet, the format, that 20,000 codes contain at most a couple of repeats (the birthday bound), that each character's count is within 5.5
-  standard deviations of equal, and that refused bytes are skipped. 6 characters of 34 is 1.5e9 codes (30.5 bits); `CODE_LENGTH` in `ids.ts`, `code.ts` and the regexes is the one place to change it. The `Math.random` family is not
+  standard deviations of equal, and that refused bytes are skipped. To change the length, change `CODE_LENGTH` in `ids.ts` (without the hyphen) and in `code.ts` (with it), and the regexes. The `Math.random` family is not
   used anywhere. User, audience and epoch ids are `crypto.randomUUID` (122 random bits).
 - **Vote limits**: token buckets, O(1) per vote, in memory in the Durable Object.
 - **Presenter**: tokens live in the operating system's credential store and never in the preferences file; every log line passes a mask
@@ -57,9 +57,9 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | # | Severity | Finding | Fix |
 | --- | --- | --- | --- |
 | 1 | High | **Any audience member could lock the presenter out.** The stream accepted any role, a session holds at most 100 streams, and an Audience token is given to anyone with the code, so one visitor could fill all 100 and every presenter connect got 503. | The stream now needs a Host token (403 otherwise). |
-| 2 | High | **A slow or stalled stream could exhaust the Durable Object's memory.** Writes were queued without a bound, and 5,000 audience members can send far more than a stuck connection drains. | Each stream counts its waiting writes and is aborted at 500. The presenter reconnects and shows "votes may be missing". |
+| 2 | High | **A slow or stalled stream could exhaust the Durable Object's memory.** Writes were queued without a bound, and a large audience can send far more than a stuck connection drains. | Each stream counts its waiting writes and is aborted at 500. The presenter reconnects and shows "votes may be missing". |
 | 3 | Medium | **A guessed session id left stored data behind.** Reading a Durable Object created its tables, so every miss on `join` created a persistent SQLite database that was never deleted. With many source addresses that is unbounded storage and write cost. | Reads never create tables; only `create` does. A test asserts that a miss leaves no table. |
-| 4 | Medium | **The whole session had no vote budget.** One object handles about 1,000 requests a second (Cloudflare's soft limit), but 5,000 people at 10 votes a second is 50,000. | A per-session bucket of 800 votes a second (burst 1,600). Above it votes get 429, which the clients ignore. |
+| 4 | Medium | **The whole session had no vote budget,** though one object can only handle so many requests. | A per-session bucket (the figures are in the code). Above it votes get 429, which the clients ignore. |
 | 5 | Medium | **Request bodies were read in full before the size check.** | A declared length over 16 KB is refused unread, and a body without one is abandoned at 16 KB. |
 | 6 | Medium | `/v1/app/*` could be used to make the Worker call GitHub as often as an attacker liked. | Only `GET /v1/app/latest` exists now; its answer (and a missing release, for 30 s) is cached at the edge, so GitHub is called about once a minute per location whatever the traffic. |
 | 7 | Low | A malformed `%` in a path made a server error (500). | 404. |
@@ -68,7 +68,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | 10 | Low | The README told developers to use `local-secret-change-me` as `JWT_SECRET`, which is not valid base64, so every token request failed. | It now generates one with `openssl rand -base64 48`. |
 | 11 | Low | A release build would send its bearer token over plain `http` if `PLODO_API` or `PLODO_STREAM` said so. | Release builds accept `http` only for this machine (`localhost`, `127.0.0.1`, `::1`); debug builds are unchanged. |
 | 12 | High (availability) | **The production download buttons broke.** GitHub made the `web-v1.0.0` release "latest" even with `--latest=false`, and `/v1/app/latest` reads the repo's latest release. | `v1.0.1` was set as latest again; web deploys no longer create GitHub releases at all; both smoke tests check `/v1/app/latest`. |
-| 13 | Medium (accepted) | **Session codes are short**, so that they can be read out and typed in a hall. | Kept at 6 characters (decision: usability over security). A code is a join code, not a secret: it only lets someone vote, within rate limits, and the presenter can end the session. |
+| 13 | Medium (accepted) | **Session codes are short**, so that they can be read out and typed in a hall. | Kept (see "What an attacker can reach"); votes are rate limited and the presenter can end the session. |
 | 14 | Medium | **The audience could be filled**, after which later people were turned away. | The audience is no longer stored: a token is valid if it is signed, names the session and carries its epoch. Joining writes nothing. |
 | 15 | Medium | **Rate limits per IPv6 address limit nobody**: one subscriber holds a /64 (2^64 addresses). | Client keys are the /64 for IPv6 (and the IPv4 address for IPv4 and IPv4-mapped IPv6). |
 | 16 | Medium | **Junk sessions stayed until their expiry.** | A session whose presenter never opens the stream is deleted after 24 hours (`UNACTIVATED_MINUTES`), long enough to make a session well before a talk. |
@@ -89,8 +89,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 - **Joining is anonymous.** Someone who knows a code can join and vote, within the rate limits.
 - **Rate limiting is approximate** and does not replace the protections set up at the edge.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.
-- **Dependencies**: `npm audit` and `cargo audit` were clean on 2026-12-22 (`glob` and `minimatch`, used by tests only, are overridden in
-  `web/package.json`).
+- **Dependencies**: `glob` and `minimatch`, used by tests only, are overridden in `web/package.json`.
 - **Unauthenticated `/health`** is fine. It reveals nothing.
 
 ## Usage analytics (`ANALYTICS.md`)
@@ -106,5 +105,4 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 ## Capacity
 
 The design has no shared hot spot: a Worker is stateless, a session is its own Durable Object, and static files come from the CDN.
-**Load testing was done on 2026-12-28** against QA. The script and the results are kept privately; repeat it privately if the need
-comes up.
+Load test scripts and results are kept privately: run such tests privately, never from this repository.

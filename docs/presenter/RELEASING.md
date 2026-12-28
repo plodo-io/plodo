@@ -14,7 +14,8 @@ A release `v<version>` of this repository (the repository's *latest* release) ha
 | `plodo-macos-*.dmg`, `plodo-windows-*-setup.exe` | The installers people download. |
 | `downloads.json` | The Worker's `GET /v1/app/latest`, which feeds the website's download buttons and the app's fallback. |
 
-Web deploys are not published as releases, so nothing but the presenter can become "latest".
+Web deploys are not published as releases, so nothing but the presenter can become "latest". Linux has no installer and no
+self-update.
 
 ## Icons
 
@@ -95,7 +96,7 @@ To start a new line (2.1, 3.0) change that `version`.
 
 One-time setup (the owner, once): `presenter/ci/setup-update-key.sh`. It makes the key pair, stores the private half as the secret
 `UPDATE_SIGNING_KEY` of the GitHub environment `presenter-release` (you are its required reviewer, and only master may use it) and
-prints the public half, which goes into `PUBLIC_KEY_HEX` (done). **With `PUBLIC_KEY_HEX` empty the workflow builds but publishes nothing.**
+prints the public half, which goes into `PUBLIC_KEY_HEX`. **With `PUBLIC_KEY_HEX` empty the workflow builds but publishes nothing.**
 Back the key file up and delete it from the disk. **If the private key is lost, no installed app can be updated again; if it leaks,
 anybody can sign an update.**
 
@@ -224,14 +225,15 @@ Site first: `presenter/ci/check-site.sh` must pass before you upload a package b
    `io.plodo.presenter`, and whether its platform is macOS. Check that it still accepts a new version: if the record was deleted
    rather than removed from sale, find out first whether its bundle id can be used again. Note the record's numeric *Apple ID* (*App Information*).
 2. **Certificates, profile, API key and secrets**: [Apple signing, once](#apple-signing-once). It fills the environment
-   `mac-app-store` (limited to `master`, with you as the reviewer; it exists).
+   `mac-app-store` (limited to `master`, with you as the reviewer).
 3. **Export compliance.** The app carries its own TLS cryptography (`rustls` with AWS-LC), not only Apple's. Apple's
    [table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)
    asks for a French encryption declaration for that if the app is sold in France. Info.plist therefore says nothing
    (`ITSAppUsesNonExemptEncryption` is not set) and App Store Connect asks for each build. It is your declaration to make: upload
    the French one, leave France out of the availability, or have the Mac version use Apple's TLS (a code change).
 4. Turn on the upload: `gh variable set MAC_STORE_PUBLISH --repo plodo-io/plodo --body true`. With the variable set and a secret
-   missing, the job says so and uploads nothing.
+   missing, the job says so and uploads nothing. It also needs the variable `MAC_STORE_APPLE_ID`, which the setup script of
+   step 2 sets.
 
 ### Each release
 
@@ -255,7 +257,8 @@ is out, so that CI's first upload is a later one.
 ## Try an update on one machine
 
 Debug builds accept `PLODO_UPDATE_FEED` (a manifest URL; `http` is allowed for `127.0.0.1`) and `PLODO_UPDATE_PUBKEY` (64 hex digits),
-which release builds ignore. With a throwaway key:
+which release builds ignore. The commands below use the installed app's id: to leave an installed app alone, see the skill
+`try-update-locally`. With a throwaway key:
 
 ```sh
 cd presenter
@@ -283,7 +286,7 @@ included) takes the ad hoc signed app of the macOS build, signs it with the hard
 zip and the dmg again from it (the dmg notarized and stapled too), and puts the new size and hash into the receipt for the update
 manifest (`ci/sign-mac-download.sh`). Its secrets are in the environment `macos-signing`, limited to `master`; nothing that cargo
 built runs there. With the variable set, a failed signature stops the release. The job is a second macOS job: a few minutes, plus
-however long Apple takes. **It has not run with Apple's credentials.**
+however long Apple takes.
 
 Set it up with [Apple signing, once](#apple-signing-once).
 
@@ -405,11 +408,3 @@ You need an Azure subscription of thinkability ApS (the service is billed monthl
 Until the variables are set, releases are unsigned as before, and the run's summary says so. A dry run then rehearses the same
 steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
 receipt, and that the signed setup installs a signed `plodo.exe`. It says nothing about Azure.
-
-## Not done
-
-- **Signing certificates.** macOS builds are signed ad hoc until the Apple setup above is done, Windows builds are unsigned until
-  the Azure setup is. Updates fetched by the app itself show neither warning.
-- **Linux** has no installer and no self-update.
-- **The app's side of an update has been tried on one Mac only**, against a local server (the check, the signature and the sequence record).
-  The workflow publishes releases, but the download, the install and the restart on macOS and Windows are not recorded as seen working.

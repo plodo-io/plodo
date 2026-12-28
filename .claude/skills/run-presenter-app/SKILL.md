@@ -22,6 +22,22 @@ PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-strea
 ```
 Without the two variables a debug build talks to QA. Do not point load at QA or production.
 
+## Beside the installed app
+Leave the copy in `/Applications` alone. A debug build shares its id, so it reads and writes the same preferences, saved
+session, data folder and credential service. On Windows and Linux it also exits at once, forwarding to the running app
+(single instance); on macOS a build run outside a bundle starts beside it. For a review copy, temporarily append `.dev` to:
+
+| Constant | File (`crates/plodo-app/src/`) |
+| --- | --- |
+| `APP_ID` (single instance), `DATA_FOLDER` (log, updater store) | `app.rs` |
+| `APP_ID` (preferences folder), `SERVICE` (credential store) | `persist.rs` |
+| `APP_ID` (updater; only when trying an update) | `update.rs` |
+
+`RUNE_PREFS_DIR=<scratch dir>` isolates the preferences alone, with no code change.
+
+**Undo by editing those lines back**, then check with `git diff`. Never with `git checkout`, `git restore` or `git stash`:
+they can discard the uncommitted work you are reviewing. Never commit the `.dev` values.
+
 ## Switches
 `PLODO_SHOW_WINDOW=1` opens the window at launch, `PLODO_APPEARANCE=light|dark`, `PLODO_EMOJI=twemoji|native`,
 `PLODO_UI_ZOOM=<k>`.

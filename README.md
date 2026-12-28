@@ -71,11 +71,7 @@ PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-strea
 
 No web server? `cargo run -p plodo-mock -- --demo-votes 2` starts a stub and prints the two variables to use.
 
-```sh
-# Checks, each from the repository root
-(cd web && npm run typecheck && npm test && npm run test:client)
-(cd presenter && cargo xtask ci)
-```
+The checks: [CONTRIBUTING.md](CONTRIBUTING.md#checks).
 
 ## Releasing
 

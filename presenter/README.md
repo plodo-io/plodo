@@ -2,7 +2,7 @@
 
 The plodo presenter app, written in Rust.
 This folder is the Cargo virtual workspace; the crates are under `crates/`, the developer task
-runner under `xtask/`, and old experiments under `spikes/` (their own workspace, which no longer loads).
+runner under `xtask/`, and old experiments under `spikes/` (their own workspace).
 The app before it (Electron, with a Vue client and a .NET API) is in git history before the merge of pull request #79.
 
 ## Crates
@@ -15,14 +15,15 @@ The app before it (Electron, with a Vue client and a .NET API) is in git history
 
 ## Build and test
 
-- Toolchain: Rust 1.99.1, pinned in `rust-toolchain.toml`.
+- The toolchain is pinned in `rust-toolchain.toml`.
 - Help: `cargo xtask --help`.
 - Leave `CARGO_TARGET_DIR` unset: each worktree builds into its own `presenter/target/`.
 
 ## Checks
 
 - `cargo xtask ci` is the acceptance command. It runs, in order, and stops at the first failure:
-  `cargo fmt --check`, clippy with `-D warnings` (all targets), `cargo test --workspace`, the Rune check, the Rune pin check
+  `cargo fmt --check`, clippy with `-D warnings` (all targets), `cargo test --workspace`, the store build (no updater linked, its
+  clippy and tests), the Rune check, the Rune pin check
   (`cargo xtask pins`), `cargo deny check licenses` (install with `cargo install cargo-deny --locked`) and `cargo xtask notices --check`.
 - The Rune check reads the members from `cargo metadata`: only `plodo-ui` and `plodo-app` may have a `rune*` package in
   their normal dependency tree, and `plodo-api` must not depend on `plodo-mock` (normal dependency).

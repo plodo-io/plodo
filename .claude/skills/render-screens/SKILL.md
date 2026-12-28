@@ -28,8 +28,7 @@ CI renders every scene on a pull request (Linux) and on `master` (macOS) and upl
 gh run list --workflow presenter.yml --branch <branch> --limit 3
 gh run download <run id> -n screens-ubuntu-24.04 -D <scratch dir>     # on master: screens-macos-latest
 ```
-There is no Windows render. Everything must work on macOS, Windows and Linux: look at the other platform's renders, not only
-at your own.
+There is no Windows render. Look at the other platform's renders, not only at your own.
 
 ## What to look for
 `docs/DESIGN.md` is the measure: the colour table in light and dark, one primary button, controls at the bottom, text
