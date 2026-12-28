@@ -59,7 +59,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | 5 | Medium | **Request bodies were read in full before the size check.** | A declared length over 16 KB is refused unread, and a body without one is abandoned at 16 KB. |
 | 6 | Medium | `/v1/app/*` could be used to make the Worker call GitHub as often as an attacker liked. | Only `GET /v1/app/latest` exists now; its answer (and a missing release, for 30 s) is cached at the edge, so GitHub is called about once a minute per location whatever the traffic. |
 | 7 | Low | A malformed `%` in a path made a server error (500). | 404. |
-| 8 | Low | The static site had no content security policy, framing protection or HSTS. | `_headers`: CSP (`default-src 'self'`, fonts from Google only, no inline script), `frame-ancestors 'none'`, HSTS, `X-Frame-Options`, a stricter permissions policy. API responses carry `nosniff`. Checked in a browser against the built site: no violations. |
+| 8 | Low | The static site had no content security policy, framing protection or HSTS. | `_headers`: CSP (`default-src 'self'`, fonts from this site only, no inline script), `frame-ancestors 'none'`, HSTS, `X-Frame-Options`, a stricter permissions policy. API responses carry `nosniff`. Checked in a browser against the built site: no violations. |
 | 9 | Low | A weak signing secret was accepted. | Minimum 32 bytes (see above). |
 | 10 | Low | The README told developers to use `local-secret-change-me` as `JWT_SECRET`, which is not valid base64, so every token request failed. | It now generates one with `openssl rand -base64 48`. |
 | 11 | Low | A release build would send its bearer token over plain `http` if `PLODO_API` or `PLODO_STREAM` said so. | Release builds accept `http` only for this machine (`localhost`, `127.0.0.1`, `::1`); debug builds are unchanged. |
@@ -90,11 +90,17 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 - **The service can still be made expensive.** Nothing in the Worker can stop a large botnet from sending a million requests a minute: each
   one costs a Worker invocation, and creates cost a Durable Object. The code makes the damage small and short-lived (junk sessions live 15
   minutes, nothing fills, no id space runs out: 30 million junk sessions, a botnet creating two million a minute for the 15 minutes they live, occupy about 2% of the codes, and a create that meets an occupied code retries up to 6 times, so it fails with a chance of about 1e-10) but does not make it free. The
-  defence for that belongs at the Cloudflare edge and needs account settings, not code: a rate limiting rule on the zone for
-  `POST /v1/sessions` only (for example 10 requests per 10 seconds per IP, block for 10 minutes; not for joining, as a whole venue
-  shares one address), and a billing alert. Requests blocked by a zone rule do not reach the Worker and are not billed as Worker requests.
-- **Rate limiting counts per Cloudflare location** and is approximate. The Cloudflare dashboard's own WAF rate limiting (per zone)
-  would add a second layer in front of the Worker; it needs no code.
+  defences for that are at the Cloudflare edge, set on the account and the `plodo.io` zone (2026-12-28), not in this repository:
+  - Workers Paid, with spending alerts at $10 and $50 and a block at $500. On the Free plan's 100,000 requests a day, shared by every
+    Worker on the account, one script could have stopped them all. The Workers spending limit does not cover Durable Object charges,
+    which have their own limit.
+  - Cloudflare's HTTP DDoS protection and free managed ruleset (on by default).
+  - The zone's one free rate limiting rule: `POST /v1/sessions` (the path), 5 requests per 10 seconds per IP, blocked for 10 seconds.
+    Not for joining or voting, as a whole venue shares one address. Requests it blocks do not reach the Worker.
+  - HSTS for a year with subdomains, without preload.
+  - Not Bot Fight Mode or Under Attack mode: they challenge the presenter app, which is not a browser, and Free zones cannot make
+    exceptions.
+- **Rate limiting in the Worker counts per Cloudflare location** and is approximate.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.
 - **Installers are not publisher-signed** (no Apple Developer ID or Windows certificate yet): a browser download is not authenticated.
 - **Dependencies**: `npm audit` and `cargo audit` were clean on 2026-12-22 (`glob` and `minimatch`, used by tests only, are overridden in
