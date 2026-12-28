@@ -314,7 +314,8 @@ describe("rate limits (5c)", () => {
       statuses.add((await call(`/v1/sessions/${sessionId}/audience`, { method: "POST", headers: { "CF-Connecting-IP": addr } })).status);
     }
     expect([...statuses]).toEqual([200]);
-  });
+    // 500 requests one after the other: over five seconds on a CI runner.
+  }, 30_000);
 
   it("one token has a burst of 20 votes and is then limited to 429; it is accepted again once the bucket has refilled", async () => {
     const { sessionId } = await createSession(["👍"]);
