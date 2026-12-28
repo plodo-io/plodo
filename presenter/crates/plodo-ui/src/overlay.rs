@@ -51,9 +51,9 @@ struct Glow {
 }
 
 /// Most glows alive at once: a burst of votes must not turn the edge into a solid band.
-const MAX_GLOWS: usize = 6;
+const MAX_GLOWS: usize = 9;
 /// Seconds between the starts of two glows. They are large, see-through layers: many at once make frames late.
-const GLOW_GAP_S: f64 = 0.2;
+const GLOW_GAP_S: f64 = 0.12;
 const POSED_GLOWS: usize = 12;
 /// Length along the edge and depth of a reaction's band in points for a surface of `size`: about the room the emoji
 /// takes as it comes in, not the whole edge.
