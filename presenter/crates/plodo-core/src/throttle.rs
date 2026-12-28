@@ -38,12 +38,13 @@ pub const MEAN_LIFE_S: f64 = 3.3;
 pub const REPRESENT_S: f64 = 2.0;
 /// New emoji that may start at once, when the screen has been quiet.
 pub const BURST: usize = 60;
-/// The fewest reactions a second of a flood that are drawn, whatever the presenter chose and however the machine does. A
-/// small session, about five reactions a second with a round of applause of some forty now and then, is below it with
+/// The fewest reactions a second of a flood that are drawn, however the machine does. Unless the presenter chose
+/// [`Density::Calm`], a small session, about five reactions a second with a round of applause of some forty now and then, is below it with
 /// room to spare, so that the burst is there again for the next round: it is never sampled.
 pub const FLOOR_PER_S: f64 = 8.0;
 
-/// How many reactions the presenter wants on screen when a flood keeps going. It changes nothing below [`FLOOR_PER_S`].
+/// How calm the presenter wants the screen. [`Density::Lively`] and [`Density::Full`] change nothing in a small session;
+/// [`Density::Calm`] draws fewer in every session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Density {
@@ -61,9 +62,18 @@ impl Density {
     #[must_use]
     pub const fn per_second(self) -> f64 {
         match self {
-            Density::Calm => FLOOR_PER_S,
+            Density::Calm => 6.0,
             Density::Lively => 15.0,
             Density::Full => 30.0,
+        }
+    }
+
+    /// The share of the reactions that are drawn, flood or not.
+    #[must_use]
+    pub const fn share(self) -> f64 {
+        match self {
+            Density::Calm => 0.75,
+            Density::Lively | Density::Full => 1.0,
         }
     }
 
@@ -80,12 +90,14 @@ impl Density {
 
 /// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties and the presenter wants,
 /// in the mix they arrive in, and every kind at least now and then. The rest are counted by the session but never reach
-/// the overlay. A small session is never sampled.
+/// the overlay. Only [`Density::Calm`] samples a small session.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sampler {
     admission: Admission,
     limit: usize,
     density: Density,
+    /// Grows by the share with each reaction; a whole one lets the next be drawn.
+    credit: f64,
     /// When each kind was last drawn.
     drawn: HashMap<String, f64>,
 }
@@ -97,6 +109,8 @@ impl Sampler {
             admission: Admission::new(BURST),
             limit: limit.max(1),
             density: Density::default(),
+            // So that the very first is drawn.
+            credit: 0.25,
             drawn: HashMap::new(),
         }
     }
@@ -114,15 +128,20 @@ impl Sampler {
     /// The reactions a second of a flood that are drawn.
     fn rate(&self) -> f64 {
         (self.limit as f64 / MEAN_LIFE_S)
-            .min(self.density.per_second())
             .max(FLOOR_PER_S)
+            .min(self.density.per_second())
     }
 
     /// Whether the reaction `kind` that came at `now` (seconds) is one to draw.
     pub fn take(&mut self, now: f64, kind: &str) -> bool {
         let rate = self.rate();
         let represent = REPRESENT_S * (Density::Full.per_second() / rate).max(1.0);
-        let picked = self.admission.take(now, rate)
+        self.credit += self.density.share();
+        let wanted = self.credit >= 1.0;
+        if wanted {
+            self.credit -= 1.0;
+        }
+        let picked = (wanted && self.admission.take(now, rate))
             || self.drawn.get(kind).is_none_or(|at| now - at >= represent);
         if picked {
             self.drawn.insert(kind.to_owned(), now);
@@ -312,9 +331,9 @@ mod tests {
 
     #[test]
     fn a_small_session_is_never_sampled() {
-        // The worst the settings and the machine can do.
+        // The worst the machine and the choices that leave a small session alone can do.
         let mut s = Sampler::new(1);
-        s.set_density(Density::Calm);
+        s.set_density(Density::Lively);
         // Ten minutes: five a second on average, unevenly, and a round of applause every twenty seconds.
         let mut now = 0.0;
         for i in 0..3000_u32 {
@@ -327,9 +346,22 @@ mod tests {
     }
 
     #[test]
+    fn calm_draws_three_of_four_in_a_small_session() {
+        let mut s = Sampler::new(100);
+        s.set_density(Density::Calm);
+        assert!(s.take(0.0, "a"), "the first is seen");
+        let drawn = (1..=400)
+            .filter(|i| s.take(f64::from(*i) / 2.0, "a"))
+            .count();
+        assert_eq!(drawn, 300);
+        // Reactions far apart are calm as they are: a kind not seen for a while is drawn.
+        assert!((1..=8).all(|i| s.take(200.0 + f64::from(i) * 15.0, "a")));
+    }
+
+    #[test]
     fn each_choice_draws_its_own_rate_of_a_flood() {
         for (density, expected) in [
-            (Density::Calm, 8),
+            (Density::Calm, 6),
             (Density::Lively, 15),
             (Density::Full, 30),
         ] {

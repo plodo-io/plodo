@@ -6,7 +6,8 @@ the middle of a talk: their slides must not stutter, and the reactions should st
 ## The rules (owner, 2026-12-28)
 - Under load, **sample** the incoming reactions. Never scale back how a reaction looks: its size, its flight and its glow
   are the same in a full hall as in an empty one. The edge glow matters most.
-- **A small session is never sampled.** Normal load looks as if there were no limits at all.
+- **A small session is never sampled** at *Lively* or *Full*: normal load looks as if there were no limits at all.
+  *Calm* is the presenter asking for less, and draws fewer in every session.
 - Every reaction is **counted**, drawn or not: the session screen and the recap show all of them.
 
 ## The path
@@ -24,11 +25,13 @@ A token bucket: up to `BURST` (60) at once, then a steady rate a second, the low
 - what the presenter chose (*Reactions on screen*),
 - what the machine keeps up with (the limit of the throttle divided by `MEAN_LIFE_S`),
 
-and never below `FLOOR_PER_S` (8).
+The machine's limit never takes it below `FLOOR_PER_S` (8).
+
+*Calm* also draws only three of every four reactions (`Density::share`), flood or not.
 
 | Choice | Reactions a second in a flood | Roughly on screen |
 | --- | --- | --- |
-| Calm | 8 | 25 |
+| Calm | 6 | 20 |
 | Lively | 15 | 50 |
 | Full (default) | 30 | 90 to 100 |
 

@@ -60,7 +60,7 @@ Rules:
   prose becomes a short link row or one footnote line.
 - **Reactions on the presenter's screen** (owner, 2026-12-28; details in `docs/presenter/REACTIONS.md`): under load, sample
   the incoming reactions; never scale back how one looks (the edge glow is the owner's favourite part). A small session is
-  never sampled. The presenter's one control is *Reactions on screen*: a segmented control, *Calm*, *Lively* or *Full*
+  never sampled, unless the presenter chose *Calm*. The presenter's one control is *Reactions on screen*: a segmented control, *Calm*, *Lively* or *Full*
   (the default). A choice among a few named levels is a segmented control, not a slider.
 - **One primary button per screen**, accent blue. Secondary actions are tinted chips (`lightblue` fill, accent text) or plain
   accent text. The action that ends something is quiet red text at the bottom, never a filled button.
