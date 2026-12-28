@@ -309,9 +309,58 @@ fn notice_is_shown_and_dismissed() {
     assert!(s.notice().is_some(), "a failed create leaves a notice");
     let mut rt = runtime(s, SIZES[0]);
     assert!(has(&rt, "notice-text"));
-    click(&mut rt, "notice-dismiss");
+    // Words, not a button with a fill or an outline; by keyboard too.
+    let dismiss = info(&rt, "notice-dismiss").unwrap();
+    assert!(dismiss.effective_fill.is_none() && dismiss.border_color.is_none());
+    assert_eq!(dismiss.accessible_name.as_deref(), Some("Dismiss"));
+    tab_to(&mut rt, "notice-dismiss");
+    press(&mut rt, Key::Enter);
     assert_eq!(recorded(), vec![Intent::DismissNotice]);
     assert!(!has(&rt, "notice-text"));
+}
+
+/// Between the logo and the status, clear of both, whatever each says.
+#[test]
+fn every_toast_fits_in_the_footer() {
+    let live = session_live();
+    // The longest delay the stream waits.
+    let mut waiting = session_live();
+    for _ in 0..12 {
+        apply(
+            &mut waiting,
+            Intent::Session(Event::StreamEnded { jitter: 1.0 }),
+        );
+    }
+    let all = [
+        (Copied::Code, st::COPIED_CODE),
+        (Copied::Qr, st::COPIED_QR),
+        (Copied::Recap, st::COPIED_RECAP),
+        (Copied::InstallId, st::COPIED_INSTALL_ID),
+        (Copied::Thanks, st::THANKS),
+    ];
+    for size in SIZES {
+        for state in [&State::new(), &live, &waiting] {
+            for (what, words) in all {
+                let mut s = state.clone();
+                apply(&mut s, Intent::Copied(what));
+                let rt = runtime(s, size);
+                assert!(shows(&rt, words));
+                let rect = |key: &str| info(&rt, key).unwrap_or_else(|| panic!("{key}")).rect;
+                let (logo, emoji) = (rect("footer-logo"), rect("toast-emoji"));
+                let (said, status) = (rect("toast-words"), rect("pill"));
+                assert!(
+                    logo[0] + logo[2] + 4.0 <= emoji[0]
+                        && emoji[0] + emoji[2] < said[0]
+                        && said[0] + said[2] + 4.0 <= status[0],
+                    "{words} at {size:?}: {logo:?} {emoji:?} {said:?} {status:?}"
+                );
+                let group = rect("pill-group");
+                assert!(group[0] + group[2] <= size.0, "the status keeps its place");
+                let bar = rect("footer");
+                assert!(said[1] >= bar[1] && said[1] + said[3] <= size.1);
+            }
+        }
+    }
 }
 
 #[test]
@@ -824,7 +873,7 @@ fn the_question_has_the_agreed_words() {
         "Features you use, errors, app and system version",
         "A random ID for this installation, linked to the sessions you start and their statistics",
         "Never names, session codes or anything you type",
-        "Stored in the EU by PostHog. Change your mind any time in Settings.",
+        "Stored in the EU, never sold or used for ads. Change your mind any time in Settings.",
         "Privacy policy",
         "No, thanks",
         "Yes, share",

@@ -127,9 +127,13 @@ pub const COPIED_RECAP: &str = "Summary copied";
 pub const COPIED_QR: &str = "QR code copied";
 /// Notice after the installation ID was copied.
 pub const COPIED_INSTALL_ID: &str = "ID copied";
-/// Notice after a yes to the question about usage data, and the emoji drawn after it.
+/// The emoji drawn beside the four above.
+pub const COPIED_EMOJI: &str = "\u{1F4CB}";
+/// Notice after a yes to the question about usage data, and its emoji.
 pub const THANKS: &str = "Thanks";
 pub const THANKS_EMOJI: &str = "\u{1F64C}";
+/// The emoji beside a message that something went wrong.
+pub const NOTICE_EMOJI: &str = "\u{1F615}";
 
 /// The production site; a QA or local build replaces it with its backend's.
 pub const SITE_URL: &str = "https://www.plodo.io";
@@ -214,7 +218,7 @@ pub const QUESTION_ROWS: [(&str, &str); 3] = [
     ),
 ];
 pub const QUESTION_FOOTNOTE: &str =
-    "Stored in the EU by PostHog. Change your mind any time in Settings.";
+    "Stored in the EU, never sold or used for ads. Change your mind any time in Settings.";
 pub const QUESTION_NO: &str = "No, thanks";
 pub const QUESTION_YES: &str = "Yes, share";
 /// Tooltips of the two answers. The wording is ours.

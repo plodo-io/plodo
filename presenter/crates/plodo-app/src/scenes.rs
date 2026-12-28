@@ -38,6 +38,8 @@ pub const SCENES: &[Scene] = &[
     ("tour-4", tour_4),
     ("question", question),
     ("question-thanks", question_thanks),
+    ("session-copied", session_copied),
+    ("setup-error", setup_error),
     ("settings-sharing", settings_sharing),
 ];
 
@@ -96,6 +98,25 @@ fn question(s: &mut State) {
     apply(s, Intent::Restore(Restored::default()));
     apply(s, Intent::RevealTour);
     apply(s, Intent::SkipTour);
+}
+
+/// The session code has just been copied.
+fn session_copied(s: &mut State) {
+    session_waiting(s);
+    apply(s, Intent::CopySessionId);
+}
+
+/// The session could not be created.
+fn setup_error(s: &mut State) {
+    setup_3(s);
+    apply(s, Intent::Start);
+    apply(
+        s,
+        Intent::Session(Event::CreateFailed {
+            title: None,
+            status: None,
+        }),
+    );
 }
 
 /// Right after a yes to the question.
@@ -329,6 +350,8 @@ mod tests {
         assert!(pose("overlay-burst").celebrate);
         assert!(pose("question").asking());
         assert!(pose("question-thanks").copied().is_some());
+        assert!(pose("session-copied").copied().is_some());
+        assert!(pose("setup-error").notice().is_some());
     }
 
     /// The store screenshots are rendered from these scenes: what the build left out must stay out.
