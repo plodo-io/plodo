@@ -226,11 +226,8 @@ Site first: `presenter/ci/check-site.sh` must pass before you upload a package b
    rather than removed from sale, find out first whether its bundle id can be used again. Note the record's numeric *Apple ID* (*App Information*).
 2. **Certificates, profile, API key and secrets**: [Apple signing, once](#apple-signing-once). It fills the environment
    `mac-app-store` (limited to `master`, with you as the reviewer).
-3. **Export compliance.** The app carries its own TLS cryptography (`rustls` with AWS-LC), not only Apple's. Apple's
-   [table](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption/)
-   asks for a French encryption declaration for that if the app is sold in France. Info.plist therefore says nothing
-   (`ITSAppUsesNonExemptEncryption` is not set) and App Store Connect asks for each build. It is your declaration to make: upload
-   the French one, leave France out of the availability, or have the Mac version use Apple's TLS (a code change).
+3. **Export compliance.** App Store Connect asks for each build, and the answer is yours. Info.plist leaves
+   `ITSAppUsesNonExemptEncryption` unset on purpose (a test checks it): do not set it.
 4. Turn on the upload: `gh variable set MAC_STORE_PUBLISH --repo plodo-io/plodo --body true`. With the variable set and a secret
    missing, the job says so and uploads nothing. It also needs the variable `MAC_STORE_APPLE_ID`, which the setup script of
    step 2 sets.
@@ -335,8 +332,7 @@ rune code.
 
 ### One-time setup (the owner)
 
-You need an Azure subscription of thinkability ApS (the service is billed monthly, see
-[pricing](https://azure.microsoft.com/pricing/details/artifact-signing/); the Basic tier is enough) and the Azure CLI.
+You need an Azure subscription of thinkability ApS and the Azure CLI.
 
 1. The provider, a resource group and the account, in an EU region. The account name is global, 3 to 24 letters and digits.
 
