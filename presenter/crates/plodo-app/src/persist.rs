@@ -451,6 +451,8 @@ impl Saver {
         {
             job.session = None;
             job.talk = None;
+            // It is written after the end's, so it must not take it away again.
+            job.recap.clone_from(&recap);
         }
         g.pending.ended_recap = recap;
         g.pending.ends.push(end);
@@ -1294,6 +1296,30 @@ mod tests {
         assert_eq!(
             read_restored(&dir.files(), store.as_ref(), 0).recap,
             state.recap.map(Box::new)
+        );
+    }
+
+    #[test]
+    fn a_save_still_waiting_does_not_take_the_recap_of_an_end_away() {
+        let dir = TempDir::new("recap-waiting");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let s = saver(&dir, store.clone(), Duration::from_secs(60));
+        let token = jwt(2_000_000_000);
+        let session = session(1);
+        let session = Session {
+            id: "sess-1".into(),
+            ..session
+        };
+        s.submit_talk(Some((session, token.clone())), None, None);
+        let recap = Recap {
+            options: vec![("\u{1F44D}".into(), 1)],
+            timeline: Default::default(),
+        };
+        s.submit_end(PendingEnd::new("sess-1", token), Some(recap.clone()));
+        s.flush();
+        assert_eq!(
+            read_restored(&dir.files(), store.as_ref(), 0).recap,
+            Some(Box::new(recap))
         );
     }
 

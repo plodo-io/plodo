@@ -282,7 +282,8 @@ const NOT_FOUND = () =>
  */
 async function siteFile(request: Request, env: Env): Promise<Response> {
   const res = await env.ASSETS.fetch(request);
-  if (res.status !== 404) return res;
+  // Only a GET or HEAD gets the app's page: a request with a body has used it up on the first look.
+  if (res.status !== 404 || (request.method !== "GET" && request.method !== "HEAD")) return res;
   if (new URL(request.url).pathname.startsWith("/assets/")) return NOT_FOUND();
   return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
 }

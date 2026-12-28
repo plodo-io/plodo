@@ -116,6 +116,20 @@ describe("a file of a build that is not there", () => {
     for (const path of ["/start/ABC-DEF", "/no/such/page"]) expect(await (await get(path)).text()).toContain("the site");
   });
 
+  it("and a request with a body to such an address is not an error", async () => {
+    const consuming = {
+      fetch: async (r: Request) => {
+        await r.text();
+        return new Response(null, { status: 404 });
+      },
+    };
+    const ctx = createExecutionContext();
+    const request = new Request(BASE + "/no/such/page", { method: "POST", body: "x" });
+    const res = await worker.fetch(request, { ...(env as unknown as Env), ASSETS: consuming } as unknown as Env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(404);
+  });
+
   it("and a deploy is deferred for a session that is running", () => {
     expect((config.match(/"code_update_strategy": \{ "mode": "deferred", "max_delay": 43200 \}/g) ?? []).length).toBe(2);
   });
