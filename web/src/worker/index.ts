@@ -1,4 +1,5 @@
 /** The plodo Worker: the REST API, the event stream and the static site. */
+import { appEvents } from "./app-events";
 import { media } from "./media";
 import { appLatest } from "./app";
 import { preflight, withCors } from "./cors";
@@ -14,7 +15,7 @@ import {
   problem,
   validationProblem,
 } from "./problem";
-import { appVersion, requestContext } from "./request-context";
+import { appVersion, installId, requestContext } from "./request-context";
 import { isJsonContentType, parseOptions, parseVote, readJson } from "./validate";
 
 import type { SessionObject } from "./session-object";
@@ -107,7 +108,12 @@ async function createSession(request: Request, env: Env, ctx: ExecutionContext):
   const epoch = crypto.randomUUID();
   const expiresAt = Date.now() + sessionTtlMs(env);
   const lifetime = Math.min(lifetimeSeconds(env), Math.floor(sessionTtlMs(env) / 1000));
-  const origin = { appVersion: appVersion(request), country: requestContext(request).country };
+  const origin = {
+    appVersion: appVersion(request),
+    country: requestContext(request).country,
+    // Sent only by an app whose user shares usage data.
+    install: installId(request.headers.get("x-install-id")),
+  };
   for (let attempt = 0; attempt < 6; attempt++) {
     const sessionId = generateSessionId();
     const r = await stubFor(env, sessionId).create({ sessionId, hostId, options: parsed.value, epoch, expiresAt, ...origin });
@@ -159,13 +165,26 @@ async function castVote(request: Request, env: Env, sessionId: string): Promise<
   }
 }
 
-async function endSession(request: Request, env: Env, sessionId: string): Promise<Response> {
+/** The token of the session's presenter, or the answer that refuses the request. */
+async function presenter(request: Request, env: Env, sessionId: string): Promise<Claims | Response> {
   const claims = await authenticate(request, env, bearer(request));
   if (!claims) return unauthorized();
   if (claims.role !== "Host") return empty(403);
-  if (claims.session_id !== sessionId) return forbiddenForSession();
+  return claims.session_id === sessionId ? claims : forbiddenForSession();
+}
+
+async function endSession(request: Request, env: Env, sessionId: string): Promise<Response> {
+  const claims = await presenter(request, env, sessionId);
+  if (claims instanceof Response) return claims;
   const r = await stubFor(env, sessionId).end(claims.epoch);
   return r === "ok" ? empty(200) : forbiddenForSession();
+}
+
+async function forgetInstall(request: Request, env: Env, sessionId: string): Promise<Response> {
+  const claims = await presenter(request, env, sessionId);
+  if (claims instanceof Response) return claims;
+  const r = await stubFor(env, sessionId).forgetInstall(claims.epoch);
+  return r === "ok" ? empty(204) : forbiddenForSession();
 }
 
 async function sessionStream(request: Request, env: Env): Promise<Response> {
@@ -206,6 +225,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (id === null) return empty(404);
     return m === "POST" ? joinSession(request, env, ctx, id) : empty(405, { Allow: "POST" });
   }
+  g = /^\/v1\/sessions\/([^/]+)\/install$/.exec(path);
+  if (g) {
+    const id = segment(g[1]);
+    if (id === null) return empty(404);
+    return m === "DELETE" ? forgetInstall(request, env, id) : empty(405, { Allow: "DELETE" });
+  }
   g = /^\/v1\/sessions\/([^/]+)\/votes$/.exec(path);
   if (g) {
     const id = segment(g[1]);
@@ -220,6 +245,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (m !== "GET") return empty(405, { Allow: "GET" });
     latestRequested(request, env, ctx);
     return appLatest(env, ctx);
+  }
+
+  if (path === "/v1/app/events") {
+    if (m !== "POST") return empty(405, { Allow: "POST" });
+    if (!(await env.RL_EVENTS.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
+    return appEvents(request, env, ctx);
   }
 
   if (path.startsWith("/v1/")) return empty(404);

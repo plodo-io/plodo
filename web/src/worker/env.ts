@@ -9,6 +9,7 @@ export interface Env {
   RL_JOIN: RateLimit;
   RL_JOIN_MISS: RateLimit;
   RL_STREAM: RateLimit;
+  RL_EVENTS: RateLimit;
   WEB_ORIGIN: string;
   CORS_ORIGINS: string;
   RELEASE_REPO: string;

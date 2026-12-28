@@ -57,20 +57,25 @@ export function createClient(env: { POSTHOG_TOKEN?: string; POSTHOG_HOST?: strin
   return client;
 }
 
-/** One event from a Worker request, sent after the response. Never throws, never rejects. */
-export function sendNow(
-  env: Env,
-  ctx: ExecutionContext,
-  event: { distinctId: string; event: string; properties: Record<string, unknown>; uuid?: string; timestamp?: Date },
-): void {
+type Event = { distinctId: string; event: string; properties: Record<string, unknown>; uuid?: string; timestamp?: Date };
+
+/** The events of a Worker request, sent together after the response. Never throws, never rejects. */
+export function sendBatch(env: Env, ctx: ExecutionContext, events: Event[]): void {
   try {
-    const client = createClient(env, { flushAt: 1, flushInterval: 0 });
+    if (!events.length) return;
+    // One request: the batch is full, and so sent, at the last event.
+    const client = createClient(env, { flushAt: events.length, flushInterval: 0 });
     if (!client) return;
-    client.capture(event);
+    for (const event of events) client.capture(event);
     ctx.waitUntil(client.shutdown().catch(() => {}));
   } catch {
     // Analytics must not fail a request.
   }
+}
+
+/** One event from a Worker request. */
+export function sendNow(env: Env, ctx: ExecutionContext, event: Event): void {
+  sendBatch(env, ctx, [event]);
 }
 
 const REACTIONS = ["👍", "❤️", "👏", "🎉", "😂", "🤯", "🤔", "👎"];

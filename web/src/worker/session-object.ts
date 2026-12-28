@@ -127,6 +127,7 @@ export class SessionObject extends DurableObject<Env> {
     expiresAt: number;
     appVersion?: string;
     country?: string;
+    install?: string;
   }): Promise<CreateResult> {
     if (this.live()) return "exists";
     this.ensure();
@@ -144,7 +145,8 @@ export class SessionObject extends DurableObject<Env> {
     });
     await this.ctx.storage.setAlarm(Math.min(now + this.unactivatedMs(), args.expiresAt));
     this.cached = { options: args.options, epoch: args.epoch, createdAt: now, expiresAt: args.expiresAt, activated: false };
-    this.analytics.create({ options: args.options, appVersion: args.appVersion, country: args.country });
+    const { options, appVersion, country, install } = args;
+    this.analytics.create({ options, appVersion, country, install });
     return "created";
   }
 
@@ -176,6 +178,14 @@ export class SessionObject extends DurableObject<Env> {
     const s = this.live();
     if (s && s.epoch !== epoch) return "wrongEpoch";
     await this.terminateAll("host");
+    return "ok";
+  }
+
+  /** Removes the presenter's install ID, when they switch sharing off during a session. */
+  async forgetInstall(epoch: string): Promise<EndResult> {
+    const s = this.live();
+    if (s && s.epoch !== epoch) return "wrongEpoch";
+    this.analytics.forgetInstall();
     return "ok";
   }
 

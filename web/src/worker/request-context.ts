@@ -77,8 +77,19 @@ export function requestContext(request: Request): RequestContext {
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as RequestContext;
 }
 
-/** The presenter app's version, from the header it sends with every request. Every part has a limited length. */
+/** `value` if it is a version of the presenter app. Every part has a limited length. */
+export function version(value: unknown): string | undefined {
+  return typeof value === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}(-(alpha|beta|rc|dev|nightly)(\.\d{1,8}){0,3})?$/.test(value) ? value : undefined;
+}
+
+/** The presenter app's version, from the header it sends with every request. */
 export function appVersion(request: Request): string | undefined {
-  const version = request.headers.get("x-app-version");
-  return version !== null && /^\d{1,5}\.\d{1,5}\.\d{1,5}(-(alpha|beta|rc|dev|nightly)(\.\d{1,8}){0,3})?$/.test(version) ? version : undefined;
+  return version(request.headers.get("x-app-version"));
+}
+
+/** `value` in lower case if it is a UUID: the random ID of an installation that shares usage data. */
+export function installId(value: unknown): string | undefined {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    ? value.toLowerCase()
+    : undefined;
 }

@@ -2,7 +2,7 @@
 
 What the server records, why, and how to stop it. The events go to **PostHog Cloud EU** (Germany), kept one year (the free plan; a paid plan defaults to two, so change the privacy policy first). Without the
 `POSTHOG_TOKEN` secret nothing is sent. The design is in `../superpowers/specs/2026-12-27-usage-analytics-design.md`; where it and
-the code differ, the code and this file are right. The presenter app records nothing; that would need consent (issue #110).
+the code differ, the code and this file are right. The presenter app sends events only after a yes (issue #110): see "App events".
 
 ## Events
 
@@ -37,11 +37,19 @@ get a new random id each time, so "unique users" on them means nothing. The nigh
 
 `emoji` and `emojis` are one of 👍 ❤️ 👏 🎉 😂 🤯 🤔 👎, else `other`.
 
+## App events (only after a yes)
+`POST /v1/app/events` passes on the events of the catalogue (`../superpowers/specs/2026-12-28-usage-events.md`, "App"). The distinct
+id is the install ID, no person profile is made, and `app_version`, `os`, `os_version`, `channel` and `$geoip_country_code` (from
+Cloudflare) go with each. The IP address and browser string are not passed on. With a yes, `session_created`, `session_started` and
+`session_ended` carry the same ID as `install`. When sharing is switched off during a session, the app has the ID removed from it
+(`DELETE /v1/sessions/{code}/install`): events recorded after that carry none; those recorded before keep it. Anyone can post to the address, so the figures can hold made-up events
+(`SECURITY.md`).
+
 ## Never sent
 A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). No field asks for a name; the one free text is what a campaign tag in a
 link says (`utm_*`: up to 40 letters, digits, `_`, `.` or `-`), so put no names in campaign links. The IP address and
 the browser string only on the three visitor events (`$pageview`, `download_click`, `video_played`), never on another. This is about events: Cloudflare's own request logs (7 days) and HTTP analytics (about a
-month) can hold the IP address, the browser string and addresses with session codes. A campaign tag (`utm_*`) shaped like a session code is dropped, which includes real names such as `may-day`.
+month) can hold the IP address, the browser string, addresses with session codes and request headers such as the app's install ID. A campaign tag (`utm_*`) shaped like a session code is dropped, which includes real names such as `may-day`.
 
 ## Counting visitors
 No cookie, nothing stored in the browser. For the visitor events the Worker passes the IP address and the browser string to PostHog
@@ -51,7 +59,7 @@ without an IP address or a browser string is not counted. For this, the pages go
 answers, and the download buttons go through `/go/*`.
 
 ## Legitimate-interest assessment
-A judgement, not legal advice.
+A judgement, not legal advice. It covers what is recorded without consent, not the app events above or the `install` property.
 
 - **Purpose:** to see whether plodo is succeeding and how to improve it: product use, business events and website traffic.
 - **Necessity:** the events are recorded from requests the server answers anyway. No new request header or cookie, and nothing stored in the browser. Totals cannot

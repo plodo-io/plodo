@@ -39,9 +39,11 @@ would show its start page instead of joining.
 | `POST /v1/sessions/{code}/audience` | anyone with a code | Answers the options and an Audience token. Stores nothing. |
 | `POST /v1/sessions/{code}/votes` | Audience token | One vote (one of the options). 429 over the per-member or per-session rate. |
 | `DELETE /v1/sessions/{code}` | Host token | Ends the session; open streams get `terminate` first. |
+| `DELETE /v1/sessions/{code}/install` | Host token | Removes the presenter's install ID from the running session, when sharing is switched off. `204`, also when there is nothing to remove. |
 | `GET /session-stream` | Host token (header) | Server-sent events: `vote` frames, `terminate`, keepalive comments. |
 | `GET /go/macos`, `GET /go/windows` | anyone | `302` to the newest release's file for that system, else to the releases page. |
 | `GET /v1/app/latest` | anyone | Download links of the newest presenter release (`downloads.json` of the GitHub release), cached 60 s. |
+| `POST /v1/app/events` | anyone | Usage events of a presenter app whose user said yes: at most 16 KB and 50 events. Unlisted names, properties and values are dropped. `204`, `400` for a malformed envelope, `429` over the limit. |
 | `GET /health` | anyone | `Healthy`. |
 
 Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and what each failure looks like are in `SECURITY.md`.
@@ -50,7 +52,7 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 
 - **Identity**: `idFromName(code)`. A code is `XXX-XXX` from 34 characters (no 0, no O) by rejection sampling on `crypto.getRandomValues`.
 - **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected), one row for usage analytics (a random
-  id, a secret for participant numbers, when created and started) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
+  id, a secret for participant numbers, when created and started, and the presenter's install ID if they share usage data) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
 - **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 15 minutes if the presenter never opens the
   stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
 - **Streams**: a stream is a streaming response; each one counts its waiting writes and is cut when they pile up, and is cut when the
@@ -63,8 +65,10 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 What is recorded, why, and how to stop it: `ANALYTICS.md`. Events go to **PostHog Cloud EU**. Without the `POSTHOG_TOKEN` secret
 nothing is sent. Sending runs after the response and never changes it.
 
-- **`plodo-web`** builds the events (`src/worker/{analytics,request-context,site-events,session-analytics}.ts`). Site events are sent
-  one by one after the response. A session object keeps one `posthog-node` client, which sends a batch every 10 seconds or 200 events.
+- **`plodo-web`** builds the events (`src/worker/{analytics,request-context,site-events,session-analytics,app-events}.ts`). Site events are sent
+  one by one after the response. A session object keeps one `posthog-node` client, which sends a batch every 10 seconds or 200 events. The app's events (`POST /v1/app/events`)
+  are passed on as one batch after the response. The app sends its install ID with `POST /v1/sessions` (`X-Install-Id`)
+  and takes it back with `DELETE /v1/sessions/{code}/install`.
 - **`plodo-collector`** (`collector/wrangler.json`, `src/collector`) has a cron trigger (00:10 and 00:40 UTC) and no route. It sends
   GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding, which reads the whole account.
 

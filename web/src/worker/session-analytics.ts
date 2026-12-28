@@ -16,6 +16,8 @@ interface Row {
   salt: string;
   createdAt: number;
   startedAt: number | null;
+  /** The presenter's install ID, if they share usage data. Rows from before this column have none. */
+  install?: string;
 }
 
 const secondsSince = (at: number) => Math.round((Date.now() - at) / 1000);
@@ -36,21 +38,37 @@ export class SessionAnalytics {
     private waitUntil: (p: Promise<unknown>) => void,
   ) {}
 
-  create(p: { options: string[]; appVersion?: string; country?: string }): void {
+  create(p: { options: string[]; appVersion?: string; country?: string; install?: string }): void {
     this.safely(() => {
       // The same object serves a code that is given out again.
       this.isEnded = false;
       this.row = undefined;
       this.reactions = this.reactionsDropped = this.votesRefused = 0;
-      this.sql.exec("CREATE TABLE IF NOT EXISTS analytics (id TEXT, salt TEXT, created_at INTEGER, started_at INTEGER)");
-      this.sql.exec("INSERT INTO analytics (id, salt, created_at) VALUES (?, ?, ?)", randomUUID(), randomUUID(), Date.now());
+      this.sql.exec("CREATE TABLE IF NOT EXISTS analytics (id TEXT, salt TEXT, created_at INTEGER, started_at INTEGER, install TEXT)");
+      this.sql.exec(
+        "INSERT INTO analytics (id, salt, created_at, install) VALUES (?, ?, ?, ?)",
+        randomUUID(),
+        randomUUID(),
+        Date.now(),
+        p.install ?? null,
+      );
       this.capture("session_created", {
         option_count: p.options.length,
         emojis: [...new Set(p.options.map(emojiDim))],
         app_version: p.appVersion,
         country: p.country,
+        install: p.install,
       });
     });
+  }
+
+  /** The presenter switched sharing off: no later event carries the ID. A failed write throws, so that nobody is told it is gone. */
+  forgetInstall(): void {
+    const row = this.live();
+    // Without one there is nothing stored (and, in an old table, no column).
+    if (!row?.install) return;
+    this.sql.exec("UPDATE analytics SET install = NULL");
+    row.install = undefined;
   }
 
   /** The presenter's stream is open. */
@@ -61,7 +79,7 @@ export class SessionAnalytics {
       if (row.startedAt !== null) return this.capture("session_reconnected");
       row.startedAt = Date.now();
       this.sql.exec("UPDATE analytics SET started_at = ?", row.startedAt);
-      this.capture("session_started", { seconds_since_created: secondsSince(row.createdAt) });
+      this.capture("session_started", { seconds_since_created: secondsSince(row.createdAt), install: row.install });
     });
   }
 
@@ -105,6 +123,7 @@ export class SessionAnalytics {
           duration_seconds: secondsSince(row.startedAt),
           votes_refused: this.votesRefused,
           reactions_dropped: this.reactionsDropped,
+          install: row.install,
         });
       }
     });
@@ -122,9 +141,16 @@ export class SessionAnalytics {
     if (this.isEnded) return null;
     if (this.row === undefined) {
       try {
-        const r = [...this.sql.exec("SELECT id, salt, created_at, started_at FROM analytics LIMIT 1")][0];
+        // `*`: a table from before the install column must still be read.
+        const r = [...this.sql.exec("SELECT * FROM analytics LIMIT 1")][0];
         this.row = r
-          ? { id: r.id as string, salt: r.salt as string, createdAt: r.created_at as number, startedAt: r.started_at as number | null }
+          ? {
+              id: r.id as string,
+              salt: r.salt as string,
+              createdAt: r.created_at as number,
+              startedAt: r.started_at as number | null,
+              install: (r.install as string | null | undefined) ?? undefined,
+            }
           : null;
       } catch {
         this.row = null;
