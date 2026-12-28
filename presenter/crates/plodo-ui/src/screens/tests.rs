@@ -319,6 +319,104 @@ fn notice_is_shown_and_dismissed() {
     assert!(!has(&rt, "notice-text"));
 }
 
+/// `runtime` with the motion on.
+fn moving(state: State, size: (f32, f32)) -> Runtime<State> {
+    forget();
+    let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
+    rt.set_system_reduced_motion(false);
+    rt.frame(0.0);
+    rt
+}
+
+#[test]
+fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
+    let size = SIZES[0];
+    let mut rt = moving(session_live(), size);
+    let before: Vec<_> = ["session-group-copy", "footer", "session-end"]
+        .map(|k| info(&rt, k).unwrap().rect)
+        .into();
+    assert!(!has(&rt, "toast-glow"));
+    click(&mut rt, "session-group-copy");
+    rt.settle_all();
+    rt.frame(2.0);
+    let glow = info(&rt, "toast-glow").expect("the glow");
+    assert_eq!(
+        [glow.rect[0], glow.rect[2], glow.rect[1] + glow.rect[3]],
+        [0.0, size.0, size.1]
+    );
+    assert!(!glow.focusable);
+    let after: Vec<_> = ["session-group-copy", "footer", "session-end"]
+        .map(|k| info(&rt, k).unwrap().rect)
+        .into();
+    assert_eq!(before, after, "nothing moves");
+    // What stands in it can still be pressed.
+    click(&mut rt, "pill-reconnect");
+    assert_eq!(recorded().last(), Some(&Intent::Reconnect));
+    apply(&mut rt.state, Intent::CopyExpired);
+    rt.invalidate();
+    rt.frame(3.0);
+    assert!(!has(&rt, "toast-glow"), "it leaves with the toast");
+}
+
+#[test]
+fn no_glow_with_reduced_motion_or_transparency_but_the_toast_is_there() {
+    let mut s = session_live();
+    apply(&mut s, Intent::CopySessionId);
+    let rt = runtime(s, SIZES[0]);
+    assert!(shows(&rt, st::COPIED_CODE) && !has(&rt, "toast-glow"));
+    // Nor with reduced transparency.
+    let mut s = session_live();
+    apply(&mut s, Intent::CopySessionId);
+    let mut rt = moving(s, SIZES[0]);
+    assert!(has(&rt, "toast-glow"));
+    rt.set_system_reduced_transparency(true);
+    rt.invalidate();
+    rt.frame(1.0);
+    rt.settle_all();
+    rt.frame(3.0);
+    assert!(shows(&rt, st::COPIED_CODE) && !has(&rt, "toast-glow"));
+}
+
+/// The words of the footer on the brightest part of the glow at their height, over the window's own colour.
+#[test]
+fn footer_words_are_readable_in_the_glow() {
+    use crate::theme::{Rgba, T, set_dark};
+    let luminance = |c: [f32; 3]| {
+        let lin = c.map(|v| {
+            let v = v / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    };
+    let rgb = |c: Rgba| [c.r, c.g, c.b].map(f32::from);
+    for what in [Copied::Code, Copied::Thanks] {
+        let band = super::glow_band(super::toast_says(what).0);
+        let (width, height) = band.size();
+        for dark in [false, true] {
+            set_dark(dark);
+            let (window, words) = (rgb(T.colors.bg.resolved()), rgb(T.colors.text.resolved()));
+            for (i, p) in band.rgba().as_chunks::<4>().0.iter().enumerate() {
+                // The words are 9 to 31 points above the edge.
+                let row = i as u32 / width;
+                let up = (height - 1 - row) as f32 / height as f32 * super::GLOW_DEPTH;
+                if !(9.0..=31.0).contains(&up) {
+                    continue;
+                }
+                let a = f32::from(p[3]) / 255.0;
+                let under: [f32; 3] =
+                    std::array::from_fn(|k| f32::from(p[k]) * a + window[k] * (1.0 - a));
+                let (x, y) = (luminance(under) + 0.05, luminance(words) + 0.05);
+                assert!(x.max(y) / x.min(y) >= 4.5, "dark {dark}: {under:?}");
+            }
+        }
+    }
+    set_dark(false);
+}
+
 /// Between the logo and the status, clear of both, whatever each says.
 #[test]
 fn every_toast_fits_in_the_footer() {

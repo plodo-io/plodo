@@ -6,9 +6,11 @@
 use std::cell::Cell;
 
 use plodo_core::app::{Copied, Intent, Link, Route, State, display, strings};
+use plodo_core::layout::glow_rgb;
 use rune::tok::TextStyle;
 use rune::{
-    Color, Cx, El, LiveRegion, ScrollSpec, Spring, SpringPair, Transition, Tx, col, el, row, text,
+    Color, Cx, El, LiveRegion, Pixels, ScrollSpec, Spring, SpringPair, SurfaceFit, Transition, Tx,
+    col, el, row, text,
 };
 
 use crate::components::emoji::decoration;
@@ -19,6 +21,7 @@ use crate::components::pill::status_pill;
 use crate::components::select::select_with;
 use crate::components::tabs::{self, Tab, tab_bar};
 use crate::fonts::{self, Role};
+use crate::overlay::glow::{self, Side};
 use crate::theme::{T, rem};
 
 pub mod recap;
@@ -246,6 +249,56 @@ pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
 /// Size of the emoji of a toast and of the notice line.
 const TOAST_EMOJI: f32 = rem(1.25);
 
+/// How far the glow under a toast reaches up from the bottom edge: a little past the footer.
+const GLOW_DEPTH: f32 = 88.0;
+
+/// The emoji and the words of a toast.
+fn toast_says(what: Copied) -> (&'static str, &'static str) {
+    match what {
+        Copied::Code => (strings::COPIED_EMOJI, strings::COPIED_CODE),
+        Copied::Qr => (strings::COPIED_EMOJI, strings::COPIED_QR),
+        Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
+        Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
+        Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
+    }
+}
+
+/// Bands made so far, by colour.
+type Bands = Vec<((u8, u8, u8), Pixels)>;
+
+/// The band of the glow in the colour of `emoji`: the overlay's own edge glow, along the whole bottom edge.
+fn glow_band(emoji: &str) -> Pixels {
+    thread_local! {
+        static BANDS: std::cell::RefCell<Bands> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let rgb = glow_rgb(emoji);
+    BANDS.with(|b| {
+        let mut bands = b.borrow_mut();
+        if let Some((_, band)) = bands.iter().find(|(c, _)| *c == rgb) {
+            return band.clone();
+        }
+        let band = glow::band(&[rgb], Side::Bottom, glow::RIM, glow::BLOOM);
+        bands.push((rgb, band.clone()));
+        band
+    })
+}
+
+/// The light at the window's bottom edge while a toast is up, behind the footer: a reaction glows where it comes in, here as
+/// over the slides. It is only light: nothing to press, and it moves nothing.
+fn toast_glow(what: Copied) -> El {
+    el().key("toast-glow")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .w_full()
+        .h(GLOW_DEPTH)
+        .inert()
+        .a11y_hidden()
+        .pixels_fit(&glow_band(toast_says(what).0), SurfaceFit::Stretch)
+        .transition(Transition::opacity().springs(SpringPair::new(
+            Spring::new(0.5, 0.0),
+            Spring::new(0.7, 0.0),
+        )))
+}
+
 /// A toast is a reaction: an emoji that rises into the footer with a few quiet words beside it, says what went to the
 /// clipboard (or thanks), and floats off. No fill and no border: it is nothing to press. The container is always mounted, so
 /// that assistive technology announces the words when they appear.
@@ -254,13 +307,7 @@ fn toast(shown: Option<(Copied, u32)>) -> El {
     let Some((what, n)) = shown else {
         return slot;
     };
-    let (picture, words) = match what {
-        Copied::Code => (strings::COPIED_EMOJI, strings::COPIED_CODE),
-        Copied::Qr => (strings::COPIED_EMOJI, strings::COPIED_QR),
-        Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
-        Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
-        Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
-    };
+    let (picture, words) = toast_says(what);
     let bouncy = Spring::new(0.55, 0.45);
     let picture = decoration(picture, TOAST_EMOJI).map(|e| {
         e.key("toast-emoji").transition(
@@ -284,8 +331,8 @@ fn toast(shown: Option<(Copied, u32)>) -> El {
                 text(words)
                     .key("toast-words")
                     .font(fonts::style(Role::Body))
-                    // The lightest grey that is still easy to read on the window.
-                    .color(T.colors.placeholder.color())
+                    // Not a grey: it stands in the glow.
+                    .color(T.colors.text.color())
                     .nowrap(),
             ),
     )
@@ -417,9 +464,20 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .child(notice(s, dispatch))
                 .child(screen),
         );
+    // As over the slides, there is no glow with reduced motion; and none with reduced transparency.
+    let glowing = s
+        .copied()
+        .filter(|_| !reduced && !cx.is_reduced_motion())
+        .map(|(what, _)| what);
     let pill = status_pill(
         "pill",
         s.pill(),
+        // The muted grey is too light on the glow.
+        if glowing.is_some() {
+            T.colors.text.color()
+        } else {
+            T.colors.muted.color()
+        },
         // `has-text-primary` (`SessionHealth.vue:9`).
         icon(Icons::Undo, ICON_PX, T.colors.primary.color()),
         go(dispatch, Intent::Reconnect),
@@ -456,6 +514,8 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     if let Some(veil) = glass::veil(reduced) {
         window = window.child(veil);
     }
+    // Before the bars and the content: it shines from behind them.
+    window = window.children(glowing.map(toast_glow));
     let mut window = window.child(bar_top).child(content).child(bar_bottom);
     for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
         window = window.child(overlay);
