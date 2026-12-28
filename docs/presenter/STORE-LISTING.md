@@ -54,7 +54,9 @@ This is what is on the App Store Connect record (entered 2026-12-27). Name `plod
 - **Keywords** (100 at most, no third-party product names): audience,emoji,feedback,presentation,slides,live,reaction,talk,speaker,meeting,event,overlay,qr
 - **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/privacy
 
-**Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle):
+**Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle).
+**Owner enters before release:** `reactions are not stored` is now `reactions are recorded without names`. The sentence after it, on how long
+session codes, request logs and usage statistics are kept, is new too. App Store Connect still has the old wording.
 
 ```text
 A good talk is something you and your audience share. plodo helps you create that connection.
@@ -80,16 +82,17 @@ Let the reactions rise from the bottom right, the bottom left, the full width or
 WHERE IT CAME FROM
 plodo was first built in 2019. When talks moved online, it became hard to feel any connection with the people on the other end. plodo was made to bring some of it back, and today it is just as much at home in the room.
 
-plodo is free and open source. It has no accounts and no ads, and reactions are not stored. Session codes and request logs are kept briefly.
+plodo is free and open source. It has no accounts and no ads, and reactions are recorded without names. Session codes and request logs are kept for about a month, and usage statistics without names for a year.
 
 Contact: hello@thinkability.dk
 ```
 
 Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. 
 **App Privacy, as the owner published it (2026-12-27).** Four data types, each *linked to the user's identity* and used for *App
-Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data. This is wider than
-what the service does today (request logs, 7 days), and leaves room for usage totals. The privacy policy does not mention
-analytics yet: update it when usage totals ship.
+Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data.
+**Owner enters before release:** add **Coarse Location** (the country, used for *Analytics*): the server records usage, with the
+country, as the privacy policy says (`../web/ANALYTICS.md`). Whether Coarse Location is "linked to the user's identity" is
+the owner's decision: the records have no account or lasting identifier, so "not linked" looks defensible.
 
 ### Notes for App Review
 

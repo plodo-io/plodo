@@ -1,6 +1,7 @@
 # plodo web: architecture
 
-One npm package, `web/`, one Vite config, one `wrangler.jsonc`, one deploy. Vite builds the Vue 3 client into static assets and the
+One npm package, `web/`. The site and the service are one Vite config, one `wrangler.jsonc`, one deploy (the usage collector is a second, small
+Worker: see "Usage analytics"). Vite builds the Vue 3 client into static assets and the
 Worker (`src/worker`) through `@cloudflare/vite-plugin` (pinned to 1.x). The Worker serves `/v1/*`, `/session-stream` and `/health`;
 everything else is a static asset with single-page-app fallback. One Durable Object class, `SessionObject` (SQLite-backed), one
 instance per session code.
@@ -48,14 +49,24 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 ## The session object
 
 - **Identity**: `idFromName(code)`. A code is `XXX-XXX` from 34 characters (no 0, no O) by rejection sampling on `crypto.getRandomValues`.
-- **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected) and, in memory, the open streams
-  and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
+- **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected), one row for usage analytics (a random
+  id, a secret for participant numbers, when created and started) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
 - **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 15 minutes if the presenter never opens the
   stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
 - **Streams**: a stream is a streaming response; each one counts its waiting writes and is cut when they pile up, and is cut when the
   token it was opened with expires (60 hours). The presenter reconnects and, with an expired token, ends the session on its side.
 - **Order guarantees**: `terminate` is on every open stream before `DELETE` answers; a stream for an ended session gets `terminate`
   and closes instead of staying silent.
+
+## Usage analytics
+
+What is recorded, why, and how to stop it: `ANALYTICS.md`. Events go to **PostHog Cloud EU**. Without the `POSTHOG_TOKEN` secret
+nothing is sent. Sending runs after the response and never changes it.
+
+- **`plodo-web`** builds the events (`src/worker/{analytics,request-context,site-events,session-analytics}.ts`). Site events are sent
+  one by one after the response. A session object keeps one `posthog-node` client, which sends a batch every 10 seconds or 200 events.
+- **`plodo-collector`** (`collector/wrangler.json`, `src/collector`) has a cron trigger (00:10 and 00:40 UTC) and no route. It sends
+  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding, which reads the whole account.
 
 ## Cost model
 
@@ -81,6 +92,10 @@ minutes and an abandoned session costs one alarm request when it is deleted.
 **A forgotten presenter** (the app left running) holds its stream until the token expires, 60 hours: at most 27,000 GB-s, about 7% of a
 month's allowance, then the server cuts the stream and the app is refused. The 30-day session lifetime is a storage bound, not a
 streaming one.
+
+**PostHog**: 1,000,000 events a month free; past that it stops taking events (with no payment card, or a billing limit of 0), and the
+service goes on. The talk above is about 3,000 events (500 page loads, 500 joins, 2,000 reactions; derived, not measured). At most
+20,000 reactions are recorded per session. The collector's two runs a day are about 60 invocations a month.
 
 Set a billing alert in Cloudflare. The expected cost at the expected load is the plan's $5 a month.
 

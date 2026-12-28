@@ -39,7 +39,7 @@ const items = [
   },
   {
     title: "What happens to the data?",
-    text: "There are no accounts and no tracking. The service passes each reaction on to the presenter's app and does not store it, or who is in the audience. The <a href='/privacy'>privacy policy</a> has the details.",
+    text: "There are no accounts. The service passes each reaction on to the presenter's app and records how plodo is used, without names. The <a href='/privacy'>privacy policy</a> has the details.",
   },
   {
     title: "What does it cost?",
