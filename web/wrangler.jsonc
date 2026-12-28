@@ -8,14 +8,21 @@
   "observability": { "enabled": true, "head_sampling_rate": 1 },
   "assets": {
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // "none": a file that is not there is asked of the Worker, which answers a page address with index.html and a missing
+    // /assets/* file with a 404 that is not kept. With the platform's own single page app fallback the page itself came back for
+    // a missing script, under the "immutable" header of public/_headers.
+    "not_found_handling": "none",
     "html_handling": "auto-trailing-slash",
     // /media/*: the Worker cuts byte ranges out of these files (src/worker/media.ts); static assets alone do not.
     // The pages (plain addresses, src/client/router) go through the Worker too, and so do the download links (/go/*).
     "run_worker_first": ["/v1/*", "/session-stream", "/health", "/js/*", "/css/*", "/media/*", "/", "/privacy", "/privacy/", "/terms", "/terms/", "/start", "/start/*", "/session", "/session/*", "/go/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }]
+    // A deploy does not restart a session that is running: an object with an open stream keeps its code for up to max_delay
+    // seconds (the platform's default is 300), and takes the new code as soon as it is idle. So the Worker and the object must
+    // understand each other across versions (docs/web/ARCHITECTURE.md, "Deploying while sessions run"). Best effort.
+    "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }],
+    "code_update_strategy": { "mode": "deferred", "max_delay": 43200 }
   },
   "ratelimits": [
     { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
@@ -57,7 +64,7 @@
       // QA is kept out of search engines: every request, static files included, goes through the Worker, which says noindex.
       "assets": {
         "binding": "ASSETS",
-        "not_found_handling": "single-page-application",
+        "not_found_handling": "none",
         "html_handling": "auto-trailing-slash",
         "run_worker_first": true
       },
@@ -71,7 +78,10 @@
         "SESSION_TTL_DAYS": "30",
         "UNACTIVATED_MINUTES": "1440"
       },
-      "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }] },
+      "durable_objects": {
+        "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }],
+        "code_update_strategy": { "mode": "deferred", "max_delay": 43200 }
+      },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionObject"] }],
       "ratelimits": [
         { "name": "RL_CREATE", "namespace_id": "2001", "simple": { "limit": 60, "period": 60 } },

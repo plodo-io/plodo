@@ -311,6 +311,7 @@ mod tests {
         let restored = Restored {
             talk: None,
             session_lost: None,
+            recap: None,
             celebrate: false,
             pinned: false,
             layout: plodo_core::layout::Layout::default(),

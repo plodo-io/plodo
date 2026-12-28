@@ -45,6 +45,8 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
   dependency). `web/test/worker/contract-lifecycle.test.ts` tests it. To change the length, change `CODE_LENGTH` in `ids.ts`
   (without the hyphen) and in `code.ts` (with it), and the regexes. User, audience and epoch ids are `crypto.randomUUID`.
 - **Vote limits**: token buckets, O(1) per vote, in memory in the Durable Object.
+- **Audience page**: the token is kept in the tab's session storage, so that a reload stays in the session. It goes when the
+  person leaves, the session is found to have ended or the tab is closed. It only allows votes in that one session.
 - **Presenter**: tokens live in the operating system's credential store and never in the preferences file; every log line passes a mask
   that removes JWTs; TLS verification is on in every build; updates are Ed25519-signed with sequence numbers and the signature mode is
   `Required`. A signed check that fails (network, missing or refused manifest, bad signature, older sequence) is reported as a failure and offers nothing.

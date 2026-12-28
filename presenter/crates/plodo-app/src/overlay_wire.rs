@@ -854,6 +854,7 @@ mod tests {
             let list = infos(&r.displays.borrow());
             let restore = Intent::Restore(plodo_core::app::Restored {
                 session_lost: None,
+                recap: None,
                 tour_seen: true,
                 share: plodo_core::app::Share::No,
                 install: None,

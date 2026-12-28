@@ -21,12 +21,12 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use plodo_api::telemetry::InstallId;
 use plodo_core::app::display::DisplayKey;
-use plodo_core::app::{AppEffect, Intent, Restored, SavedInstallId, Share, State};
+use plodo_core::app::{AppEffect, Intent, Recap, Restored, SavedInstallId, Share, State};
 use plodo_core::jwt;
 use plodo_core::layout::Layout;
 use plodo_core::persist::{
-    CredentialStore, Ending, MemoryStore, PendingEnd, Prefs, SavedTalk, StoreError, clear_session,
-    ending_account, parse_prefs, restore_session, save_session, write_prefs,
+    CredentialStore, Ending, Lost, MemoryStore, PendingEnd, Prefs, SavedTalk, StoreError,
+    clear_session, ending_account, parse_prefs, restore_session, save_session, write_prefs,
 };
 use plodo_core::session::Session;
 use plodo_core::throttle::Density;
@@ -42,7 +42,7 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "celebrate",
     "density",
     "display",
@@ -51,6 +51,7 @@ const KEYS: [&str; 13] = [
     "install",
     "layout",
     "pinned",
+    "recap",
     "session",
     "share",
     "talk",
@@ -59,7 +60,7 @@ const KEYS: [&str; 13] = [
 ];
 /// The members this module writes, `install` last (see [`write_order`]), and `ending` before `session`, so that an end is on
 /// disk before its session leaves it. `window` belongs to a later task and is left alone.
-const OWNED: [&str; 12] = [
+const OWNED: [&str; 13] = [
     "tour_seen",
     "celebrate",
     "density",
@@ -68,6 +69,7 @@ const OWNED: [&str; 12] = [
     "layout",
     "pinned",
     "ending",
+    "recap",
     "session",
     "share",
     "talk",
@@ -303,10 +305,11 @@ struct PrefsJob {
 /// A session with its token, or none.
 type SessionWithToken = Option<(Session, String)>;
 
-/// What `SaveSession` saves: the session with its token, and its talk.
+/// What `SaveSession` saves: the session with its token and its talk, or the recap of the one that ended.
 struct SessionJob {
     session: SessionWithToken,
     talk: Option<SavedTalk>,
+    recap: Option<Recap>,
 }
 
 #[derive(Default)]
@@ -317,6 +320,8 @@ struct Pending {
     session: Option<SessionJob>,
     /// Set by `RememberEnd`.
     ends: Vec<PendingEnd>,
+    /// The recap that came with an end: on disk in the same round as the record, before the session leaves it.
+    ended_recap: Option<Recap>,
     /// Ended sessions that need no more tries.
     settled: Vec<String>,
 }
@@ -397,9 +402,9 @@ impl Saver {
                     saved_at: unix_now(),
                     timeline: state.timeline.clone(),
                 });
-                self.submit_talk(with_token, talk);
+                self.submit_talk(with_token, talk, state.recap.clone());
             }
-            AppEffect::RememberEnd(end) => self.submit_end(end.clone()),
+            AppEffect::RememberEnd(end) => self.submit_end(end.clone(), state.recap.clone()),
             _ => {}
         }
     }
@@ -415,17 +420,26 @@ impl Saver {
 
     /// Queues the session and its token, or the clearing of both.
     pub fn submit_session(&self, session: SessionWithToken) {
-        self.submit_talk(session, None);
+        self.submit_talk(session, None, None);
     }
 
-    fn submit_talk(&self, session: SessionWithToken, talk: Option<SavedTalk>) {
+    fn submit_talk(
+        &self,
+        session: SessionWithToken,
+        talk: Option<SavedTalk>,
+        recap: Option<Recap>,
+    ) {
         let (m, cv) = &*self.shared;
-        lock(m).pending.session = Some(SessionJob { session, talk });
+        lock(m).pending.session = Some(SessionJob {
+            session,
+            talk,
+            recap,
+        });
         cv.notify_all();
     }
 
     /// Queues the record of an ended session, without delay.
-    fn submit_end(&self, end: PendingEnd) {
+    fn submit_end(&self, end: PendingEnd, recap: Option<Recap>) {
         let (m, cv) = &*self.shared;
         let mut g = lock(m);
         // A save of this session that still waits would take the end for a new session with the same code.
@@ -438,6 +452,7 @@ impl Saver {
             job.session = None;
             job.talk = None;
         }
+        g.pending.ended_recap = recap;
         g.pending.ends.push(end);
         g.urgent = true;
         cv.notify_all();
@@ -563,8 +578,13 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: &Pending) {
     if new.share != Share::Yes {
         new.install = None;
     }
+    if job.ended_recap.is_some() {
+        new.recap = job.ended_recap.clone();
+    }
+    // Newer than that: a recap closed, or a new session begun, since the end.
     if let Some(j) = &job.session {
         new.talk = j.talk.clone();
+        new.recap = j.recap.clone();
     }
     for end in &job.ends {
         // Without a store for the token, this run's tries are all there will be.
@@ -696,16 +716,25 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
     });
     let new_installation = missing && !aside;
     let (mut prefs, parsed) = read_prefs(&rp);
+    let mut recap = prefs.recap.take();
     // An ended session never comes back, whatever a crash left in the file.
     if let Some(s) = &prefs.session
         && prefs.ending.iter().any(|x| x.id == s.id)
     {
         prefs.session = None;
     }
+    let saved = prefs.session.clone();
     let (session, session_lost) = match restore_session(&mut prefs, store) {
         Ok(session) => (session, None),
         Err(lost) => (None, Some(lost)),
     };
+    // Gone for good: what was counted is still worth showing.
+    if session_lost == Some(Lost::Gone)
+        && let (Some(s), Some(talk)) = (&saved, &prefs.talk)
+        && talk.session_id == s.id
+    {
+        recap = Recap::of(&s.options, talk.timeline.clone());
+    }
     Restored {
         celebrate: prefs.celebrate,
         pinned: prefs.pinned,
@@ -715,6 +744,7 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         display: prefs.display,
         session,
         talk: prefs.talk,
+        recap: recap.map(Box::new),
         session_lost,
         now,
         // Not a finite number: the clock of the app model is left as it is.
@@ -918,7 +948,11 @@ mod tests {
                 true,
                 false,
             );
-            s.submit_talk(Some((session(1), jwt(4_102_444_800))), Some(talk.clone()));
+            s.submit_talk(
+                Some((session(1), jwt(4_102_444_800))),
+                Some(talk.clone()),
+                None,
+            );
             s.flush();
         }
         let got = read_restored(&dir.files(), store.as_ref(), 0);
@@ -983,7 +1017,7 @@ mod tests {
         }
         for key in members!(
             celebrate, pinned, display, layout, glow, density, tour_seen, share, install, session,
-            talk, window, ending
+            talk, window, ending, recap
         ) {
             assert!(KEYS.contains(&key), "{key} is not read");
             // `window` belongs to a later task.
@@ -1199,6 +1233,68 @@ mod tests {
         }
         let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert_eq!(got.density, Density::Calm);
+    }
+
+    #[test]
+    fn the_recap_survives_a_restart_until_it_is_closed_and_is_made_when_the_token_is_gone() {
+        let dir = TempDir::new("recap");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let recap = Recap {
+            options: vec![("\u{1F44D}".into(), 3)],
+            timeline: Default::default(),
+        };
+        let mut state = State::new();
+        state.recap = Some(recap.clone());
+        let save = |state: &State| {
+            let s = saver(&dir, store.clone(), Duration::ZERO);
+            s.on_effect(&AppEffect::SaveSession, state);
+            s.flush();
+        };
+        save(&state);
+        assert_eq!(
+            read_restored(&dir.files(), store.as_ref(), 0).recap,
+            Some(Box::new(recap.clone()))
+        );
+        let fx = plodo_core::app::apply(&mut state, Intent::CloseRecap);
+        assert_eq!(fx, [AppEffect::SaveSession]);
+        save(&state);
+        assert_eq!(read_restored(&dir.files(), store.as_ref(), 0).recap, None);
+
+        // A running session whose token the store no longer has.
+        {
+            let s = saver(&dir, store.clone(), Duration::ZERO);
+            let talk = SavedTalk {
+                session_id: "sess-1".into(),
+                saved_at: 0,
+                timeline: Default::default(),
+            };
+            s.submit_talk(Some((session(3), jwt(2_000_000_000))), Some(talk), None);
+            s.flush();
+        }
+        store.delete("sess-1").unwrap();
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
+        assert_eq!(got.session_lost, Some(Lost::Gone));
+        assert_eq!(got.recap.map(|r| r.options[0].1), Some(3));
+    }
+
+    #[test]
+    fn the_recap_is_written_with_the_end_that_made_it() {
+        let dir = TempDir::new("recap-end");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        let mut state = State::new();
+        state.recap = Some(Recap {
+            options: vec![("\u{1F44D}".into(), 1)],
+            timeline: Default::default(),
+        });
+        let s = saver(&dir, store.clone(), Duration::ZERO);
+        // As if the app crashed before the `SaveSession` that follows was written.
+        let end = PendingEnd::new("sess-1", jwt(2_000_000_000));
+        s.on_effect(&AppEffect::RememberEnd(end), &state);
+        s.flush();
+        assert_eq!(
+            read_restored(&dir.files(), store.as_ref(), 0).recap,
+            state.recap.map(Box::new)
+        );
     }
 
     #[test]

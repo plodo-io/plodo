@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { ApiError, api, setTokenGetter, type JoinResponse, type LatestDownload } from "../api/client";
 import { useToast } from "../composables/toast";
+import { dropKept, readKept, writeKept } from "../lib/resume";
 import { JOIN_WAITS, QUIET_TRIES, VOTE_WAITS, isPassing, sleep, waitMs, whenBack } from "../lib/retry";
 
 const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0);
@@ -21,7 +22,8 @@ export interface JoinWatch {
 export interface Session {
   id: string;
   options: string[];
-  userId: string;
+  /** Not there after a reload: nothing reads it, so it is not kept. */
+  userId?: string;
 }
 
 /** Why the person is no longer in a session. */
@@ -30,11 +32,17 @@ export interface Notice {
   kind: "ended" | "left";
 }
 
-// Not persisted, as in the old client.
+// The session survives a reload of the tab (lib/resume.ts); everything else starts over.
 export const useSessionStore = defineStore("session", () => {
-  const session = ref<Session | null>(null);
-  const accessToken = ref<string | null>(null);
-  const direct = ref(false);
+  // At once, so that the router and the join screen already see it. Whether the session still is one is learnt from the first
+  // reaction: a refused one joins again, and "no such session" ends it.
+  const kept = readKept();
+  const session = ref<Session | null>(kept ? { id: kept.id, options: kept.options } : null);
+  const accessToken = ref<string | null>(kept?.token ?? null);
+  const direct = ref(kept?.direct ?? false);
+  /** Reactions tapped in this session. */
+  const sent = ref(kept?.sent ?? 0);
+  let expiresAt = kept?.expiresAt ?? 0;
   const notice = ref<Notice | null>(null);
   const latestDownload = ref<LatestDownload | null>(null);
   const isAuthenticated = computed(() => accessToken.value != null && session.value != null);
@@ -42,11 +50,29 @@ export const useSessionStore = defineStore("session", () => {
 
   setTokenGetter(() => accessToken.value);
 
+  function keep() {
+    const s = session.value;
+    const token = accessToken.value;
+    if (s && token) writeKept({ id: s.id, options: s.options, token, expiresAt, direct: direct.value, sent: sent.value });
+  }
+
+  /** `expires` is the token's lifetime in seconds. */
+  const until = (res: JoinResponse) => (Number(res.accessToken.expires) > 0 ? Date.now() + Number(res.accessToken.expires) * 1000 : 0);
+
+  /** Counts a tap, sent or not. */
+  function countTap() {
+    sent.value++;
+    keep();
+  }
+
   /** Takes over the answer of a join. `direct`: the person came by a link with the code in it. */
   function adopt(sessionId: string, res: JoinResponse, fromLink = false) {
+    if (session.value?.id !== sessionId) sent.value = 0;
     accessToken.value = res.accessToken.token;
     session.value = { id: sessionId, options: res.votingOptions, userId: res.userId };
     direct.value = fromLink;
+    expiresAt = until(res);
+    keep();
     notice.value = null;
     lost = 0;
     rejoinedAt = -Infinity;
@@ -103,6 +129,8 @@ export const useSessionStore = defineStore("session", () => {
           // The same object: reactions on their way still belong to it.
           current.userId = res.userId;
           current.options = res.votingOptions;
+          expiresAt = until(res);
+          keep();
           return true;
         },
         (e) => {
@@ -170,6 +198,8 @@ export const useSessionStore = defineStore("session", () => {
   function leave() {
     session.value = null;
     accessToken.value = null;
+    sent.value = 0;
+    dropKept();
   }
 
   /** Leaves and remembers why, so that the join screen of this code says so instead of joining again. */
@@ -188,5 +218,5 @@ export const useSessionStore = defineStore("session", () => {
     latestDownload.value = await api.getLatestDownload();
   }
 
-  return { session, accessToken, direct, notice, latestDownload, isAuthenticated, adopt, join, castVote, leave, end, clearNotice, fetchLatestDownload };
+  return { session, accessToken, sent, countTap, direct, notice, latestDownload, isAuthenticated, adopt, join, castVote, leave, end, clearNotice, fetchLatestDownload };
 });

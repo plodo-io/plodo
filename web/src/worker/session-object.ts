@@ -317,6 +317,7 @@ export class SessionObject extends DurableObject<Env> {
     (abort ? st.writer.abort() : st.writer.close()).catch(() => {});
     if (this.streams.size === 0) {
       this.stopKeepalive();
+      this.analytics.saveCounts(true);
       this.analytics.disconnected();
     }
   }
@@ -324,7 +325,10 @@ export class SessionObject extends DurableObject<Env> {
   private startKeepalive() {
     if (this.keepalive) return;
     const seconds = Math.max(1, Number(this.env.KEEPALIVE_SECONDS) || 20);
-    this.keepalive = setInterval(() => this.broadcast(KEEPALIVE), seconds * 1000);
+    this.keepalive = setInterval(() => {
+      this.broadcast(KEEPALIVE);
+      this.analytics.saveCounts();
+    }, seconds * 1000);
   }
 
   private stopKeepalive() {

@@ -262,11 +262,29 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (target !== "macos" && target !== "windows") return empty(404);
     return m === "GET" || m === "HEAD" ? goTo(target, request, env, ctx) : empty(405, { Allow: "GET, HEAD" });
   }
-  const res = await env.ASSETS.fetch(request);
+  const res = await siteFile(request, env);
   // As good as a throw: the last resort below answers instead.
   if (res.status >= 500) throw new Error(`assets answered ${res.status}`);
   pageLoad(request, path, env, ctx);
   return res;
+}
+
+const NOT_FOUND = () =>
+  new Response("Not found", {
+    status: 404,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
+
+/**
+ * A file of the site, or index.html for an address that is no file: the single page app's pages. A file of the build
+ * (`/assets/*`, hashed names) that is not there, such as an older or newer build's around a deploy, is a 404 that nothing
+ * keeps: `_headers` calls everything there immutable, so anything else would be kept as that file for a year.
+ */
+async function siteFile(request: Request, env: Env): Promise<Response> {
+  const res = await env.ASSETS.fetch(request);
+  if (res.status !== 404) return res;
+  if (new URL(request.url).pathname.startsWith("/assets/")) return NOT_FOUND();
+  return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
 }
 
 /**
@@ -275,7 +293,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
  */
 async function pageAnyway(request: Request, env: Env): Promise<Response> {
   try {
-    const res = await env.ASSETS.fetch(request);
+    const res = await siteFile(request, env);
     if (res.status < 500) return res;
   } catch (e) {
     console.error("assets", e);

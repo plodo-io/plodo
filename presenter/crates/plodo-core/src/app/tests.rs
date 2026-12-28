@@ -40,6 +40,12 @@ fn choose(s: &mut State, slot: usize, i: usize) {
 }
 
 /// A state with a running session on emoji 0 and 1.
+/// A token that ran out long ago.
+fn expired_token() -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(r#"{"exp":1000}"#))
+}
+
 fn running() -> State {
     let mut s = State::new();
     choose(&mut s, 0, 0);
@@ -454,6 +460,7 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -495,6 +502,7 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -523,6 +531,7 @@ fn app_restore_at_start() {
         &mut s,
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -598,6 +607,7 @@ fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_doe
     let restored = |glow| {
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -639,6 +649,7 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
         &mut s,
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -703,6 +714,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -727,6 +739,7 @@ fn all_intents() -> Vec<Intent> {
         }),
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -855,6 +868,7 @@ fn stay_on_top_is_saved_and_restored() {
         &mut restored,
         Intent::Restore(Restored {
             session_lost: None,
+            recap: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -921,8 +935,10 @@ fn an_ended_talk_leaves_a_recap_until_it_is_dismissed() {
     };
     assert!(text.starts_with("plodo: 3 reactions in 1:15\n"), "{text}");
     assert!(text.contains("biggest burst 3 at 1:10"), "{text}");
-    apply(&mut s, Intent::CloseRecap);
+    let fx = apply(&mut s, Intent::CloseRecap);
     assert!(s.recap.is_none());
+    assert_eq!(fx, [AppEffect::SaveSession], "gone from the disk too");
+    assert_eq!(apply(&mut s, Intent::CloseRecap), []);
 }
 
 #[test]
@@ -950,6 +966,7 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
             &mut s,
             Intent::Restore(Restored {
                 session_lost: None,
+                recap: None,
                 tour_seen: true,
                 share: Share::No,
                 install: None,
@@ -984,6 +1001,38 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
     );
 }
 
+/// What the disk held comes back: the recap that was up, or one made of a session whose token ran out in the meantime.
+#[test]
+fn a_restart_keeps_the_recap() {
+    let mut before = running();
+    apply(&mut before, Intent::Sample { t: 0.0 });
+    vote(&mut before, 0);
+    let session = before.session().expect("a session").clone();
+    let talk = crate::persist::SavedTalk {
+        session_id: session.id.clone(),
+        saved_at: NOW,
+        timeline: before.timeline.clone(),
+    };
+    apply(&mut before, Intent::EndSession { now: NOW });
+    let saved = before.recap.clone().expect("a recap");
+
+    let mut s = State::new();
+    let mut r = restored(false, true);
+    r.recap = Some(Box::new(saved.clone()));
+    apply(&mut s, Intent::Restore(r));
+    assert_eq!(s.recap, Some(saved.clone()));
+
+    let mut s = State::new();
+    let mut r = restored(false, true);
+    r.now = NOW;
+    r.session = Some((session, expired_token()));
+    r.talk = Some(talk);
+    let fx = apply(&mut s, Intent::Restore(r));
+    assert!(s.session().is_none());
+    assert_eq!(s.recap, Some(saved));
+    assert!(fx.contains(&AppEffect::SaveSession));
+}
+
 #[test]
 fn a_steady_room_is_neither_more_nor_less_than_the_minute_before() {
     for offset in [0.0, 1.0, 3.5, 7.0] {
@@ -1010,6 +1059,7 @@ fn a_steady_room_is_neither_more_nor_less_than_the_minute_before() {
 fn restored(new_installation: bool, tour_seen: bool) -> Restored {
     Restored {
         session_lost: None,
+        recap: None,
         celebrate: true,
         pinned: false,
         layout: Layout::default(),

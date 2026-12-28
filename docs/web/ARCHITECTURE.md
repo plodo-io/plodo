@@ -3,7 +3,7 @@
 One npm package, `web/`. The site and the service are one Vite config, one `wrangler.jsonc`, one deploy (the usage collector is a second, small
 Worker: see "Usage analytics"). Vite builds the Vue 3 client into static assets and the
 Worker (`src/worker`) through `@cloudflare/vite-plugin` (pinned to 1.x). The Worker serves `/v1/*`, `/session-stream` and `/health`;
-everything else is a static asset with single-page-app fallback. One Durable Object class, `SessionObject` (SQLite-backed), one
+everything else is a static asset, and the Worker answers an address that is no file with `index.html`. One Durable Object class, `SessionObject` (SQLite-backed), one
 instance per session code.
 
 The pages (`/`, `/privacy`, `/terms`, `/start/*`, `/session/*`) go through the Worker too (`run_worker_first`), which answers them
@@ -51,7 +51,8 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
 
 - **Identity**: `idFromName(code)`. The code (`XXX-XXX`) and how it is drawn: `SECURITY.md`, "Algorithms".
 - **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected), one row for usage analytics (a random
-  id, a secret for participant numbers, when created and started) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
+  id, a secret for participant numbers, when created and started), one row of analytics counts and, in memory, the open streams,
+  the held votes and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
 - **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 24 hours if the presenter never opens the
   stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
 - **Held votes**: a vote taken while no stream is attached waits in memory (at most 200, at most 10 seconds) for the next stream,
@@ -61,6 +62,21 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
   token it was opened with expires (60 hours). The presenter reconnects and, with an expired token, ends the session on its side.
 - **Order guarantees**: `terminate` is on every open stream before `DELETE` answers; a stream for an ended session gets `terminate`
   and closes instead of staying silent.
+
+## Deploying while sessions run
+
+- **The object is not restarted by a deploy while it is in use.** A code update is deferred (`code_update_strategy` in
+  `wrangler.jsonc`): an object with an open stream keeps its code for up to 12 hours, an idle one starts on the new code at its
+  next request. So both ways round must work, for as long as that: the Worker's calls to the object (methods, arguments, answers,
+  the `x-plodo-*` headers) and the stored rows. Add; do not rename or retype. A new table or a column with a default is safe, and
+  an older version, also after a rollback, must go on reading what a newer one wrote.
+  A fix that must reach running sessions at once: deploy with `--durable-objects-code-update-mode immediate`.
+- **A restart can still come** (the platform's own updates, the 12 hours, an immediate deploy). Session, activation, alarm and
+  tokens are stored. The presenter's app reconnects after about a second and shows that reactions may be missing; the new
+  instance holds votes until then. A call that did not reach the object is retried by the platform, a failed vote or join by the
+  audience's page.
+- **The site's files**: a page that is open keeps working against the new Worker. A file of an older build under `/assets/*`
+  is gone and answers 404 with `no-store` (the Worker answers for every file that is not there: `not_found_handling` is `none`).
 
 ## When something fails
 

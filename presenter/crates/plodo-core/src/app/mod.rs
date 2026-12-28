@@ -18,7 +18,7 @@ use crate::emoji::{PALETTE, PaletteEmoji};
 use crate::layout::Layout;
 use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine, StreamState};
 use crate::persist::PendingEnd;
-use crate::session::Session;
+use crate::session::{Session, VoteOption};
 use crate::stats::RateHistory;
 use crate::throttle::Density;
 use crate::timeline::Timeline;
@@ -106,13 +106,24 @@ pub enum Copied {
     SlowStart,
 }
 
-/// What is left of a talk that has ended.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What is left of a talk that has ended. Saved until it is closed or a new session starts, so that quitting does not lose it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Recap {
     /// The reactions of the session and how often each came.
     pub options: Vec<(String, u64)>,
     /// When they came.
     pub timeline: Timeline,
+}
+
+impl Recap {
+    /// A talk nobody reacted to has nothing to tell.
+    pub fn of(options: &[VoteOption], timeline: Timeline) -> Option<Self> {
+        options.iter().any(|o| o.count > 0).then(|| Self {
+            options: options.iter().map(|o| (o.emoji.clone(), o.count)).collect(),
+            timeline,
+        })
+    }
 }
 
 /// Seconds a lost stream has to stay away before the presenter is told.
@@ -533,6 +544,8 @@ pub struct Restored {
     pub session: Option<(Session, String)>,
     /// The saved talk of that session.
     pub talk: Option<crate::persist::SavedTalk>,
+    /// The recap that was up, or that of a saved session which cannot be resumed. Boxed: an intent stays small.
+    pub recap: Option<Box<Recap>>,
     /// Unix seconds, for the token check (M3).
     pub now: i64,
     /// Seconds on the sample clock, where the rate histories start.
@@ -564,6 +577,7 @@ impl Default for Restored {
             display: None,
             session: None,
             talk: None,
+            recap: None,
             session_lost: None,
             now: 0,
             t: f64::NAN,
@@ -699,7 +713,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 emit(state, AppEvent::RecapCopied {}, &mut fx);
             }
         }
-        Intent::CloseRecap => state.recap = None,
+        Intent::CloseRecap => {
+            if state.recap.take().is_some() {
+                fx.push(AppEffect::SaveSession);
+            }
+        }
         Intent::SetCelebrate(on) => {
             let changed = std::mem::replace(&mut state.celebrate, on) != on;
             if !on {
@@ -967,15 +985,10 @@ fn tell_connection(state: &mut State, before: StreamState, proved: bool) {
 fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
     let had = state.machine.session().is_some();
     let before: Vec<u64> = counts(state);
-    let ending: Vec<(String, u64)> = state
+    let ending: Vec<VoteOption> = state
         .machine
         .session()
-        .map(|s| {
-            s.options
-                .iter()
-                .map(|o| (o.emoji.clone(), o.count))
-                .collect()
-        })
+        .map(|s| s.options.clone())
         .unwrap_or_default();
     let phase = state.machine.phase();
     let failure = match &event {
@@ -1051,12 +1064,7 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
             state.histories.clear();
             let timeline = std::mem::take(&mut state.timeline);
             state.talk_origin = None;
-            // A talk nobody reacted to has nothing to tell.
-            let reacted = ending.iter().any(|(_, n)| *n > 0);
-            state.recap = reacted.then_some(Recap {
-                options: ending,
-                timeline,
-            });
+            state.recap = Recap::of(&ending, timeline);
             // OPEN: the old app rebuilt the configurator on navigation, so the draft is empty
             // after a session; the same here.
             state.setup = SetupDraft::default();
@@ -1176,16 +1184,28 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
         state.clock = r.t;
     }
     reresolve(state, fx);
+    if r.session.is_none() && state.machine.phase() == Phase::NoSession {
+        state.recap = r.recap.map(|recap| *recap);
+    }
     if r.celebrate && state.overlay_ok() {
         fx.push(AppEffect::Overlay(OverlayCmd::Show));
     }
     if let Some((session, token)) = r.session {
+        // Should the token have run out while the app was closed, this is what is left of the talk.
+        let left = r
+            .talk
+            .as_ref()
+            .filter(|t| t.session_id == session.id)
+            .and_then(|t| Recap::of(&session.options, t.timeline.clone()));
         let event = Event::AppStart {
             session,
             token,
             now: r.now,
         };
         run_machine(state, event, fx);
+        if state.machine.session().is_none() {
+            state.recap = left;
+        }
         // The talk goes on from where it was saved, the time in between included.
         if let (Some(talk), Some(s)) = (r.talk, state.machine.session())
             && talk.session_id == s.id

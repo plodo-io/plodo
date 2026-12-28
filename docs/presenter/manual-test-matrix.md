@@ -76,7 +76,7 @@ Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS buil
 
 - **M-23 Sleep and wake:** put the machine to sleep during a session and wake it. Pass: within a few seconds of waking the app reconnects to the session.
 - **M-24 Network drop:** drop the network for 30 s, then restore it. Pass: the status says it is reconnecting and after about five seconds the "Connection lost" alert comes, then it recovers with "Connected again"; "votes may be missing" is shown. A drop of a second or two raises no alert.
-- **M-25 Restart:** quit and restart the app during an active session. Pass: the session resumes with its counts and timeline.
+- **M-25 Restart:** quit and restart the app during an active session. Pass: the session resumes with its counts and timeline. Then end it, quit and start again: the recap is still there until *New session*.
 - **M-26 Silent period:** stay silent for 10 minutes mid-session, then send a vote. Pass: the vote arrives.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |

@@ -5,6 +5,7 @@
 //!
 //! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
 
+use crate::app::Recap;
 use crate::app::display::DisplayKey;
 use crate::app::telemetry::{SavedInstallId, Share};
 use crate::layout::Layout;
@@ -83,7 +84,7 @@ impl std::fmt::Debug for PendingEnd {
     }
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `ending`, `glow`, `install`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `ending`, `glow`, `install`, `layout`, `pinned`, `recap`, `session`, `share`, `talk`, `tour_seen`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,9 @@ pub struct Prefs {
     /// Ended sessions the server has not been told about yet.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ending: Vec<Ending>,
+    /// The talk that ended last, until it is closed or a new session starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recap: Option<Recap>,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
@@ -139,6 +143,7 @@ impl Default for Prefs {
             share: Share::Unasked,
             install: None,
             ending: Vec::new(),
+            recap: None,
             session: None,
             talk: None,
             window: None,
@@ -445,6 +450,7 @@ mod persist_tests {
                 id: "OLD-ONE".into(),
                 expires: Some(5),
             }],
+            recap: Some(Recap::default()),
             session: Some(session()),
             talk: None,
             window: Some(WindowPlacement {
@@ -467,6 +473,7 @@ mod persist_tests {
                 "install",
                 "layout",
                 "pinned",
+                "recap",
                 "session",
                 "share",
                 "tour_seen",
