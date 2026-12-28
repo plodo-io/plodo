@@ -15,6 +15,14 @@ function fastTimers() {
   vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => real(fn, (ms ?? 0) / 100)) as typeof setTimeout);
 }
 
+// vitest.config.ts: a test that forgets the fake must not reach PostHog.
+it("refuses PostHog outside the fake", async () => {
+  for (const host of ["posthog.com", "eu.i.posthog.com"]) {
+    const res = await fetch(`https://${host}/`);
+    expect([res.status, await res.text()], host).toEqual([403, "refused in tests"]);
+  }
+});
+
 describe("sendNow", () => {
   it("no_token_sends_nothing", async () => {
     const posthog = fakePostHog();
@@ -136,6 +144,11 @@ describe("requestContext", () => {
     ["a Windows Edge", EDGE, { device: "desktop", os: "windows", browser: "edge" }],
     ["a Googlebot", GOOGLEBOT, { device: "bot" }],
     ["curl", "curl/8.7.1", { device: "bot" }],
+    ["a headless Chrome", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36", { device: "bot" }],
+    ["Lighthouse", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Chrome-Lighthouse", { device: "bot" }],
+    ["python-requests", "python-requests/2.32.3", { device: "bot" }],
+    ["Wget", "Wget/1.25.0", { device: "bot" }],
+    ["BingPreview", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 BingPreview/1.0b", { device: "bot" }],
     ["a Mac Chrome", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", { device: "desktop", os: "macos", browser: "chrome" }],
     ["a Linux Firefox", "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", { device: "desktop", os: "linux", browser: "firefox" }],
     ["an Android tablet", "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", { device: "tablet", os: "android", browser: "chrome" }],
@@ -193,8 +206,8 @@ describe("requestContext", () => {
 it("appVersion takes a version and nothing else", () => {
   const read = (v?: string) => appVersion(new Request("https://x.test/", { headers: v === undefined ? {} : { "X-App-Version": v } }));
   expect(read("2.0.0")).toBe("2.0.0");
-  expect(read("2.1.3-rc.1")).toBe("2.1.3-rc.1");
-  for (const bad of [undefined, "", "2.0", "v2.0.0", "2.0.0 Anna", "2.0.0-<b>", `2.0.0-${"a".repeat(21)}`, "2.0.0, 2.0.0"]) {
+  for (const good of ["2.1.3-rc.1", "2.1.3-alpha", "2.1.3-beta.2.1", "2.1.3-dev", "2.1.3-nightly.20261228"]) expect(read(good)).toBe(good);
+  for (const bad of [undefined, "", "2.0", "v2.0.0", "2.0.0 Anna", "2.0.0-<b>", "2.0.0-Anna", "2.0.0-rc.Anna", "2.0.0-rcAnna", "2.0.0-rc.", `2.0.0-${"a".repeat(21)}`, "2.0.0, 2.0.0"]) {
     expect(read(bad), bad).toBeUndefined();
   }
 });

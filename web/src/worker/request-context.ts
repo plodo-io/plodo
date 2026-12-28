@@ -16,7 +16,7 @@ export interface RequestContext {
 
 // Order matters: a Googlebot says Android, an iPhone says "like Mac OS X", Android says Linux, Edge says Chrome and
 // Chrome says Safari.
-const BOT = /(?<!cu)bot|crawl|spider|slurp|facebookexternalhit|^curl\//i;
+const BOT = /(?<!cu)bot|crawl|spider|slurp|facebookexternalhit|^curl\/|HeadlessChrome|Lighthouse|python-requests|Wget|BingPreview/i;
 const OS: [RegExp, NonNullable<RequestContext["os"]>][] = [
   [/iPhone|iPad|iPod/, "ios"],
   [/Android/, "android"],
@@ -80,5 +80,5 @@ export function requestContext(request: Request): RequestContext {
 /** The presenter app's version, from the header it sends with every request. */
 export function appVersion(request: Request): string | undefined {
   const version = request.headers.get("x-app-version");
-  return version !== null && /^\d+\.\d+\.\d+(-[0-9A-Za-z.]{1,20})?$/.test(version) ? version : undefined;
+  return version !== null && /^\d+\.\d+\.\d+(-(alpha|beta|rc|dev|nightly)(\.\d+)*)?$/.test(version) ? version : undefined;
 }

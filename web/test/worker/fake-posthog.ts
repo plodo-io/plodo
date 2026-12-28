@@ -1,7 +1,8 @@
 // A stand-in for PostHog: a spy on `fetch` that keeps what posthog-node posts (gzip, to /i/v1/analytics/events) decompressed
 // and parsed. Any other request to posthog.com is recorded and answered 404; everything else goes to the real fetch.
-// The library posts later: await `settled()` or `client.shutdown()` before a test ends, or the real fetch is back and
-// the event leaves the machine. Call `vi.restoreAllMocks()` after each test.
+// The library posts later: await `settled()` or `client.shutdown()` before a test ends, or the real fetch is back and the
+// fake misses the event (vitest.config.ts refuses posthog.com, so it still does not leave the machine).
+// Call `vi.restoreAllMocks()` after each test.
 import { vi } from "vitest";
 
 /** ok: every event accepted. 503: unavailable. hang: never answers. */
