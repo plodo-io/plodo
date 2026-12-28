@@ -1,8 +1,8 @@
 # plodo security and capacity review (2026-12-21, second pass the same day)
 
 Scope: the Worker and Durable Object in `web/src/worker`, the static site in `web/src/client`, the presenter app in `presenter/`, and the
-CI/CD that ships them. Method: a read of every request path and every algorithm, plus `npm audit` and `cargo audit`. **Nothing was load
-tested**: the capacity figures below are derived from the code and from Cloudflare's documented limits, and they are marked as such.
+CI/CD that ships them. Method: a read of every request path and every algorithm, plus `npm audit` and `cargo audit`. The load figures were
+measured on QA on 2026-12-28 (see "Capacity"); the other capacity figures are derived from the code and from Cloudflare's documented limits.
 
 ## What an attacker can reach
 
@@ -121,11 +121,11 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | The Analytics SQL binding reads the whole account: other sites' figures, and logs with addresses that can hold session codes | A fault or a bad change in the Worker that holds it could copy them out | Only `plodo-collector` has it: no route, no `workers.dev`, constant queries, never `logs.` or `rum` (a test checks) |
 | A CI token that may deploy Workers leaks or is misused | A Worker can be deployed with that binding | Keep the token's scope as narrow as Cloudflare allows, only in the protected deploy environments |
 | A scripted flood of requests | Uses up the month's event quota: recording stops, the service does not | No payment card, or a billing limit of 0; page events have no limit of their own |
-| Forged app events: anyone can post to `/v1/app/events`, under a made-up install ID or someone else's (the app sends no secret) | Noise only, within the listed values: no text gets in, but digits of their choice do, in the version fields (`app_version`, `os_version`), and hex digits in the UUID. It can skew the app figures, and at 1,000 events a minute per client key (per Cloudflare location, approximate) use up the month's quota | Listed names, properties and values only, else dropped; the envelope is checked; a time outside the last day becomes now; 20 requests a minute per client key |
+| Forged app events: anyone can post to `/v1/app/events`, under a made-up install ID or someone else's (the app sends no secret) | Noise only, within the listed values: no text gets in, but digits of their choice do, in the version fields (`app_version`, `os_version`), and hex digits in the UUID. It can skew the app figures, and at 6,000 events a minute per client key (per Cloudflare location, approximate) use up the month's quota | Listed names, properties and values only, else dropped; the envelope is checked; a time outside the last day becomes now; 120 requests a minute per client key |
 | A session is created with someone else's install ID (`X-Install-Token`) | That session's `session_created` is counted as theirs | Only a UUID is taken; IDs are random. One is held by the app and in PostHog; the session's storage does not have it. Cloudflare's request logs should not hold it: they replace the value of a header whose name contains `token` (by their documentation; not checked in our logs) |
 | A client writes text into what is recorded (headers, `utm_*`, a custom reaction) | A name or a session code in an event | Every value is from a fixed set or a strict pattern, else it is left out; a custom reaction is `other` |
 
-## Capacity (derived, not measured)
+## Capacity
 
 The design has no shared hot spot: a Worker is stateless, a session is its own Durable Object, and static files come from the CDN.
 
@@ -146,5 +146,14 @@ Latency is the Worker's nearest location plus one hop to the session's Durable O
 Cost grows with the number of open streams (an open stream keeps the object active, billed as duration) and with votes (a Worker request
 and an object request each). `ARCHITECTURE.md` has the estimate. Set a billing alert in Cloudflare.
 
-To check these numbers when it matters: a k6 run against QA with one session and 2,000 virtual voters, watching the Durable Object's
-request rate and the share of 429s; and a soak with a stalled stream to see it cut (finding 2). Both are listed as open in issue #119.
+### Measured (QA, 2026-12-28)
+
+`web/scripts/load-qa.mjs`, from one Mac, so one address and one Cloudflare location. Run it again when the limits or the stream change.
+
+| Run | Result |
+| --- | --- |
+| 2,000 join in 30 s | All in at once, none refused (99th percentile 0.2 s) |
+| Voting by those 2,000: 400 a second, then 700 a second, 30 s each, then everyone at once (in 1.4 s) | All 35,000 votes accepted and all on the presenter's stream; 99th percentile 0.2 s, 0.5 s and 1.1 s |
+| 4,000 join in 30 s | All in at once: the limit of 3,000 a minute is approximate and did not bite |
+| 12,000 join at 200 a second, retrying as the join page does | All in after 141 s. 4,400 were refused at least once; 37 needed the fifth and last retry, so this is about the ceiling |
+| A stream that is never read, beside one that is, 750 votes a second for 4 minutes | The read stream got all 180,000 (38 MB). The unread one was cut after about 15,000 |
