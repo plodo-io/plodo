@@ -314,7 +314,7 @@ fn bars(values: &[u32], max: u32) -> El {
     r
 }
 
-/// How many reactions a flood shows.
+/// How many reactions are drawn.
 fn density(s: &State, dispatch: Dispatch) -> El {
     let labels = Density::ALL.map(Density::label);
     segmented(

@@ -55,7 +55,7 @@ pub struct Prefs {
     pub layout: Layout,
     /// The edge glow (on when missing; a file that says `false` keeps it off).
     pub glow: bool,
-    /// How many reactions are drawn in a flood (everything, "full", when missing).
+    /// How many reactions are drawn ("full" when missing).
     pub density: Density,
     /// The guide of a new installation has been shown.
     pub tour_seen: bool,

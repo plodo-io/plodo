@@ -53,6 +53,8 @@ pub fn segmented<S: 'static>(
             .label((*label).to_string())
             .help(s.tooltip.to_string())
             .checked(chosen)
+            // Tab comes in at the chosen one, so that Space or Return there changes nothing.
+            .focus_selected(chosen)
             .child(
                 text((*label).to_string())
                     .font(fonts::style(Role::Tag))
@@ -124,6 +126,19 @@ mod tests {
             rt.frame(0.0);
             assert_eq!(rt.state, i);
         }
+    }
+
+    #[test]
+    fn tab_comes_in_at_the_chosen_segment() {
+        let mut rt = rt();
+        for key in [Key::Tab, Key::Enter] {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+            rt.frame(0.0);
+        }
+        assert_eq!(rt.state, 2);
     }
 
     #[test]

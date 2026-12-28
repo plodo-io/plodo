@@ -52,7 +52,7 @@ pub trait OverlayControl {
     fn spawn(&self, id: &str);
     /// Sets where the next particles come from and whether they glow at the screen edge.
     fn set_look(&self, layout: Layout, glow: bool);
-    /// Sets how many reactions a flood shows.
+    /// Sets how many reactions are drawn.
     fn set_density(&self, density: Density);
 }
 
@@ -535,6 +535,7 @@ mod tests {
     /// Records every call; a show reports the caps it was given at once.
     struct Fake {
         calls: RefCell<Vec<Call>>,
+        densities: RefCell<Vec<Density>>,
         caps: OverlayCapabilities,
     }
 
@@ -542,6 +543,7 @@ mod tests {
         fn new(caps: OverlayCapabilities) -> Rc<Self> {
             Rc::new(Self {
                 calls: RefCell::default(),
+                densities: RefCell::default(),
                 caps,
             })
         }
@@ -568,7 +570,9 @@ mod tests {
         fn spawn(&self, id: &str) {
             self.calls.borrow_mut().push(Call::Spawn(id.to_owned()));
         }
-        fn set_density(&self, _: Density) {}
+        fn set_density(&self, d: Density) {
+            self.densities.borrow_mut().push(d);
+        }
         fn set_look(&self, layout: Layout, glow: bool) {
             self.calls.borrow_mut().push(Call::Look(layout, glow));
         }
@@ -682,6 +686,25 @@ mod tests {
                 Call::Look(Layout::AllSides, true)
             ]
         );
+    }
+
+    #[test]
+    fn overlay_wire_a_show_applies_the_saved_number_of_reactions() {
+        let r = rig(good());
+        let env = Env {
+            displays: Box::new(Vec::new),
+            report: Arc::new(|_| {}),
+        };
+        let mut st = State::new();
+        st.density = Density::Calm;
+        carry_out(&OverlayCmd::Show, &st, r.fake.as_ref(), &env);
+        carry_out(
+            &OverlayCmd::Density(Density::Lively),
+            &st,
+            r.fake.as_ref(),
+            &env,
+        );
+        assert_eq!(*r.fake.densities.borrow(), [Density::Calm, Density::Lively]);
     }
 
     #[test]

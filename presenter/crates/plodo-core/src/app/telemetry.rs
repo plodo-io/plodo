@@ -135,7 +135,7 @@ pub enum Setting {
     Layout(Layout),
     /// The edge glow.
     Glow(bool),
-    /// How many reactions a flood shows.
+    /// How many reactions are drawn.
     Density(Density),
     /// The celebration.
     Celebrate(bool),

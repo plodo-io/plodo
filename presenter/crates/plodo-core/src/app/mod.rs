@@ -155,7 +155,7 @@ pub struct State {
     pub layout: Layout,
     /// The soft glow in the emoji's colour at the screen edge where a reaction enters.
     pub glow: bool,
-    /// How many reactions a flood shows.
+    /// How many reactions are drawn.
     pub density: Density,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
@@ -399,7 +399,7 @@ pub enum Intent {
     SetLayout(Layout),
     /// Switch the edge glow on or off (for every layout).
     SetGlow(bool),
-    /// How many reactions a flood shows.
+    /// How many reactions are drawn.
     SetDensity(Density),
     /// Choose a display.
     ChooseDisplay(DisplayKey),
@@ -471,7 +471,7 @@ pub struct Restored {
     pub layout: Layout,
     /// Saved edge glow switch.
     pub glow: bool,
-    /// Saved choice of how many reactions a flood shows.
+    /// Saved choice of how many reactions are drawn.
     pub density: Density,
     /// Saved display choice.
     pub display: Option<DisplayKey>,
@@ -528,7 +528,7 @@ pub enum OverlayCmd {
     Hide,
     /// Start a particle.
     Spawn(String),
-    /// How many reactions a flood shows.
+    /// How many reactions are drawn.
     Density(Density),
     /// Move to a display.
     MoveTo(DisplayKey),
