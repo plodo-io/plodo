@@ -89,10 +89,8 @@ A judgement, not legal advice. It covers what is recorded without consent, not t
   that secret and the audience id, which the server does not store; Cloudflare can restore an object's storage to a point in the last 30 days,
   and does not say whether that covers deleted storage); IP address and browser string not kept in the events; EU storage for one year; a processing agreement with PostHog;
   PostHog named in the privacy policy; a right to object.
-- **Residual risk:** "ePrivacy article 5(3) and the Danish guidance (statistics need consent), read strictly, reach server-side
-  statistics too: most for page loads, country, device and referrer, which are read from request details for statistics. Basis: GDPR
-  legitimate interest (article 6(1)(f)). The owner accepts this grey area." Events are personal data in a weak sense (single,
-  timestamped). The visitor counting is the greyest part (accepted by the owner).
+- **Basis:** GDPR legitimate interest (article 6(1)(f)). Events are personal data in a weak sense (single, timestamped), and
+  anyone may object.
 
 ## Limits of the numbers
 **Reading them in PostHog**
@@ -117,7 +115,6 @@ A judgement, not legal advice. It covers what is recorded without consent, not t
 - A deploy or restart during a session resets the cap on recorded reactions (20,000 per session), lowers `votes_refused` and
   `reactions_dropped`, loses up to 10 seconds of queued events, and can give a `session_reconnected` without a
   `presenter_disconnected`. A batch that fails three times is dropped, and the number is logged.
-- A scripted flood can use up the month's events: recording stops, the service does not.
 - Not possible without consent: whether a presenter comes back, how many presenters there are, and what happens only in the app.
 - The collector's run fails, and shows as failed in Cloudflare, when a query is refused, `requests` or `worker` is empty, a day or a
   count is not one, `DAYS` is not a whole number, or PostHog refuses the events or says it is over quota. What was right is still sent.
