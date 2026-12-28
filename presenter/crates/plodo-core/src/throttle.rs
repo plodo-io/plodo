@@ -27,6 +27,42 @@ pub const INCREASE: f64 = 1.15;
 /// stays away long enough not to blink.
 pub const GLOW_REST: u32 = 60;
 
+/// Seconds left out after the overlay had nothing to draw: its first frames back are uneven and say nothing about load.
+pub const SETTLE_SECONDS: u32 = 2;
+/// A pause between frames longer than this is the overlay resting, not a late frame.
+pub const IDLE_GAP_MS: f64 = 500.0;
+/// Roughly how long an emoji flies. A full screen lets a new one in this often per place.
+pub const MEAN_LIFE_S: f64 = 3.0;
+/// New emoji that may start at once, when the screen has been quiet.
+pub const BURST: usize = 40;
+
+/// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties. The rest are counted
+/// by the session but never reach the overlay.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sampler {
+    admission: Admission,
+    limit: usize,
+}
+
+impl Sampler {
+    #[must_use]
+    pub fn new(limit: usize) -> Self {
+        Self {
+            admission: Admission::new(BURST.min(limit)),
+            limit: limit.max(1),
+        }
+    }
+
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit.max(1);
+    }
+
+    /// Whether the reaction that came at `now` (seconds) is one to draw.
+    pub fn take(&mut self, now: f64) -> bool {
+        self.admission.take(now, self.limit as f64 / MEAN_LIFE_S)
+    }
+}
+
 /// Paces new emoji: up to `burst` at once, then `rate` a second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Admission {
@@ -71,6 +107,8 @@ pub struct Throttle {
     bad: u32,
     /// Seconds the glow still rests.
     rest: u32,
+    /// Seconds still left out after a pause.
+    settle: u32,
 }
 
 impl Throttle {
@@ -86,6 +124,7 @@ impl Throttle {
             clean: 0,
             bad: 0,
             rest: 0,
+            settle: 0,
         }
     }
 
@@ -106,6 +145,11 @@ impl Throttle {
     /// A second with no frames at all (the overlay was idle or hidden) changes nothing.
     pub fn observe(&mut self, frames: u32, late: u32) -> usize {
         if frames == 0 {
+            self.settle = SETTLE_SECONDS;
+            return self.limit;
+        }
+        if self.settle > 0 {
+            self.settle -= 1;
             return self.limit;
         }
         let share = f64::from(late) / f64::from(frames);
@@ -143,7 +187,7 @@ pub fn late_frames(frames_ms: &[f64], refresh_hz: f64) -> u32 {
     let late_over = LATE_FACTOR * 1000.0 / refresh_hz.max(1.0);
     frames_ms
         .windows(2)
-        .filter(|w| w[1] - w[0] > late_over)
+        .filter(|w| (late_over..IDLE_GAP_MS).contains(&(w[1] - w[0])))
         .count() as u32
 }
 
@@ -207,6 +251,38 @@ mod tests {
         }
         t.observe(60, 0);
         assert!(t.glow());
+    }
+
+    #[test]
+    fn the_first_seconds_after_a_pause_do_not_count() {
+        let mut t = Throttle::new(20, 100);
+        t.observe(0, 0);
+        assert_eq!(t.observe(2, 1), 100, "the overlay just appeared");
+        assert_eq!(t.observe(30, 20), 100);
+        assert!(t.glow());
+        assert_eq!(t.observe(30, 20), 80, "after that it counts");
+    }
+
+    #[test]
+    fn a_pause_between_frames_is_not_a_late_frame() {
+        assert_eq!(late_frames(&[0.0, 16.7, 2000.0, 2016.7, 2070.0], 60.0), 1);
+    }
+
+    #[test]
+    fn a_flood_is_sampled_to_what_the_screen_empties() {
+        let mut s = Sampler::new(100);
+        let drawn = |s: &mut Sampler, from: u32| {
+            (0..800)
+                .filter(|i| s.take(f64::from(from) + f64::from(*i) / 800.0))
+                .count()
+        };
+        assert!(
+            (70..=75).contains(&drawn(&mut s, 0)),
+            "a burst and then 33 a second"
+        );
+        assert!((33..=34).contains(&drawn(&mut s, 1)));
+        s.set_limit(30);
+        assert!((9..=11).contains(&drawn(&mut s, 2)));
     }
 
     #[test]

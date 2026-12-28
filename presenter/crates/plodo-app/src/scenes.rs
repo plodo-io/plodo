@@ -296,6 +296,7 @@ const DESKTOP: (f32, f32) = (1344.0, 756.0);
 
 /// `count` reactions of the palette entries `emoji` that came in one after another over a couple of seconds, with the glow.
 fn stream(c: &mut Celebration, layout: Layout, size: (f32, f32), emoji: &[usize], count: usize) {
+    c.pose_glows();
     c.set_look(layout, true);
     c.set_size(size);
     let mut tx = Tx::default();
@@ -320,6 +321,7 @@ fn look(c: &mut Celebration, layout: Layout, glow: bool) {
 fn burst(c: &mut Celebration) {
     // The headless overlay surface is the size the scenes are rendered at (`ci/render-scenes.sh`), not the live default.
     c.set_size((960.0, 540.0));
+    c.pose_glows();
     let mut tx = Tx::default();
     for &i in &BURST {
         c.spawn(PALETTE[i].id, &mut tx);

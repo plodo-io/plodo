@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use plodo_core::app::display::{self, DisplayInfo};
@@ -15,7 +15,7 @@ use plodo_core::app::{
 };
 use plodo_core::layout::Layout;
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
-use plodo_core::throttle::{Throttle, late_frames};
+use plodo_core::throttle::{Sampler, Throttle, late_frames};
 use plodo_ui::overlay::{Celebration, poll as fly, view};
 use rune::{
     App, Display, DisplayTarget, KeyPolicy, OverlayCapabilities, OverlayHandle, OverlayInput,
@@ -166,6 +166,7 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
                 let glow = throttle.glow();
                 if limit != before || glow != glowing {
                     glowing = glow;
+                    sampler().set_limit(limit);
                     handle.update(move |c, _| {
                         c.set_limit(limit);
                         c.set_glow_room(glow);
@@ -179,6 +180,17 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
 /// Set while the overlay window is hidden only because nothing has flown for a while (it comes back with the next
 /// spawn). A hidden full-screen overlay holds about 20 MB less than a shown, idle one (measured, P3).
 static AUTO_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Which reactions are drawn. The throttle thread moves its limit; `spawn` asks it before anything reaches the overlay's
+/// thread, so that a flood costs nothing there.
+static SAMPLER: LazyLock<Mutex<Sampler>> = LazyLock::new(|| Mutex::new(Sampler::new(DEFAULT_CAP)));
+static SAMPLER_T0: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+fn sampler() -> MutexGuard<'static, Sampler> {
+    SAMPLER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Seconds without a drawn frame after which the idle overlay is hidden.
 const IDLE_HIDE_S: f64 = 3.0;
@@ -332,6 +344,9 @@ impl OverlayControl for Live {
         self.with(|h| h.update(move |c, _| c.set_look(layout, glow)));
     }
     fn spawn(&self, id: &str) {
+        if !sampler().take(SAMPLER_T0.elapsed().as_secs_f64()) {
+            return;
+        }
         let id = id.to_owned();
         self.with(|h| {
             if AUTO_HIDDEN.swap(false, Ordering::Relaxed) {

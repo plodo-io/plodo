@@ -12,7 +12,6 @@ use std::time::Duration;
 use plodo_core::layout::{Layout, glow_rgb};
 use plodo_core::motion::{Flight, RANDOMS, flight_pose, glow_opacity};
 use plodo_core::particles::{DEFAULT_CAP, Rng};
-use plodo_core::throttle::Admission;
 use rune::tok::TextStyle;
 use rune::{Cx, El, Live, Pixels, SurfaceFit, Tx, el, text};
 
@@ -55,6 +54,7 @@ struct Glow {
 const MAX_GLOWS: usize = 4;
 /// Seconds between the starts of two glows. They are large, see-through layers: many at once make frames late.
 const GLOW_GAP_S: f64 = 0.3;
+const POSED_GLOWS: usize = 12;
 /// Length along the edge and depth of a reaction's band in points for a surface of `size`: about the room the emoji
 /// takes as it comes in, not the whole edge.
 fn glow_extent(size: (f32, f32)) -> (f32, f32) {
@@ -78,11 +78,6 @@ fn still_opacity(age: f64) -> Option<f32> {
     Some((1.0 - (age - half).abs() / half) as f32)
 }
 
-/// New emoji that may start at once, when the screen has been quiet.
-pub const BURST: usize = 40;
-/// Roughly how long an emoji flies. A full screen lets a new one in this often per place, so none is pushed out.
-const MEAN_LIFE_S: f64 = 3.0;
-
 type GlowImage = (Side, (u8, u8, u8), (u8, u8, u8));
 
 /// State of the overlay.
@@ -103,8 +98,8 @@ pub struct Celebration {
     glow: bool,
     /// Whether the machine keeps up well enough to draw it (the throttle says).
     glow_room: bool,
+    posed: bool,
     glows: Vec<Glow>,
-    admission: Admission,
     /// Glow images by side and colours: there are few, and making one for every reaction costs more than the reaction.
     images: HashMap<GlowImage, Pixels>,
 }
@@ -124,8 +119,8 @@ impl Celebration {
             layout: Layout::default(),
             glow: true,
             glow_room: true,
+            posed: false,
             glows: Vec::new(),
-            admission: Admission::new(BURST),
             images: HashMap::new(),
         }
     }
@@ -154,6 +149,11 @@ impl Celebration {
         self.glows.len()
     }
 
+    /// For posed pictures, where the clock stands still: every reaction has its glow, as the ones of a few seconds would.
+    pub fn pose_glows(&mut self) {
+        self.posed = true;
+    }
+
     /// The throttle's word on whether new glows may start. Those on screen fade as they would.
     pub fn set_glow_room(&mut self, room: bool) {
         self.glow_room = room;
@@ -171,15 +171,15 @@ impl Celebration {
     }
 
     /// Spawns one particle for emoji `id` at the clock of `tx` and arms the first frame.
-    /// An unknown id does nothing and returns false. So does a reaction that comes when the screen is full or faster
-    /// than the screen empties: what is in flight is left to finish.
+    /// An unknown id does nothing and returns false. So does a reaction that comes when the screen is full: what is in
+    /// flight is left to finish. (The wire samples a flood before it gets here.)
     pub fn spawn(&mut self, id: &str, tx: &mut Tx) -> bool {
         if emoji_pixels(id).is_none() {
             return false;
         }
         let t = tx.clock();
         let limit = self.limit();
-        if self.sprites.len() >= limit || !self.admission.take(t, limit as f64 / MEAN_LIFE_S) {
+        if self.sprites.len() >= limit {
             return false;
         }
         let mut r = [0.0; RANDOMS];
@@ -202,10 +202,12 @@ impl Celebration {
                 (p.x, p.y, p.scale, p.opacity, p.rotation)
             })
         };
-        let glow_due = self
-            .glows
-            .last()
-            .is_none_or(|g| t - g.t_spawn >= GLOW_GAP_S);
+        let glow_due = self.posed
+            || self
+                .glows
+                .last()
+                .is_none_or(|g| t - g.t_spawn >= GLOW_GAP_S);
+        let most_glows = if self.posed { POSED_GLOWS } else { MAX_GLOWS };
         if self.glow && self.glow_room && !still && glow_due {
             let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
             let at = (ex, ey);
@@ -228,7 +230,7 @@ impl Celebration {
                     .clone(),
                 opacity: Live::new(0.0),
             });
-            let over = self.glows.len().saturating_sub(MAX_GLOWS);
+            let over = self.glows.len().saturating_sub(most_glows);
             self.glows.drain(..over);
         }
         self.sprites.push(Sprite {
@@ -287,7 +289,6 @@ impl Celebration {
     pub fn clear(&mut self) {
         self.sprites.clear();
         self.glows.clear();
-        self.admission = Admission::new(BURST);
     }
 
     /// Number of live particles.

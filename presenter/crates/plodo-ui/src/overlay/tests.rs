@@ -4,9 +4,6 @@ use plodo_core::motion::flight_pose;
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
 use rune::{App, AppSpec, Env, Runtime};
 
-use std::cell::Cell;
-use std::rc::Rc;
-
 use super::*;
 
 const SIZE: (f32, f32) = (400.0, 300.0);
@@ -107,82 +104,27 @@ fn view_is_rebuilt_only_when_the_set_changes() {
     );
 }
 
-/// Spawns every `every` seconds of the clock for `seconds`; returns how many were let in.
-fn pour(rt: &mut Runtime<Celebration>, seconds: f64, per_second: usize) -> usize {
-    let mut let_in = 0;
-    for _ in 0..(seconds / DT) as usize {
-        let n = Rc::new(Cell::new(0));
-        let count = Rc::clone(&n);
-        rt.update(move |c, tx| {
-            for i in 0..per_second / 60 {
-                count.set(count.get() + usize::from(c.spawn(PALETTE[i % PALETTE.len()].id, tx)));
-            }
-        });
-        rt.frame(DT);
-        let_in += n.get();
-    }
-    let_in
-}
-
 #[test]
-fn a_burst_is_let_in_at_once_up_to_the_burst_size() {
+fn a_full_screen_lets_no_more_in_and_keeps_what_flies() {
     let mut rt = runtime();
     rt.update(|c, tx| {
         let let_in = (0..500).filter(|_| c.spawn(PALETTE[0].id, tx)).count();
-        assert_eq!(let_in, BURST);
-        assert_eq!(c.len(), BURST);
+        assert_eq!(let_in, DEFAULT_CAP);
         assert_eq!(
             c.sprites[0].key, "celebration-0",
             "nothing in flight was removed"
         );
-    });
-}
-
-#[test]
-fn a_flood_is_paced_so_that_every_emoji_flies_its_whole_life() {
-    let mut rt = runtime();
-    let limit = DEFAULT_CAP;
-    let first = pour(&mut rt, 1.0, 600);
-    assert!(first < BURST + limit / 3 + 5, "{first} in the first second");
-    let mut oldest = String::new();
-    rt.update(|c, _| oldest = c.sprites[0].key.clone());
-    pour(&mut rt, 1.0, 600);
-    rt.update(|c, _| assert_eq!(c.sprites[0].key, oldest, "the oldest still flies"));
-    // Long after the start the screen keeps filling and never goes over.
-    for _ in 0..8 {
-        let in_this_second = pour(&mut rt, 1.0, 600);
-        assert!(
-            in_this_second > limit / 5,
-            "a steady stream, not waves: {in_this_second}"
-        );
-        rt.update(|c, _| assert!(c.len() <= limit));
-    }
-}
-
-#[test]
-fn a_lower_limit_removes_nothing_and_lets_fewer_in() {
-    let mut rt = runtime();
-    rt.update(|c, tx| {
-        for _ in 0..BURST {
-            c.spawn(PALETTE[0].id, tx);
-        }
         c.set_limit(20);
-        assert_eq!(c.len(), BURST);
-        assert!(
-            !c.spawn(PALETTE[1].id, tx),
-            "full: the new one waits its turn out"
-        );
-        assert_eq!(c.len(), BURST);
+        assert_eq!(c.len(), DEFAULT_CAP, "a lower limit removes nothing");
+        assert!(!c.spawn(PALETTE[1].id, tx));
     });
-    let let_in = pour(&mut rt, 10.0, 600);
-    assert!(let_in <= 20 * 4, "{let_in} at a limit of 20");
 }
 
 #[test]
 fn a_lower_cap_drops_the_oldest_at_once() {
     let mut rt = runtime();
     rt.update(|c, tx| {
-        for _ in 0..BURST {
+        for _ in 0..40 {
             c.spawn(PALETTE[0].id, tx);
         }
         c.set_cap(10);
@@ -326,12 +268,12 @@ fn glows_are_few_short_and_gone_without_a_trace() {
     let mut rt = runtime();
     rt.update(|c, tx| {
         c.set_look(Layout::FullWidth, true);
-        for i in 0..BURST {
+        for i in 0..40 {
             c.spawn(PALETTE[i % PALETTE.len()].id, tx);
         }
         assert_eq!(c.glow_count(), 1, "a burst makes one glow, not a pile");
     });
-    for _ in 0..90 {
+    for _ in 0..40 {
         rt.update(|c, tx| {
             c.spawn(PALETTE[0].id, tx);
         });
