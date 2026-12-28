@@ -1,15 +1,12 @@
 # Business events: what we record, and what needs consent
 
 The catalogue behind `2026-12-27-usage-analytics-design.md` (server, built first) and
-`../plans/2026-12-28-app-telemetry.md` (app, built second, issue #110).
+the section "App" below (app, built second, issue #110).
 
 ## Basis
-A reading of the law, not legal advice.
-
-- **Server:** recorded from requests our server answers anyway. Read strictly, the Danish guidance on statistics reaches this
-  too; the owner accepts that grey area (legitimate interest, GDPR article 6(1)(f)).
+- **Server:** recorded from requests our server answers anyway (legitimate interest, GDPR article 6(1)(f)).
 - **Server, visitor:** also passes the IP address and browser string to PostHog, which makes a daily anonymous ID and drops
-  both. The greyest part (owner accepted, 2026-12-28).
+  both.
 - **Public:** figures about no one (GitHub totals, Cloudflare counts).
 - **Consent:** anything the app would send or store for statistics (ePrivacy article 5(3)). Nothing is sent without a yes.
 

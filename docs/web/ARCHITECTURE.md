@@ -11,8 +11,7 @@ with the static `index.html`, and records the page load when analytics is on (`s
 `/go/windows`, go through it as well: a `302` to the file of the newest presenter release, or to the releases page on GitHub
 when there is none. So does `/media/*` (the explainer video, `web/public/media/`). Static assets answer a
 `Range` request with the whole file, and Safari does not play a video without byte ranges, so `src/worker/media.ts` fetches the
-asset and returns the bytes asked for as a `206`. It reads the whole file (a few MB) into memory for each range request, and each
-one is a Worker invocation; keep the files under `/media/` small. The video's source is `web/design/explainer/`.
+asset and returns the bytes asked for as a `206`. Keep the files under `/media/` small. The video's source is `web/design/explainer/`.
 
 Two hostnames per environment, the same Worker on both: `www.plodo.io` and `api.plodo.io` (QA: `www-qa.plodo.io`, `api-qa.plodo.io`).
 The client calls the API on its own origin (`/cfg.json`: `/v1`), so there is no CORS for the site; the presenter uses the `api` host.
@@ -71,38 +70,7 @@ nothing is sent. Sending runs after the response and never changes it.
   `web/test/fixtures/app-events.json` holds every event the app can send: a test in `plodo-core` compares it with the app's types
   (`PLODO_WRITE_FIXTURES=1` writes it) and the Worker's tests send it, so that no new event is dropped unnoticed.
 - **`plodo-collector`** (`collector/wrangler.json`, `src/collector`) has a cron trigger (00:10 and 00:40 UTC) and no route. It sends
-  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding, which reads the whole account.
-
-## Cost model
-
-Prices as on developers.cloudflare.com when this was written; the Workers Paid plan ($5 a month) is assumed.
-
-| Dimension | Included on Paid | Beyond |
-| --- | --- | --- |
-| Worker requests | 10 M a month | $0.30 per million |
-| Worker CPU | 30 M ms a month | $0.02 per million ms |
-| Static asset requests | unlimited | free |
-| Durable Object requests (HTTP, RPC, alarm) | 1 M a month | $0.15 per million |
-| Durable Object duration (128 MB, while active) | 400,000 GB-s a month | $12.50 per million GB-s |
-| SQLite rows written / read | 50 M / 25 B a month | $1.00 / $0.001 per million |
-
-An open stream keeps its object active, so a presenter costs **450 GB-s per hour** (0.125 GB for 3,600 s): the included allowance is about
-888 presenter-hours a month. A page load costs one Worker request (the page; its scripts, styles and images cost none), and opening a join link joins at once; create, join, vote and stream
-connect are one Worker request and one object request each; `/v1/app/latest` is one Worker request and no object request (edge cache).
-
-A 500-person talk of one hour with 2,000 votes: about 3,500 Worker requests, 2,500 object requests, 450 GB-s, a handful of row
-writes (the audience is not stored): inside the included allowances. Idle cost is zero: with no stream the object is evicted within
-minutes and an abandoned session costs one alarm request when it is deleted.
-
-**A forgotten presenter** (the app left running) holds its stream until the token expires, 60 hours: at most 27,000 GB-s, about 7% of a
-month's allowance, then the server cuts the stream and the app is refused. The 30-day session lifetime is a storage bound, not a
-streaming one.
-
-**PostHog**: 1,000,000 events a month free; past that it stops taking events (with no payment card, or a billing limit of 0), and the
-service goes on. The talk above is about 3,000 events (500 page loads, 500 joins, 2,000 reactions; derived, not measured). At most
-20,000 reactions are recorded per session. The collector's two runs a day are about 60 invocations a month.
-
-Set a billing alert in Cloudflare. The expected cost at the expected load is the plan's $5 a month.
+  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding.
 
 ## Environments and releases
 

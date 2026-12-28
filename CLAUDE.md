@@ -7,6 +7,11 @@
 Do not add status files or status sections to the markdown files. An issue is a piece of work someone can finish and close: group
 what is done in one go, add to an open issue before creating one, and do not keep records (what was seen or chosen) there.
 
+## The repository is public
+So are its issues and pull requests. Keep out of them: capacity figures and load tools, abuse thresholds beyond what the code
+shows, open weaknesses and untested areas of the service, edge and spending settings, account state, cost and legal reasoning,
+personal data and local paths. Keep those privately (`.strategy/`, git-ignored) and ask the owner when in doubt.
+
 ## Visual identity (CVI): Medium Blue on white; in dark a navy site and a grey glass app
 The site and the presenter app look like one product, in light and in dark (owner decisions, 2026-12-26).
 

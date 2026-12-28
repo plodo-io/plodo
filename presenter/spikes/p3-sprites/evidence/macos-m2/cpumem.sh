@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: cpumem.sh label args...   (runs 25 s, samples CPU% and RSS of the spike with top)
 label=$1; shift
-B=/Users/larsbaunwall/Repos/plodo/presenter/spikes/target/release/p3-sprites
+B="$(cd "$(dirname "$0")/../../.." && pwd)/target/release/p3-sprites"
 $B "$@" --seconds=25 --out=cm-$label.txt > cm-$label.log 2>&1 &
 pid=$!
 sleep 7
