@@ -2,11 +2,16 @@ import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App.vue";
 import { createAppRouter } from "./router";
+import { followHashLinks, forwardHashLink } from "./router/forward-hash-link";
 import "./styles/plodo.css";
 
 const app = createApp(App);
 app.use(createPinia());
-app.use(createAppRouter());
+// Before the router is created, which reads the address.
+forwardHashLink();
+const router = createAppRouter();
+followHashLinks(router);
+app.use(router);
 app.mount("#app");
 
 console.log(

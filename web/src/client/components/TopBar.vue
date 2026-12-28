@@ -1,18 +1,18 @@
 <template>
   <div class="nav-wrap">
     <nav class="nav glass" aria-label="Main">
-      <a class="nav-brand" href="#/start" @click.prevent="scrollTo('home')">
+      <a class="nav-brand" href="/start" @click.prevent="scrollTo('home')">
         <Logo />
       </a>
       <div id="plodo-menu" class="nav-links" :class="{ 'is-active': menuOpen }">
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('reactions')">The reactions</a>
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('where')">Live and remote</a>
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('how')">How it works</a>
-        <a href="#/start" class="nav-link" @click.prevent="scrollTo('faq')">FAQ</a>
+        <a href="/start" class="nav-link" @click.prevent="scrollTo('reactions')">The reactions</a>
+        <a href="/start" class="nav-link" @click.prevent="scrollTo('where')">Live and remote</a>
+        <a href="/start" class="nav-link" @click.prevent="scrollTo('how')">How it works</a>
+        <a href="/start" class="nav-link" @click.prevent="scrollTo('faq')">FAQ</a>
         <a href="https://github.com/plodo-io/plodo" class="nav-link">GitHub</a>
       </div>
       <!-- Outside the menu: someone in an audience who typed plodo.io on a phone must find this at once. -->
-      <a href="#/start" class="button is-success nav-join" @click.prevent="scrollTo('join')">
+      <a href="/start" class="button is-success nav-join" @click.prevent="scrollTo('join')">
         <span class="icon"><Icon name="play" /></span>
         <span>Join a session</span>
       </a>
@@ -43,7 +43,7 @@ const menuOpen = ref(false);
 const route = useRoute();
 const router = useRouter();
 
-// Plain "#id" anchors would collide with the hash router, so scroll programmatically.
+// The sections are on the start page only, so the links go there first and then scroll, without a fragment in the address.
 async function scrollTo(id: string) {
   menuOpen.value = false;
   // The join card of a direct link (/start/<code>) has none of the other sections.

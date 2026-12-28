@@ -9,8 +9,8 @@ the source code, or for copies you got under that licence.
 1. **Licence.** You may install and use the app on devices you own or control, within the rules of the store you got it
    from. You may not resell the store copy, or use the plodo name or logos for your own product.
 2. **Third-party parts** keep their own licences, listed in the app under Settings.
-3. **The service.** The app needs our hosted service, which is covered by the [terms of use](https://www.plodo.io/#/terms) and the
-   [privacy policy](https://www.plodo.io/#/privacy).
+3. **The service.** The app needs our hosted service, which is covered by the [terms of use](https://www.plodo.io/terms) and the
+   [privacy policy](https://www.plodo.io/privacy).
 4. **Purchases**, if the app offers any, are made through the store and follow its payment and refund rules.
 5. **No warranty.** The app is provided "as is" and "as available", without warranties of any kind, express or implied,
    including fitness for a particular purpose.

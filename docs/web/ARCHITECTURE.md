@@ -5,13 +5,28 @@ Worker (`src/worker`) through `@cloudflare/vite-plugin` (pinned to 1.x). The Wor
 everything else is a static asset with single-page-app fallback. One Durable Object class, `SessionObject` (SQLite-backed), one
 instance per session code.
 
-One kind of static file goes through the Worker: `/media/*` (the explainer video, `web/public/media/`). Static assets answer a
+The pages (`/`, `/privacy`, `/terms`, `/start/*`, `/session/*`) go through the Worker too (`run_worker_first`), which answers them
+with the static `index.html`. So does `/media/*` (the explainer video, `web/public/media/`). Static assets answer a
 `Range` request with the whole file, and Safari does not play a video without byte ranges, so `src/worker/media.ts` fetches the
 asset and returns the bytes asked for as a `206`. It reads the whole file (a few MB) into memory for each range request, and each
 one is a Worker invocation; keep the files under `/media/` small. The video's source is `web/design/explainer/`.
 
 Two hostnames per environment, the same Worker on both: `www.plodo.io` and `api.plodo.io` (QA: `www-qa.plodo.io`, `api-qa.plodo.io`).
 The client calls the API on its own origin (`/cfg.json`: `/v1`), so there is no CORS for the site; the presenter uses the `api` host.
+
+## Addresses
+
+The site has plain addresses: `/start`, `/start/{code}` (the join link on slides and in the QR code), `/session/{code}`, `/privacy`
+and `/terms`. The canonical link names `/privacy` and `/terms` on those pages and `/` everywhere else, so codes are not indexed.
+
+**Old `#/` addresses.** The site used to be `/#/start/{code}` and so on. Those are on printed QR codes, slides and bookmarks, and every
+installed app makes them up to the release that changes its links. The forms without the slash (`/#start/{code}`, `/#privacy`),
+which the old client accepted too, count as well; other fragments are anchors and are left alone. The client forwards them to the
+plain address, at start and when one is typed into an open tab (`web/src/client/router/forward-hash-link.ts`). This is a transition
+period: the forwarding stays until the owner removes it. No date is set, and it must not go while released apps still make `#/` links.
+
+**Release order:** the site is in production before an app build that makes plain links is released. The old site ignores the path and
+would show its start page instead of joining.
 
 ## API
 
@@ -53,10 +68,10 @@ Prices as on developers.cloudflare.com when this was written; the Workers Paid p
 | SQLite rows written / read | 50 M / 25 B a month | $1.00 / $0.001 per million |
 
 An open stream keeps its object active, so a presenter costs **450 GB-s per hour** (0.125 GB for 3,600 s): the included allowance is about
-888 presenter-hours a month. A page load costs no Worker request, but opening a join link joins at once; create, join, vote and stream
+888 presenter-hours a month. A page load costs one Worker request (the page; its scripts, styles and images cost none), and opening a join link joins at once; create, join, vote and stream
 connect are one Worker request and one object request each; `/v1/app/latest` is one Worker request and no object request (edge cache).
 
-A 500-person talk of one hour with 2,000 votes: about 3,000 Worker requests, 2,500 object requests, 450 GB-s, a handful of row
+A 500-person talk of one hour with 2,000 votes: about 3,500 Worker requests, 2,500 object requests, 450 GB-s, a handful of row
 writes (the audience is not stored): inside the included allowances. Idle cost is zero: with no stream the object is evicted within
 minutes and an abandoned session costs one alarm request when it is deleted.
 

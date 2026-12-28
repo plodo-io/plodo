@@ -27,7 +27,7 @@ pub const SETUP_TERMS_BEFORE: &str = "By starting a session you accept the";
 /// Link text of the terms line.
 pub const SETUP_TERMS_LINK: &str = "terms";
 /// Target of the terms link.
-pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/#/terms";
+pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/terms";
 
 // --- Session (views/PlayingSession.vue) ---
 /// Tooltip of the id button and the copy button.
@@ -67,7 +67,7 @@ pub const SETTINGS_ISSUE_URL: &str = "https://github.com/plodo-io/plodo/issues/n
 /// The row about data: Apple asks for the privacy policy to be reachable from inside the app.
 pub const SETTINGS_PRIVACY_LINK: &str = "Privacy policy";
 /// Target of [`SETTINGS_PRIVACY_LINK`].
-pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/#/privacy";
+pub const SETTINGS_PRIVACY_URL: &str = "https://www.plodo.io/privacy";
 /// Heading "About".
 pub const SETTINGS_ABOUT_TITLE: &str = "About";
 /// About paragraph 1.

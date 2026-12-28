@@ -206,7 +206,7 @@ impl State {
     pub fn join_url(&self) -> Option<String> {
         self.machine
             .session()
-            .map(|s| format!("{}/#/start/{}", self.site, s.id))
+            .map(|s| format!("{}/start/{}", self.site, s.id))
     }
 
     /// The site as people type it: no scheme and no `www.`.

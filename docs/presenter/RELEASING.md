@@ -118,7 +118,7 @@ ratings. Do the first one in the browser. The order matters:
 2. Partner Center, *Apps and games*, plodo, start a new submission. Do **not** make the product available yet: that would offer the
    old Electron app to new people.
 3. *Packages*: upload the `.msix` and remove every old package.
-4. *Properties*: the privacy policy is `https://www.plodo.io/#/privacy`. *Age ratings*: answer the questionnaire.
+4. *Properties*: the privacy policy is `https://www.plodo.io/privacy`. *Age ratings*: answer the questionnaire.
    *Store listings*: the text is in [`STORE-LISTING.md`](STORE-LISTING.md); take new screenshots.
 5. *Submission options*: explain `runFullTrust` and how to test (also in `STORE-LISTING.md`). Submit for certification.
 6. When it has passed, try it (below).

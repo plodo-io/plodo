@@ -52,7 +52,7 @@ This is what is on the App Store Connect record (entered 2026-12-27). Name `plod
 - **Subtitle** (30 characters at most): Emoji reactions on your slides
 - **Promotional text:** A talk comes alive when the audience joins in. They tap an emoji on their phone, it floats across your slides, and you can feel how it is going while you speak.
 - **Keywords** (100 at most, no third-party product names): audience,emoji,feedback,presentation,slides,live,reaction,talk,speaker,meeting,event,overlay,qr
-- **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/#/privacy
+- **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/privacy
 
 **Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle):
 

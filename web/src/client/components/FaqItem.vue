@@ -22,18 +22,30 @@
 
 <script setup lang="ts">
 import { useId } from "vue";
+import { useRouter } from "vue-router";
 import Icon from "./Icon.vue";
 
 defineProps<{ title: string; text: string; open: boolean }>();
 const emit = defineEmits<{ toggle: [] }>();
 const uid = useId();
 
-// In-page links use data-scroll instead of "#id", which would collide with the hash router.
+const router = useRouter();
+
+// The answers are HTML strings, so their links cannot be RouterLinks or carry handlers of their own.
 function onLinkClick(e: MouseEvent) {
-  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[data-scroll]");
+  const a = (e.target as HTMLElement).closest("a");
   if (!a) return;
+  // A section of this page: scroll to it, without a fragment in the address.
+  if (a.dataset.scroll) {
+    e.preventDefault();
+    document.getElementById(a.dataset.scroll)?.scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  // Another page of the site: stay in the app. A modified click (new tab or window) is the browser's.
+  const href = a.getAttribute("href");
+  if (!href?.startsWith("/") || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  document.getElementById(a.dataset.scroll!)?.scrollIntoView({ behavior: "smooth" });
+  void router.push(href);
 }
 </script>
 

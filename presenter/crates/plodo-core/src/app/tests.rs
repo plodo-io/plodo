@@ -420,13 +420,13 @@ fn app_copy_and_open_url() {
     assert_eq!(
         apply(&mut s, Intent::CopyJoinQr),
         vec![AppEffect::CopyJoinQr(
-            "https://www.plodo.io/#/start/ZIT-JH7".into()
+            "https://www.plodo.io/start/ZIT-JH7".into()
         )]
     );
     assert_eq!(
         apply(&mut s, Intent::OpenJoinPage),
         vec![AppEffect::OpenUrl(
-            "https://www.plodo.io/#/start/ZIT-JH7".into()
+            "https://www.plodo.io/start/ZIT-JH7".into()
         )]
     );
 }

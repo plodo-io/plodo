@@ -6,6 +6,8 @@
   Cache-Control: public, max-age=86400
 
 # The pages are always revalidated: a browser must not keep a page for months by its own heuristics (it did, for the old site).
+# Only these two need saying so. The other pages (/start, /session, /privacy, /terms) are answered with index.html and rely on the
+# platform's default for static assets, "public, max-age=0, must-revalidate".
 /
   Cache-Control: no-cache
 
