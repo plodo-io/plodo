@@ -62,6 +62,11 @@ personal data and local paths. Keep those privately (`.strategy/`, git-ignored) 
 ## Visual identity (CVI)
 The site and the app look like one product, in light and dark. Read **`docs/DESIGN.md`** before changing anything seen.
 
+## A change is done when everything it reaches is current (owner rule, 2026-12-28)
+Before calling a feature or behaviour change done, run the skill `change-impact` (in code, tests, texts, pictures, documents
+and issues, what else does this reach?), and state the result under **Impact** in the pull request. Where a test can catch a
+forgotten place, add it.
+
 ## The local inner loop is sacred (firm owner rule, 2026-12-27)
 Edit, check, repeat must stay as short and fast as possible. **CI is allowed to be slower; your machine is not.**
 - Run only what covers the change, incrementally: `cargo test -p <crate>`, `cargo clippy -p <crate>`, one web test file.
@@ -71,7 +76,7 @@ Edit, check, repeat must stay as short and fast as possible. **CI is allowed to 
 - Two local hooks (owner requests), turned on once per clone with `git config core.hooksPath .githooks`. `pre-commit`
   regenerates the licence files (and checks the vendored assets) when a commit touches what they are made from; a new
   generated file that must stay current goes there. `pre-push` builds the app on a Mac, incrementally and in debug, when a
-  push changes it. Do not add tests or a release build to either.
+  push changes it, and prints what `.githooks/change-impact.sh` finds untouched. Do not add tests or a release build to either.
 
 ## Quality controls: shift left (owner rule, 2026-12-27)
 Find a problem at the earliest point that can find it: while thinking, then in the seconds-long local checks, then on the pull

@@ -19,9 +19,12 @@ Wording goes in `plodo-core/src/app/strings.rs`.
 | `plodo-ui/src/screens/` | the control (`session.rs` or `settings.rs`; a new control under `components/`) |
 | `plodo-app/src/overlay_wire.rs` | only if the overlay needs it: `OverlayCmd` (in the core), `OverlayControl`, `carry_out`, also on `Show`; the fake in `plodo-app/tests/overlay_trace.rs` |
 
-**The trap:** nothing makes the compiler or the core's tests notice a key missing from `KEYS` or `OWNED` in
-`plodo-app/src/persist.rs`: the setting then works until the app restarts. Test it through the app's `Saver` (write, then
-read back), not only with `parse_prefs` in the core.
+**The trap:** the compiler and the core's tests do not notice a key missing from `KEYS` or `OWNED` in
+`plodo-app/src/persist.rs`: the setting then works until the app restarts. The app crate's test
+`every_member_of_the_preferences_is_read_and_written` does (name the new field there); also write and read back the value
+through the app's `Saver`.
+
+Then run the skill `change-impact`: a setting also shows on screens, in pictures and in texts.
 
 **Reporting it** (`setting_changed`, only after the user's yes): a `Setting` variant in `plodo-core/src/app/telemetry.rs`,
 the server's `SETTINGS` list and the rest of skill `add-usage-event`.
