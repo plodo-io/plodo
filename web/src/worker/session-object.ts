@@ -181,14 +181,6 @@ export class SessionObject extends DurableObject<Env> {
     return "ok";
   }
 
-  /** Removes the presenter's install ID, when they switch sharing off during a session. */
-  async forgetInstall(epoch: string): Promise<EndResult> {
-    const s = this.live();
-    if (s && s.epoch !== epoch) return "wrongEpoch";
-    this.analytics.forgetInstall();
-    return "ok";
-  }
-
   /** The alarm is set for the first moment something may be due; it deletes what is due and sets the next one. */
   async alarm(): Promise<void> {
     const s = this.live();

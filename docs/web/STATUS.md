@@ -21,7 +21,7 @@ Architecture: `ARCHITECTURE.md`. Security and capacity: `SECURITY.md`. The prese
 
 ## Open
 
-- Zone settings that need the Cloudflare dashboard: a rate-limiting rule on `POST /v1/sessions`, a
+- Zone settings that need the Cloudflare dashboard: a rate-limiting rule on `POST /v1/sessions` and `/audience`, Bot Fight Mode, a
   billing alert, and a real HSTS max-age (the zone answered `max-age=0` on 2026-12-26). See `SECURITY.md`.
 - Not done: a 15-minute idle stream check against Cloudflare, load and soak runs, Playwright end-to-end tests, Lighthouse, Safari and
   Firefox, a real phone, a screen reader, the join screen on the built site under its CSP headers, the Privacy

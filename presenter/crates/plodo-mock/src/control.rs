@@ -29,8 +29,6 @@ pub enum RestRoute {
     Create,
     /// `DELETE /v1/sessions/{id}`
     Delete,
-    /// `DELETE /v1/sessions/{id}/install`
-    Install,
     /// `POST /v1/sessions/{id}/audience`
     Join,
     /// `POST /v1/sessions/{id}/votes`
@@ -47,14 +45,13 @@ impl FromStr for RestRoute {
         Ok(match s {
             "create" => Self::Create,
             "delete" => Self::Delete,
-            "install" => Self::Install,
             "join" => Self::Join,
             "vote" => Self::Vote,
             "app" => Self::App,
             "events" => Self::Events,
             o => {
                 return Err(format!(
-                    "unknown route '{o}' (create|delete|install|join|vote|app|events)"
+                    "unknown route '{o}' (create|delete|join|vote|app|events)"
                 ));
             }
         })
@@ -67,7 +64,6 @@ impl RestRoute {
         match (method.as_str(), seg.as_slice()) {
             ("POST", ["v1", "sessions"]) => Some(Self::Create),
             ("DELETE", ["v1", "sessions", _]) => Some(Self::Delete),
-            ("DELETE", ["v1", "sessions", _, "install"]) => Some(Self::Install),
             ("POST", ["v1", "sessions", _, "audience"]) => Some(Self::Join),
             ("POST", ["v1", "sessions", _, "votes"]) => Some(Self::Vote),
             ("GET", ["v1", "app", _]) => Some(Self::App),

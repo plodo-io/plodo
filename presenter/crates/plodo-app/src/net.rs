@@ -133,13 +133,6 @@ fn make_handler(send: impl Fn(DriverInput) -> bool + 'static) -> Handler {
             }
             AppEffect::StartRetryTimer { secs } => DriverInput::StartRetryTimer { secs: *secs },
             AppEffect::CancelRetryTimer => DriverInput::CancelRetryTimer,
-            AppEffect::UnlinkInstall => match (state.machine.session(), state.machine.token()) {
-                (Some(session), Some(token)) => DriverInput::UnlinkInstall {
-                    session_id: session.id.clone(),
-                    token: plodo_api::rest::Token::new(token.to_string()),
-                },
-                _ => return,
-            },
             _ => return,
         };
         if !send(input) {

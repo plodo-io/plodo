@@ -192,32 +192,6 @@ async fn no_install_id_header_without_a_yes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn unlinking_a_session_is_a_delete_with_its_token() {
-    let r = rig(NEVER).await;
-    r.usage.share_as(Some(id(ID)));
-    let ids = ["\u{1F44D}".to_string()];
-    let s = r.rest.create_session(&ids).await.unwrap();
-    r.rest
-        .unlink_install(&s.session_id, &s.token)
-        .await
-        .unwrap();
-    let last = r.mock.control().request_log().pop().unwrap();
-    assert_eq!(last.method, "DELETE");
-    assert_eq!(last.path, format!("/v1/sessions/{}/install", s.session_id));
-    let bearer = format!("Bearer {}", s.token.expose());
-    assert_eq!(last.header("authorization"), Some(bearer.as_str()));
-    assert_eq!(last.header("x-app-version"), Some("2.0.0-test"));
-    assert_eq!(last.header("x-install-token"), None);
-    assert!(last.body.is_empty());
-
-    r.mock
-        .control()
-        .fail_rest(RestRoute::Install, 1, RestFault::problem(500));
-    let err = r.rest.unlink_install(&s.session_id, &s.token).await;
-    assert_eq!(err.unwrap_err().status(), Some(500));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_500_changes_nothing() {
     let r = rig(Duration::ZERO).await;
     r.usage.share_as(Some(id(ID)));

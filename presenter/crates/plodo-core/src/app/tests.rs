@@ -474,7 +474,6 @@ fn app_restore_at_start() {
             AppEffect::Overlay(OverlayCmd::MoveTo(b.clone())),
             AppEffect::Overlay(OverlayCmd::Show),
             AppEffect::Net(NetCmd::Connect),
-            AppEffect::UnlinkInstall,
         ]
     );
     assert!(s.celebrate);
@@ -1481,86 +1480,6 @@ fn switching_off_forgets() {
         [AppEffect::ForgetInstall, AppEffect::SavePrefs]
     );
     assert_eq!(events(&mut s, a_whole_talk()), []);
-}
-
-fn unlinks(fx: &[AppEffect]) -> usize {
-    fx.iter()
-        .filter(|e| **e == AppEffect::UnlinkInstall)
-        .count()
-}
-
-/// The server holds the ID with the session: a no takes it off there too, also one that follows no yes of this run.
-#[test]
-fn a_no_during_a_session_unlinks_it() {
-    let mut s = sharing_session();
-    let fx = apply(&mut s, Intent::SetShare(false));
-    assert_eq!(unlinks(&fx), 1);
-    assert_eq!(s.machine.phase(), Phase::Active);
-    assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(false))), 0);
-    assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(true))), 0);
-
-    let mut s = running();
-    apply(&mut s, saved(Share::Unasked));
-    assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(false))), 1);
-}
-
-#[test]
-fn a_no_while_a_session_is_being_created_unlinks_it_once_it_is_there() {
-    // A new yes meanwhile makes no difference: the session was asked for under the old ID.
-    for answers in [&[false][..], &[false, true]] {
-        let mut s = started(Share::Yes);
-        choose(&mut s, 0, 0);
-        apply(&mut s, Intent::Start);
-        for on in answers {
-            assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(*on))), 0);
-        }
-        assert_eq!(unlinks(&apply(&mut s, create_ok())), 1, "{answers:?}");
-        assert_eq!(unlinks(&apply(&mut s, stream_ended())), 0, "once");
-    }
-    // The creation fails: nothing to unlink, and nothing left over for the next session.
-    let mut s = started(Share::Yes);
-    choose(&mut s, 0, 0);
-    apply(&mut s, Intent::Start);
-    apply(&mut s, Intent::SetShare(false));
-    let failed = Event::CreateFailed {
-        title: None,
-        status: None,
-    };
-    assert_eq!(unlinks(&apply(&mut s, Intent::Session(failed))), 0);
-    apply(&mut s, Intent::Start);
-    assert_eq!(unlinks(&apply(&mut s, create_ok())), 0);
-    assert!(s.session().is_some());
-}
-
-/// Whether the last run got it through is not known: a no is told again.
-#[test]
-fn a_restored_session_is_unlinked_after_a_no() {
-    let session = || Session {
-        id: "ZIT-JH7".into(),
-        options: vec![],
-    };
-    let expired = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode("{\"exp\":5}"));
-    for (share, install, token, want) in [
-        (Share::No, None, live_token(), 1),
-        (Share::Yes, None, live_token(), 1), // half an answer: a no
-        (Share::Yes, Some(INSTALL.into()), live_token(), 0),
-        (Share::Unasked, None, live_token(), 0),
-        (Share::No, None, expired, 0),
-    ] {
-        let mut s = State::new();
-        let r = Restored {
-            share,
-            install,
-            session: Some((session(), token)),
-            now: NOW,
-            ..restored(false, true)
-        };
-        assert_eq!(
-            unlinks(&apply(&mut s, Intent::Restore(r))),
-            want,
-            "{share:?}"
-        );
-    }
 }
 
 #[test]

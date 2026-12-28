@@ -182,35 +182,20 @@ pub async fn create_session(AxState(s): AxState<S>, body: Bytes) -> Response {
     )
 }
 
-/// Nothing, or the refusal, when the request does not come from the session's presenter.
-fn refuse_all_but_the_host(s: &State, headers: &HeaderMap, session_id: &str) -> Option<Response> {
-    let claims = match authenticate(s, headers) {
-        Ok(c) => c,
-        Err(r) => return Some(r),
-    };
-    if claims.role != Role::Host {
-        return Some(empty(StatusCode::FORBIDDEN));
-    }
-    (claims.session_id != session_id).then(|| not_authorized_for_session(s, session_id))
-}
-
-/// The mock keeps no install ID (the request log has it), so there is nothing to remove.
-pub async fn unlink_install(
-    AxState(s): AxState<S>,
-    Path(session_id): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    refuse_all_but_the_host(&s, &headers, &session_id)
-        .unwrap_or_else(|| empty(StatusCode::NO_CONTENT))
-}
-
 pub async fn delete_session(
     AxState(s): AxState<S>,
     Path(session_id): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    if let Some(refused) = refuse_all_but_the_host(&s, &headers, &session_id) {
-        return refused;
+    let claims = match authenticate(&s, &headers) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    if claims.role != Role::Host {
+        return empty(StatusCode::FORBIDDEN);
+    }
+    if claims.session_id != session_id {
+        return not_authorized_for_session(&s, &session_id);
     }
     // The real server sends `terminate` first, then deletes, then answers.
     let tx = s.group(&session_id);

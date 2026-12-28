@@ -40,12 +40,28 @@ get a new random id each time, so "unique users" on them means nothing. The nigh
 ## App events (only after a yes)
 `POST /v1/app/events` passes on the events of the catalogue (`../superpowers/specs/2026-12-28-usage-events.md`, "App"). The distinct
 id is the install ID, no person profile is made, and `app_version`, `os`, `os_version`, `channel` and `$geoip_country_code` (from
-Cloudflare) go with each. The IP address and browser string are not passed on. With a yes, `session_created`, `session_started` and,
-when the host ends it, `session_ended` carry the same ID as `install`. A session that expires sends it without: the presenter's token
-is gone by then, and with it the way to take the ID back. The ID stays stored with such a session until it expires (30 days). When sharing is switched off during a session, the app has the ID removed from it
-(`DELETE /v1/sessions/{code}/install`): events recorded after that carry none; those recorded before keep it.
-The app repeats this while the session runs, and once more when it starts again with a saved session. Anyone can post to the address, so the figures can hold made-up events
+Cloudflare) go with each. The IP address and browser string are not passed on. With a yes, `session_created` carries
+the same ID as `install`; no other session event does, and the session object does not store it. The session's later events share its
+analytics id, so they can be joined to the install, also when sharing is switched off during the session. A session started after
+switching off carries no ID. Anyone can post to the address, so the figures can hold made-up events
 (`SECURITY.md`).
+
+### Deleting on request
+The privacy policy promises this to anyone who writes with the installation ID from Settings. **As documented by PostHog, untried**
+([Data deletion](https://posthog.com/docs/privacy/data-deletion), read 2026-12-28). The events have no person profile, so deleting a
+person does not reach them. An organisation admin or owner makes a request with a query for the events:
+
+1. Check that the ID is a UUID, and ask the person to switch sharing off first: a request takes only the events that exist when it
+   is processed.
+2. In PostHog: *Settings, Project, Danger zone, Deletion requests, New deletion request*. The query returns one column of uuids. It
+   must cover both places the ID can be: the distinct id (app events) and the `install` property (`session_created`).
+   ```sql
+   SELECT uuid FROM events WHERE distinct_id = '<id>' OR properties.install = '<id>'
+   ```
+3. Run it, compare the number of matches with what you expect, and submit. It cannot be undone.
+4. PostHog reviews the request and deletes in a weekly batch, usually at the weekend. Backups keep the events about two weeks more.
+
+The other events of those sessions (joins, reactions, start and end) stay: with that `session_created` gone, nothing ties them to the installation.
 
 ## Never sent
 A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). No field asks for a name; the one free text is what a campaign tag in a

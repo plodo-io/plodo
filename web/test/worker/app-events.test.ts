@@ -348,185 +348,72 @@ const installs = (events: SentEvent[]) => events.map((e) => [e.event, e.properti
 
 const WITH_INSTALL = [
   ["session_created", INSTALL],
-  ["session_started", INSTALL],
+  ["session_started", undefined],
   ["session_reconnected", undefined],
   ["join", undefined],
   ["reaction", undefined],
   ["presenter_disconnected", undefined],
-  ["session_ended", INSTALL],
+  ["session_ended", undefined],
 ];
 
-it("install_id_only_on_presenter_events", async () => {
+it("install_id_only_on_session_created", async () => {
   const posthog = fakePostHog();
   const s = await create({ "X-Install-Token": INSTALL.toUpperCase() });
   const id = await analyticsId(s.sessionId);
   await talk(s);
   const events = await sessionEvents(posthog, id);
   expect(installs(events)).toEqual(WITH_INSTALL);
-  for (const e of events.filter((e) => !e.properties.install)) expect(e.properties).not.toHaveProperty("install");
+  for (const e of events.slice(1)) expect(e.properties).not.toHaveProperty("install");
 });
 
 it.each(["", TEXT, `${INSTALL}x`, `${INSTALL}, ${INSTALL}`])("an X-Install-Token that is no UUID is ignored: %s", async (value) => {
   const posthog = fakePostHog();
   const s = await create({ "X-Install-Token": value });
   const id = await analyticsId(s.sessionId);
-  await present(s);
+  const reader = await present(s);
   await endSession(s.sessionId, s.token);
   for (const e of await sessionEvents(posthog, id)) expect(e.properties).not.toHaveProperty("install");
   expect(posthog.text()).not.toContain("secret");
+  await reader.cancel();
 });
 
-it("the install ID survives a restart of the session object", async () => {
+/** The events of the session as a whole. A stream nobody reads may be dropped at any time, which is an event of its own. */
+const ofSession = (events: SentEvent[]) => events.filter((e) => /^session_(created|started|ended)$/.test(e.event));
+
+// So a presenter who says no during a session needs nothing removed.
+it("the install ID is not stored, and a restart of the session object records on without it", async () => {
   const posthog = fakePostHog();
   const s = await create({ "X-Install-Token": INSTALL });
   const id = await analyticsId(s.sessionId);
+  const stored = await inside(s.sessionId, (_, sql) =>
+    ["analytics", "session"].map((table) => JSON.stringify([...sql.exec(`SELECT * FROM ${table}`)])).join(),
+  );
+  expect(stored).toContain(id);
+  expect(stored).not.toContain(INSTALL);
   await inside(s.sessionId, (o) => o.analytics.client.flush());
   await evictDurableObject(sessionStub(s.sessionId));
-  await present(s);
+  const reader = await present(s);
   await endSession(s.sessionId, s.token);
-  expect(installs(await sessionEvents(posthog, id))).toEqual([
+  expect(installs(ofSession(await sessionEvents(posthog, id)))).toEqual([
     ["session_created", INSTALL],
-    ["session_started", INSTALL],
-    ["session_ended", INSTALL],
+    ["session_started", undefined],
+    ["session_ended", undefined],
   ]);
+  await reader.cancel();
 });
 
-it("a row stored before the install column still records", async () => {
+it("a row stored when there was an install column still records, without the ID", async () => {
   const posthog = fakePostHog();
   const s = await create({});
   const id = await analyticsId(s.sessionId);
   await inside(s.sessionId, async (o, sql) => {
     await o.analytics.client.flush();
-    // The table as the deploy before this one made it.
-    const row = sql.exec("SELECT id, salt, created_at FROM analytics").one();
-    sql.exec("DROP TABLE analytics");
-    sql.exec("CREATE TABLE analytics (id TEXT, salt TEXT, created_at INTEGER, started_at INTEGER)");
-    sql.exec("INSERT INTO analytics (id, salt, created_at) VALUES (?, ?, ?)", row.id, row.salt, row.created_at);
+    sql.exec("ALTER TABLE analytics ADD COLUMN install TEXT");
+    sql.exec("UPDATE analytics SET install = ?", INSTALL);
   });
   await evictDurableObject(sessionStub(s.sessionId));
   await talk(s);
   const events = await sessionEvents(posthog, id);
   expect(events.map((e) => e.event)).toEqual(WITH_INSTALL.map(([name]) => name));
   for (const e of events) expect(e.properties).not.toHaveProperty("install");
-});
-
-// ---- sharing is switched off while a session runs ----
-
-const forget = (sessionId: string, token?: string) => call(`/v1/sessions/${sessionId}/install`, { method: "DELETE", token });
-
-it.each(["before the stream", "after the start"])("the install ID can be removed: %s", async (when) => {
-  const posthog = fakePostHog();
-  const s = await create({ "X-Install-Token": INSTALL });
-  const id = await analyticsId(s.sessionId);
-  if (when === "after the start") await present(s);
-  const res = await forget(s.sessionId, s.token);
-  expect(res.status).toBe(204);
-  expect(await res.text()).toBe("");
-  expect((await forget(s.sessionId, s.token)).status).toBe(204);
-  expect(await inside(s.sessionId, (_, sql) => sql.exec("SELECT install FROM analytics").one().install)).toBeNull();
-  if (when === "before the stream") await present(s);
-  expect((await endSession(s.sessionId, s.token)).status).toBe(200);
-
-  const events = await sessionEvents(posthog, id);
-  // What was recorded before the switch keeps the ID.
-  expect(installs(events)).toEqual([
-    ["session_created", INSTALL],
-    ["session_started", when === "after the start" ? INSTALL : undefined],
-    ["session_ended", undefined],
-  ]);
-});
-
-it("a removed install ID stays removed after a restart", async () => {
-  const posthog = fakePostHog();
-  const s = await create({ "X-Install-Token": INSTALL });
-  const id = await analyticsId(s.sessionId);
-  expect((await forget(s.sessionId, s.token)).status).toBe(204);
-  await inside(s.sessionId, (o) => o.analytics.client.flush());
-  await evictDurableObject(sessionStub(s.sessionId));
-  await present(s);
-  await endSession(s.sessionId, s.token);
-  expect(installs(await sessionEvents(posthog, id)).slice(1)).toEqual([
-    ["session_started", undefined],
-    ["session_ended", undefined],
-  ]);
-});
-
-it("only the session's presenter removes its install ID", async () => {
-  const s = await create({ "X-Install-Token": INSTALL });
-  const other = await create({});
-  const a = await joinSession(s.sessionId);
-  expect((await forget(s.sessionId)).status).toBe(401);
-  expect((await forget(s.sessionId, "junk")).status).toBe(401);
-  expect((await forget(s.sessionId, a.token)).status).toBe(403);
-  expect((await forget(s.sessionId, other.token)).status).toBe(401);
-  expect(await inside(s.sessionId, (_, sql) => sql.exec("SELECT install FROM analytics").one().install)).toBe(INSTALL);
-  const get = await call(`/v1/sessions/${s.sessionId}/install`, { token: s.token });
-  expect(get.status).toBe(405);
-  expect(get.headers.get("allow")).toBe("DELETE");
-});
-
-it("removing is fine with nothing to remove: no ID, an old row, an ended session", async () => {
-  const s = await create({});
-  expect((await forget(s.sessionId, s.token)).status).toBe(204);
-  await inside(s.sessionId, async (o, sql) => {
-    sql.exec("DROP TABLE analytics");
-    sql.exec("CREATE TABLE analytics (id TEXT, salt TEXT, created_at INTEGER, started_at INTEGER)");
-    sql.exec("INSERT INTO analytics (id, salt, created_at) VALUES ('i', 's', 1)");
-    o.analytics.row = undefined;
-  });
-  expect((await forget(s.sessionId, s.token)).status).toBe(204);
-  await endSession(s.sessionId, s.token);
-  expect((await forget(s.sessionId, s.token)).status).toBe(204);
-  const tables = await inside(s.sessionId, (_, sql) => [...sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")].map((r) => r.name));
-  expect(tables).not.toContain("analytics");
-});
-
-it.each(["restarted", "ended halfway"])("a removal that storage refuses is not reported as done: %s", async (state) => {
-  const s = await create({ "X-Install-Token": INSTALL });
-  // Reads fail too, so the ID cannot be seen to be there.
-  await inside(s.sessionId, (o) => {
-    o.analytics.row = undefined;
-    if (state === "ended halfway") o.analytics.isEnded = true;
-    o.analytics.realSql = o.analytics.sql;
-    o.analytics.sql = {
-      exec() {
-        throw new Error("storage");
-      },
-    };
-  });
-  vi.spyOn(console, "error").mockImplementation(() => {});
-  expect((await forget(s.sessionId, s.token)).status).toBe(500);
-  await inside(s.sessionId, (o) => (o.analytics.sql = o.analytics.realSql));
-  expect((await forget(s.sessionId, s.token)).status).toBe(204);
-  expect(await inside(s.sessionId, (_, sql) => sql.exec("SELECT install FROM analytics").one().install)).toBeNull();
-});
-
-it("a session that expires sends no install ID: its presenter may have said no when the token was gone", async () => {
-  const posthog = fakePostHog();
-  const s = await create({ "X-Install-Token": INSTALL });
-  const id = await analyticsId(s.sessionId);
-  await present(s);
-  await inside(s.sessionId, async (o, sql) => {
-    sql.exec("UPDATE session SET expires_at = ?", Date.now() - 1);
-    o.cached = undefined;
-    await o.alarm();
-  });
-  const events = await sessionEvents(posthog, id);
-  expect(events.at(-1)!.properties.reason).toBe("expired");
-  expect(installs(events.filter((e) => e.event.startsWith("session_")))).toEqual([
-    ["session_created", INSTALL],
-    ["session_started", INSTALL],
-    ["session_ended", undefined],
-  ]);
-  expect(events.at(-1)!.properties).not.toHaveProperty("install");
-});
-
-it("an old host token does not touch a later session with the same code", async () => {
-  const s = await create({});
-  await endSession(s.sessionId, s.token);
-  const args = { sessionId: s.sessionId, hostId: "h", options: ["🎉"], epoch: "e", expiresAt: Date.now() + 60_000, install: INSTALL };
-  const again = sessionStub(s.sessionId) as unknown as { create(a: typeof args): Promise<string> };
-  expect(await again.create(args)).toBe("created");
-  expect((await forget(s.sessionId, s.token)).status).toBe(401);
-  expect(await inside(s.sessionId, (_, sql) => sql.exec("SELECT install FROM analytics").one().install)).toBe(INSTALL);
 });

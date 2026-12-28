@@ -45,7 +45,6 @@ As a library: `plodo_mock::start(Config::default()).await` returns a `MockHandle
 - Joining creates a new audience id each time; votes are not stored, only broadcast.
 - No keep-alive by default; with `--keepalive-ms` the line is `: keep-alive`. A forced stream 503 has no body.
 - `POST /v1/app/events` answers 204 to anything; it checks nothing.
-- `DELETE /v1/sessions/{id}/install` checks the token and removes nothing: the mock keeps no install ID.
 - `/__stub/*` (below) does not exist on the real server.
 
 ## Faults and control API
@@ -55,7 +54,7 @@ Everything is off by default. **`/__stub/*` is for tests only: no client code ma
 
 | control | HTTP `POST /__stub/...` | Rust |
 |---|---|---|
-| force next `count` responses of a route (`create delete install join vote app events`) | `rest-fault` `{route,count,status,body:problem\|empty\|normal,delay_ms}` | `fail_rest` |
+| force next `count` responses of a route (`create delete join vote app events`) | `rest-fault` `{route,count,status,body:problem\|empty\|normal,delay_ms}` | `fail_rest` |
 | same, normal body under another 2xx; or only a delay (omit `status`) | `body:"normal"`, `status:201` | `RestFault::normal_with_status`, `::delay` |
 | next `count` stream connects: status, or 200 with a wrong content type | `stream-connect-fault` `{count,status}` or `{count,content_type}` | `fail_stream_connect` |
 | end a session's open streams cleanly / cut without the final chunk | `streams/{id}/close`, `streams/{id}/cut` | `close_streams`, `cut_streams` |

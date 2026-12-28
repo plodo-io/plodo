@@ -31,7 +31,6 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
     | `POST /v1/sessions/{id}/audience` | nothing | n/a | 600 attempts and 30 misses a minute per client key |
     | `POST /v1/sessions/{id}/votes` | `Audience`, `session_id` equal to the path, epoch equal to the session's | 403 / 401 | 10 a second per member, 800 a second per session |
     | `DELETE /v1/sessions/{id}` | `Host`, `session_id` equal to the path, epoch | 403 / 401 | |
-    | `DELETE /v1/sessions/{id}/install` | `Host`, `session_id` equal to the path, epoch | 403 / 401 | |
     | `GET /session-stream` | `Host`, epoch | 403 | 60 a minute per client key, 100 streams per session |
     | `POST /v1/app/events` | nothing (anonymous) | n/a | 20 a minute per client key, 16 KB, 50 events |
 
@@ -110,7 +109,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 | A CI token that may deploy Workers leaks or is misused | A Worker can be deployed with that binding | Keep the token's scope as narrow as Cloudflare allows, only in the protected deploy environments |
 | A scripted flood of requests | Uses up the month's event quota: recording stops, the service does not | No payment card, or a billing limit of 0; page events have no limit of their own |
 | Forged app events: anyone can post to `/v1/app/events`, under a made-up install ID or someone else's (the app sends no secret) | Noise only, within the listed values: no text gets in, but digits of their choice do, in the version fields (`app_version`, `os_version`), and hex digits in the UUID. It can skew the app figures, and at 1,000 events a minute per client key (per Cloudflare location, approximate) use up the month's quota | Listed names, properties and values only, else dropped; the envelope is checked; a time outside the last day becomes now; 20 requests a minute per client key |
-| A session is created with someone else's install ID (`X-Install-Token`) | That session's `session_created`, `session_started` and `session_ended` are counted as theirs | Only a UUID is taken; IDs are random. One is held by the app, in PostHog, in the session's storage until the session ends (30 days at most) or sharing is switched off. Cloudflare's request logs should not hold it: they replace the value of a header whose name contains `token` (by their documentation; not checked in our logs) |
+| A session is created with someone else's install ID (`X-Install-Token`) | That session's `session_created` is counted as theirs | Only a UUID is taken; IDs are random. One is held by the app and in PostHog; the session's storage does not have it. Cloudflare's request logs should not hold it: they replace the value of a header whose name contains `token` (by their documentation; not checked in our logs) |
 | A client writes text into what is recorded (headers, `utm_*`, a custom reaction) | A name or a session code in an event | Every value is from a fixed set or a strict pattern, else it is left out; a custom reaction is `other` |
 
 ## Capacity (derived, not measured)

@@ -141,8 +141,9 @@ impl RestClient {
             .post(format!("{}/sessions", self.base))
             .header("X-App-Version", &self.app_version);
         // Only while the presenter shares usage data: it links the session's statistics to the installation. A no while this is
-        // under way does not stop it, that would fail the session: `unlink_install` follows. "Token" is in the name because
-        // Cloudflare's logs leave out the value of such a header.
+        // under way does not stop it, that would fail the session: it was asked for under the yes, and the server puts the ID on
+        // the event of the creation only and does not keep it. "Token" is in the name because Cloudflare's logs leave out the
+        // value of such a header.
         if let Some(install) = self.usage.install() {
             request = request.header("X-Install-Token", install.expose());
         }
@@ -196,31 +197,6 @@ impl RestClient {
         match status.as_u16() {
             s @ (401 | 403 | 404) => Ok(EndOutcome::Gone { status: s, problem }),
             s => Err(ApiError::Status { status: s, problem }),
-        }
-    }
-
-    /// `DELETE {api}/v1/sessions/{id}/install` with the host token: the server forgets which installation the session belongs to.
-    /// Any 2xx is success, also when there was nothing to forget.
-    pub async fn unlink_install(&self, session_id: &str, token: &Token) -> Result<(), ApiError> {
-        let resp = self
-            .http
-            .delete(format!(
-                "{}/sessions/{}/install",
-                self.base,
-                encode_segment(session_id)
-            ))
-            .header("X-App-Version", &self.app_version)
-            .bearer_auth(token.expose())
-            .send()
-            .await
-            .map_err(ApiError::from_reqwest)?;
-        if resp.status().is_success() {
-            Ok(())
-        } else {
-            Err(ApiError::Status {
-                status: resp.status().as_u16(),
-                problem: None,
-            })
         }
     }
 }

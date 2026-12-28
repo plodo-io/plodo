@@ -16,7 +16,6 @@ use super::overlay::Capability;
 use super::tour::{Page, Tour};
 use super::{AppEffect, State, strings};
 use crate::layout::Layout;
-use crate::machine::Phase;
 
 /// The answer to "Help improve plodo?".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -279,8 +278,6 @@ pub(super) struct Usage {
     tour_done: Option<AppEvent>,
     /// The present outage of the stream has been counted.
     pub(super) outage_counted: bool,
-    /// A no came while a session was being created, perhaps with the ID: take it off once the session is there.
-    pub(super) unlink_created: bool,
 }
 
 impl Usage {
@@ -399,10 +396,5 @@ pub(super) fn answer(state: &mut State, yes: bool, fx: &mut Vec<AppEffect>) {
             fx.push(AppEffect::ForgetInstall);
         }
         fx.push(AppEffect::SavePrefs);
-        match state.machine.phase() {
-            Phase::NoSession => {}
-            Phase::Creating => state.usage.unlink_created = true,
-            Phase::Active | Phase::Ending => fx.push(AppEffect::UnlinkInstall),
-        }
     }
 }

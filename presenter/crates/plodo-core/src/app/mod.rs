@@ -532,9 +532,6 @@ pub enum AppEffect {
     /// The presenter stopped sharing: drop whatever is waiting to be sent. The [`AppEffect::SavePrefs`] after it removes the
     /// installation's ID from the disk.
     ForgetInstall,
-    /// The presenter shares nothing, and the server may hold the installation's ID with the session there is now: have it removed.
-    /// The session does not hear how that goes.
-    UnlinkInstall,
 }
 
 /// Applies one intent and returns the effects. Total: never panics.
@@ -841,13 +838,6 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         }
     }
     let has = state.machine.session().is_some();
-    if phase == Phase::Creating && state.machine.phase() != Phase::Creating {
-        // A no came while it was being created. If that failed, there is nothing to take the ID off.
-        let unlink = std::mem::take(&mut state.usage.unlink_created);
-        if unlink && has {
-            fx.push(AppEffect::UnlinkInstall);
-        }
-    }
     if let Some(what) = failure.filter(|what| is_failure(state, *what)) {
         emit(state, AppEvent::Failed(what), fx);
     }
@@ -1005,10 +995,6 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
             now: r.now,
         };
         run_machine(state, event, fx);
-        // Whether the last run got a no through to the server is not known. It does no harm to say it twice.
-        if state.share == Share::No && state.machine.session().is_some() {
-            fx.push(AppEffect::UnlinkInstall);
-        }
         // The talk goes on from where it was saved, the time in between included.
         if let (Some(talk), Some(s)) = (r.talk, state.machine.session())
             && talk.session_id == s.id

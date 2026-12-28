@@ -24,6 +24,8 @@ watching remotely see the reactions when you share your entire screen. They don'
 
 plodo has been rebuilt, with a new look. Your audience still joins from their phone with a code.
 
+plodo now asks whether you want to share usage data to help improve it. It sends none unless you say yes, and you can switch it off in Settings.
+
 ## Product features
 
 - Emoji reactions over your slides
@@ -92,7 +94,9 @@ Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in 
 Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data.
 **Owner enters before release:** add **Coarse Location** (the country, used for *Analytics*): the server records usage, with the
 country, as the privacy policy says (`../web/ANALYTICS.md`). Whether Coarse Location is "linked to the user's identity" is
-the owner's decision: the records have no account or lasting identifier, so "not linked" looks defensible.
+the owner's decision. Without a yes the records have no account or lasting identifier, so "not linked" looks defensible. With a yes
+("Share usage data") a random installation ID that lasts until it is switched off goes with the app's events, the country among
+them, and with the sessions started. That argument does not hold for these.
 
 ### Notes for App Review
 
