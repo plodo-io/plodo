@@ -170,7 +170,7 @@ impl Usage {
         }
     }
 
-    /// Sends what waits and returns when that is done, after `limit` at the latest. For quitting: the sender ends with it. Returns
+    /// Sends one last batch of what waits and returns when that is done, after `limit` at the latest. For quitting: the sender ends with it. Returns
     /// at once when there is nothing to send.
     pub fn flush(&self, limit: Duration) {
         let (done, finished) = mpsc::channel();

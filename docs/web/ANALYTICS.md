@@ -11,7 +11,7 @@ person profile is made. A property with no accepted value is left out.
 
 | Event | Answers | Sent when | Properties |
 |---|---|---|---|
-| `session_created` | How much is plodo used? Which emojis? | a session is created | `option_count`, `emojis`, `app_version`, `country` |
+| `session_created` | How much is plodo used? Which emojis? | a session is created | `option_count`, `emojis`, `app_version`, `country`; `install` with a yes |
 | `session_create_refused` | Does an app version send something we refuse? | create answers 400 | `app_version`, `country` |
 | `session_started` | How many sessions are presented? How long after set-up? | the presenter's first stream | `seconds_since_created` |
 | `presenter_disconnected`, `session_reconnected` | Does the connection hold in real rooms? | the last stream drops; a later one opens | |

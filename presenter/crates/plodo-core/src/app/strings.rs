@@ -194,5 +194,5 @@ pub const QUESTION_TEXT: &str = "plodo can tell its maker which features you use
 pub const QUESTION_NO: &str = "No, thanks";
 pub const QUESTION_YES: &str = "Share usage data";
 /// Tooltips of the two answers. The wording is ours.
-pub const QUESTION_NO_TOOLTIP: &str = "Nothing is sent";
+pub const QUESTION_NO_TOOLTIP: &str = "No usage data is sent";
 pub const QUESTION_YES_TOOLTIP: &str = "You can switch this off in Settings";

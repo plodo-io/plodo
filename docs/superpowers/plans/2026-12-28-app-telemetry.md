@@ -85,7 +85,7 @@
 
 **Rules:**
 - `POST /v1/app/events`: JSON, at most 16 KB and 50 events, rate limited per address; unknown names, properties or values are dropped, a malformed envelope is 400, otherwise 204. The install ID must be a UUID. Forwarded with the server plan's client; distinct id = install ID, `$process_person_profile: false`, `$geoip_country_code` from Cloudflare. `at` older than a day or in the future is replaced by now.
-- Create with a UUID in `X-Install-Token` adds `install` to `session_created`, `session_started` and `session_ended` only. The session object's `analytics` table gets an `install` column; rows stored before this deploy have none and must still work.
+- Create with a UUID in `X-Install-Token` adds `install` to `session_created` only; the session object does not store it (changed in review: a stored ID could be sent after a no).
 - Forged events can only add noise within the listed values; say so in `docs/web/SECURITY.md`.
 
 - [ ] **Step 1: Failing tests:** `only_listed_values_pass` (free text in every field), `limits`, `install_id_only_on_presenter_events`, `posthog_down_answers_204`.
