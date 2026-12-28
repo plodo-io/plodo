@@ -174,7 +174,7 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
 fn missing(dispatch: Dispatch) -> El {
     press(
         row().child(
-            text(format!("{} \u{2715}", st::VOTES_MAY_BE_MISSING))
+            text(format!("{} \u{00D7}", st::VOTES_MAY_BE_MISSING))
                 .font(fonts::style(Role::Tag))
                 .color(T.colors.danger_text.color())
                 .nowrap()
