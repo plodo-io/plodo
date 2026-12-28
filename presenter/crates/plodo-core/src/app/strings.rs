@@ -60,6 +60,8 @@ pub const SETTINGS_CELEBRATION_TITLE: &str = "Celebration";
 /// Row of the layout picker in the settings.
 pub const SETTINGS_LAYOUT_LABEL: &str = "Reaction layout";
 /// Row of the edge glow switch in the settings, and its tooltip.
+pub const SESSION_DENSITY_LABEL: &str = "Reactions on screen";
+pub const SESSION_DENSITY_TOOLTIP: &str = "How many reactions a busy room shows";
 pub const SETTINGS_GLOW_LABEL: &str = "Edge glow";
 pub const SETTINGS_GLOW_TOOLTIP: &str =
     "A soft glow in the colour of each emoji where it enters the screen";

@@ -15,7 +15,7 @@ use plodo_core::app::{
 };
 use plodo_core::layout::Layout;
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
-use plodo_core::throttle::{Sampler, Throttle, late_frames};
+use plodo_core::throttle::{Density, Sampler, Throttle, late_frames};
 use plodo_ui::overlay::{Celebration, poll as fly, view};
 use rune::{
     App, Display, DisplayTarget, KeyPolicy, OverlayCapabilities, OverlayHandle, OverlayInput,
@@ -52,6 +52,8 @@ pub trait OverlayControl {
     fn spawn(&self, id: &str);
     /// Sets where the next particles come from and whether they glow at the screen edge.
     fn set_look(&self, layout: Layout, glow: bool);
+    /// Sets how many reactions a flood shows.
+    fn set_density(&self, density: Density);
 }
 
 /// The overlay: full screen on one display, no input, no keys, above everything Rune offers,
@@ -338,6 +340,9 @@ impl OverlayControl for Live {
     fn set_look(&self, layout: Layout, glow: bool) {
         self.with(|h| h.update(move |c, _| c.set_look(layout, glow)));
     }
+    fn set_density(&self, density: Density) {
+        sampler().set_density(density);
+    }
     fn spawn(&self, id: &str) {
         if !sampler().take(SAMPLER_T0.elapsed().as_secs_f64(), id) {
             return;
@@ -451,6 +456,7 @@ pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env:
         OverlayCmd::Show => {
             // The overlay appears on the chosen display, at that display's size, looking as it was set.
             ctl.set_look(state.layout, state.glow);
+            ctl.set_density(state.density);
             move_to(state.chosen_display(), ctl, env);
             let report = Arc::clone(&env.report);
             ctl.show(Box::new(move |r| report(r)));
@@ -459,6 +465,7 @@ pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env:
         OverlayCmd::Spawn(id) => ctl.spawn(id),
         OverlayCmd::MoveTo(key) => move_to(Some(key), ctl, env),
         OverlayCmd::Look { layout, glow } => ctl.set_look(*layout, *glow),
+        OverlayCmd::Density(d) => ctl.set_density(*d),
     }
 }
 
@@ -561,6 +568,7 @@ mod tests {
         fn spawn(&self, id: &str) {
             self.calls.borrow_mut().push(Call::Spawn(id.to_owned()));
         }
+        fn set_density(&self, _: Density) {}
         fn set_look(&self, layout: Layout, glow: bool) {
             self.calls.borrow_mut().push(Call::Look(layout, glow));
         }
@@ -787,6 +795,7 @@ mod tests {
                 pinned: false,
                 layout: Layout::AllSides,
                 glow: true,
+                density: Default::default(),
                 display: Some(r.key(1)),
                 session: None,
                 talk: None,

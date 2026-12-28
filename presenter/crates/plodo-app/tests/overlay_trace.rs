@@ -39,6 +39,7 @@ impl OverlayControl for InProcess {
     fn set_cap(&self, cap: usize) {
         self.0.borrow_mut().update(move |c, _| c.set_cap(cap));
     }
+    fn set_density(&self, _: plodo_core::throttle::Density) {}
     fn set_look(&self, layout: Layout, glow: bool) {
         self.0
             .borrow_mut()

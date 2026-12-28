@@ -12,5 +12,6 @@ pub mod list;
 pub mod pill;
 pub mod qr;
 pub mod select;
+pub mod slider;
 pub mod switch;
 pub mod tabs;

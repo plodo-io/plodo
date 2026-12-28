@@ -9,6 +9,8 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 /// A frame interval longer than this many refresh periods is late (the gate's rule, runbook P3.1).
 pub const LATE_FACTOR: f64 = 1.5;
 /// A second with more than this share of late frames is a bad one; [`BAD_SECONDS`] in a row lower the limit.
@@ -31,17 +33,58 @@ pub const SETTLE_SECONDS: u32 = 2;
 pub const IDLE_GAP_MS: f64 = 500.0;
 /// Roughly how long an emoji flies, a little over: the sample then leaves room on screen for the rarer kinds.
 pub const MEAN_LIFE_S: f64 = 3.3;
-/// A kind of reaction that has not been drawn for this long is drawn when it comes, whatever else is flooding in.
+/// A kind of reaction that has not been drawn for this long is drawn when it comes, whatever else is flooding in. This is
+/// the time at the full rate; at a lower one it is longer in proportion, so that it does not undo the choice.
 pub const REPRESENT_S: f64 = 2.0;
 /// New emoji that may start at once, when the screen has been quiet.
 pub const BURST: usize = 40;
+/// A small session: this many reactions a second, and bursts of [`BURST`] above it, are always drawn in full, whatever
+/// the presenter chose and however the machine does.
+pub const SMALL_PER_S: f64 = 5.0;
 
-/// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties, in the mix they arrive
-/// in, and every kind at least now and then. The rest are counted by the session but never reach the overlay.
+/// How many reactions the presenter wants on screen when a flood keeps going. It changes nothing below [`SMALL_PER_S`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Density {
+    Less,
+    Medium,
+    #[default]
+    More,
+}
+
+impl Density {
+    /// In the order of the slider.
+    pub const ALL: [Density; 3] = [Density::Less, Density::Medium, Density::More];
+
+    /// The most reactions drawn a second in a flood that keeps going.
+    #[must_use]
+    pub const fn per_second(self) -> f64 {
+        match self {
+            Density::Less => SMALL_PER_S,
+            Density::Medium => 12.0,
+            Density::More => 30.0,
+        }
+    }
+
+    /// The word for this stop.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Density::Less => "Less",
+            Density::Medium => "Medium",
+            Density::More => "More",
+        }
+    }
+}
+
+/// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties and the presenter wants,
+/// in the mix they arrive in, and every kind at least now and then. The rest are counted by the session but never reach
+/// the overlay. A small session is never sampled.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sampler {
     admission: Admission,
     limit: usize,
+    density: Density,
     /// When each kind was last drawn.
     drawn: HashMap<String, f64>,
 }
@@ -50,24 +93,36 @@ impl Sampler {
     #[must_use]
     pub fn new(limit: usize) -> Self {
         Self {
-            admission: Admission::new(BURST.min(limit)),
+            admission: Admission::new(BURST),
             limit: limit.max(1),
+            density: Density::default(),
             drawn: HashMap::new(),
         }
     }
 
-    /// The number of emoji to aim at having in flight.
+    /// The number of emoji the machine can keep in flight.
     pub fn set_limit(&mut self, limit: usize) {
         self.limit = limit.max(1);
     }
 
+    /// What the presenter chose.
+    pub fn set_density(&mut self, density: Density) {
+        self.density = density;
+    }
+
+    /// The reactions a second of a flood that are drawn.
+    fn rate(&self) -> f64 {
+        (self.limit as f64 / MEAN_LIFE_S)
+            .min(self.density.per_second())
+            .max(SMALL_PER_S)
+    }
+
     /// Whether the reaction `kind` that came at `now` (seconds) is one to draw.
     pub fn take(&mut self, now: f64, kind: &str) -> bool {
-        let picked = self.admission.take(now, self.limit as f64 / MEAN_LIFE_S)
-            || self
-                .drawn
-                .get(kind)
-                .is_none_or(|at| now - at >= REPRESENT_S);
+        let rate = self.rate();
+        let represent = REPRESENT_S * (Density::More.per_second() / rate).max(1.0);
+        let picked = self.admission.take(now, rate)
+            || self.drawn.get(kind).is_none_or(|at| now - at >= represent);
         if picked {
             self.drawn.insert(kind.to_owned(), now);
         }
@@ -252,6 +307,38 @@ mod tests {
     #[test]
     fn a_pause_between_frames_is_not_a_late_frame() {
         assert_eq!(late_frames(&[0.0, 16.7, 2000.0, 2016.7, 2070.0], 60.0), 1);
+    }
+
+    #[test]
+    fn a_small_session_is_never_sampled() {
+        // The worst the settings and the machine can do.
+        let mut s = Sampler::new(1);
+        s.set_density(Density::Less);
+        // A burst, then five a second for ten minutes, all of one kind.
+        assert!((0..BURST).all(|_| s.take(0.0, "a")));
+        assert!((1..=3000).all(|i| s.take(8.0 + f64::from(i) / 5.0, "a")));
+    }
+
+    #[test]
+    fn each_stop_of_the_slider_draws_its_own_rate_of_a_flood() {
+        for (density, expected) in [
+            (Density::Less, 5),
+            (Density::Medium, 12),
+            (Density::More, 30),
+        ] {
+            let mut s = Sampler::new(100);
+            s.set_density(density);
+            for i in 0..8000_u32 {
+                s.take(f64::from(i) / 800.0, "a");
+            }
+            let drawn = (8000..16000_u32)
+                .filter(|i| s.take(f64::from(*i) / 800.0, "a"))
+                .count();
+            assert!(
+                (expected * 10 - 3..=expected * 10 + 3).contains(&drawn),
+                "{density:?}: {drawn}"
+            );
+        }
     }
 
     #[test]
