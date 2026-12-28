@@ -354,7 +354,7 @@ mod tests {
                 0.5,
             ));
         }
-        assert_eq!(small.len(), 100);
+        assert_eq!(small.len(), CPU_PAINTER_CAP);
         small.clear();
         assert!(small.is_empty());
     }
