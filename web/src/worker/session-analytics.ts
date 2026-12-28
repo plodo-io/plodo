@@ -1,4 +1,4 @@
-// The events of one session, for usage analytics (docs/superpowers/specs/2026-12-28-usage-events.md). Owned by the session
+// The events of one session, for usage analytics (docs/web/ANALYTICS.md). Owned by the session
 // object, which calls it after the fact: nothing here throws, waits or changes what the session does.
 import { createHash, randomUUID } from "node:crypto";
 import type { PostHog } from "posthog-node";

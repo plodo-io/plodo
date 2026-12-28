@@ -21,14 +21,15 @@ The client calls the API on its own origin (`/cfg.json`: `/v1`), so there is no 
 The site has plain addresses: `/start`, `/start/{code}` (the join link on slides and in the QR code), `/session/{code}`, `/privacy`
 and `/terms`. The canonical link names `/privacy` and `/terms` on those pages and `/` everywhere else, so codes are not indexed.
 
-**Old `#/` addresses.** The site used to be `/#/start/{code}` and so on. Those are on printed QR codes, slides and bookmarks, and every
-installed app makes them up to the release that changes its links. The forms without the slash (`/#start/{code}`, `/#privacy`),
-which the old client accepted too, count as well; other fragments are anchors and are left alone. The client forwards them to the
-plain address, at start and when one is typed into an open tab (`web/src/client/router/forward-hash-link.ts`). This is a transition
-period: the forwarding stays until the owner removes it. No date is set, and it must not go while released apps still make `#/` links.
+**Old `#/` addresses** (`/#/start/{code}` and so on) are on printed QR codes, slides and bookmarks, and installed versions of the
+app make them. The forms without the slash (`/#start/{code}`, `/#privacy`) count as well; other fragments are anchors and are
+left alone. The client forwards them to the plain address, at start and when one is typed into an open tab
+(`web/src/client/router/forward-hash-link.ts`). This is a transition period: the forwarding stays until the owner removes it, and
+it must not go while released apps still make `#/` links.
 
-**Release order:** the site is in production before an app build that makes plain links is released. The old site ignores the path and
-would show its start page instead of joining.
+**Release order:** the site is in production before an app build that needs it is released. An installed app cannot be recalled.
+An older site shows its start page for a plain join link instead of joining, and drops a usage event, property or value it does
+not list. The release's site check (`docs/presenter/RELEASING.md`) detects only the first.
 
 ## API
 
@@ -41,14 +42,14 @@ would show its start page instead of joining.
 | `GET /session-stream` | Host token (header) | Server-sent events: `vote` frames, `terminate`, keepalive comments. |
 | `GET /go/macos`, `GET /go/windows` | anyone | `302` to the newest release's file for that system, else to the releases page. |
 | `GET /v1/app/latest` | anyone | Download links of the newest presenter release (`downloads.json` of the GitHub release), cached 60 s. |
-| `POST /v1/app/events` | anyone | Usage events of a presenter app whose user said yes: at most 16 KB and 50 events. Unlisted names, properties and values are dropped. `204`, `400` for a malformed envelope, `429` over the limit. |
+| `POST /v1/app/events` | anyone | Usage events of a presenter app whose user said yes: at most 16 KB and 50 events. Unlisted names, properties and values are dropped. `204`, `400` for a malformed envelope, `415` if not JSON, `429` over the limit. |
 | `GET /health` | anyone | `Healthy`. |
 
 Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and what each failure looks like are in `SECURITY.md`.
 
 ## The session object
 
-- **Identity**: `idFromName(code)`. A code is `XXX-XXX` from 34 characters (no 0, no O) by rejection sampling on `crypto.getRandomValues`.
+- **Identity**: `idFromName(code)`. The code (`XXX-XXX`) and how it is drawn: `SECURITY.md`, "Algorithms".
 - **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected), one row for usage analytics (a random
   id, a secret for participant numbers, when created and started) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
 - **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 24 hours if the presenter never opens the
@@ -67,10 +68,10 @@ nothing is sent. Sending runs after the response and never changes it.
   one by one after the response. A session object keeps one `posthog-node` client, which sends a batch every 10 seconds or 200 events. The app's events (`POST /v1/app/events`)
   are passed on as one batch after the response. The app sends its install ID with `POST /v1/sessions` (`X-Install-Token`), which
   is put on `session_created` and not stored.
-  `web/test/fixtures/app-events.json` holds every event the app can send: a test in `plodo-core` compares it with the app's types
-  (`PLODO_WRITE_FIXTURES=1` writes it) and the Worker's tests send it, so that no new event is dropped unnoticed.
+  How an event is added, and the fixture that keeps app and server in step: the skill `add-usage-event`.
 - **`plodo-collector`** (`collector/wrangler.json`, `src/collector`) has a cron trigger (00:10 and 00:40 UTC) and no route. It sends
-  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding.
+  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding. PostHog's GitHub connector is
+  not used: it gives only each file's current total, and history needs an event a day.
 
 ## Environments and releases
 
@@ -85,5 +86,5 @@ nothing is sent. Sending runs after the response and never changes it.
   `X-Robots-Tag: noindex, nofollow` to every response and serve a `robots.txt` that disallows everything. The QA smoke test checks it.
 - Each environment is built and deployed by separate jobs: the build has no secrets, the deploy installs without install scripts and alone gets
   the Cloudflare token, and no job can write to the repository.
-- The presenter app has its own release workflow: `docs/presenter/RELEASING.md`. Site first: its join links need the site of the same
-  commit or a newer one, and it checks that before it publishes. So do not re-run an older `web-deploy` run once a newer commit is deployed.
+- The presenter app has its own release workflow: `docs/presenter/RELEASING.md`. Site first ("Release order" above), so do not
+  re-run an older `web-deploy` run once a newer commit is deployed.

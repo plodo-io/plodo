@@ -34,7 +34,7 @@ for the audience to install.
 Download from [plodo.io](https://www.plodo.io) or [Releases](https://github.com/plodo-io/plodo/releases). The app updates itself.
 
 - **macOS** (Apple silicon): open the `.dmg` and drag plodo to Applications.
-- **Windows**: run the `-setup.exe`. It is not signed yet, so SmartScreen may warn: *More info*, *Run anyway*.
+- **Windows**: run the `-setup.exe`. It is not signed, so SmartScreen may warn: *More info*, *Run anyway*.
 
 To show the reactions to people on a call, share your entire screen, not a single window.
 
@@ -46,7 +46,7 @@ Your audience opens [plodo.io](https://www.plodo.io) on any phone and types the 
 | --- | --- |
 | [`presenter/`](presenter) | The presenter app, in Rust. A tray app that draws the emoji in a click-through overlay. macOS and Windows; Linux is best effort. |
 | [`web/`](web) | The website, the audience page and the API: one Vite app on a Cloudflare Worker, with a Durable Object per session. |
-| [`docs/`](docs) | Architecture, security and releasing ([web](docs/web), [presenter](docs/presenter)). |
+| [`docs/`](docs) | Architecture, security and releasing ([web](docs/web), [presenter](docs/presenter)), and the [design rules](docs/DESIGN.md). |
 | [`artwork/`](artwork) | Logos and icons. |
 
 The app and the audience page talk to the Worker over REST and server-sent events.
@@ -61,19 +61,17 @@ cd web
 npm ci
 echo "JWT_SECRET=$(openssl rand -base64 48)" > .dev.vars
 npm run dev -- --host 127.0.0.1
+```
 
-# Presenter app, against that server
+```sh
+# Presenter app, against that server (in a second terminal)
 cd presenter
 PLODO_API=http://127.0.0.1:5173 PLODO_STREAM=http://127.0.0.1:5173/session-stream cargo run -p plodo-app
 ```
 
 No web server? `cargo run -p plodo-mock -- --demo-votes 2` starts a stub and prints the two variables to use.
 
-```sh
-# Checks
-cd web && npm run typecheck && npm test && npm run test:client
-cd presenter && cargo xtask ci
-```
+The checks: [CONTRIBUTING.md](CONTRIBUTING.md#checks).
 
 ## Releasing
 

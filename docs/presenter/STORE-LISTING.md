@@ -1,7 +1,7 @@
 # Store listing text (draft)
 
-For the store submissions (`RELEASING.md`). English only. Check it against the app before you submit: the overlay has
-not been tried on a real Windows machine yet (issue #121).
+For the store submissions (`RELEASING.md`). English only. Check it against the app before you submit (what is still untried on
+Windows: issue #121).
 
 ## Short description
 
@@ -49,14 +49,14 @@ To test, no account is needed:
 
 ## Mac App Store
 
-This is what is on the App Store Connect record (entered 2026-12-27). Name `plodo`, category Productivity, then Business.
+The text for the App Store Connect record (compare the two before a submission). Name `plodo`, category Productivity, then Business.
 
 - **Subtitle** (30 characters at most): Emoji reactions on your slides
 - **Promotional text:** A talk comes alive when the audience joins in. They tap an emoji on their phone, it floats across your slides, and you can feel how it is going while you speak.
 - **Keywords** (100 at most, no third-party product names): audience,emoji,feedback,presentation,slides,live,reaction,talk,speaker,meeting,event,overlay,qr
 - **Support and marketing URL:** https://www.plodo.io · **Privacy policy:** https://www.plodo.io/privacy
 
-**Description** (the owner's approved text, 2026-12-27: why plodo exists, connection with the audience; keep that angle).
+**Description** (the owner's approved text: why plodo exists, connection with the audience; keep that angle).
 
 ```text
 A good talk is something you and your audience share. plodo helps you create that connection.
@@ -88,7 +88,7 @@ Contact: hello@thinkability.dk
 ```
 
 Screenshots: the five in `../../presenter/packaging/store-screenshots/mac/`, in their numbered order. 
-**App Privacy, as the owner published it (2026-12-27).** Four data types, each *linked to the user's identity* and used for *App
+**App Privacy, as the owner published it.** Four data types, each *linked to the user's identity* and used for *App
 Functionality* and *Analytics*: Product Interaction, Other Usage Data, Performance Data, Other Diagnostic Data.
 **Coarse Location** (the country) is used for *Analytics*, as the privacy policy says (`../web/ANALYTICS.md`).
 

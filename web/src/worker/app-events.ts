@@ -1,4 +1,4 @@
-// `POST /v1/app/events`: the usage events of a presenter app whose user said yes (docs/superpowers/specs/2026-12-28-usage-events.md).
+// `POST /v1/app/events`: the usage events of a presenter app whose user said yes (docs/web/ANALYTICS.md).
 // Anyone can post here, so only listed names, properties and values are passed on; the rest is dropped.
 import { sendBatch } from "./analytics";
 import type { Env } from "./env";

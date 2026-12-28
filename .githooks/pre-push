@@ -9,6 +9,9 @@
 # git gives the pushed refs on stdin: <local ref> <local sha> <remote ref> <remote sha>.
 set -euo pipefail
 
+# Reminders only, on every system. It must not read the refs git gives on stdin.
+"$(dirname "$0")/change-impact.sh" < /dev/null || true
+
 [[ "$(uname)" == Darwin ]] || exit 0
 
 touches_app=false
