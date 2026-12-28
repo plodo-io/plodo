@@ -5,13 +5,16 @@
 # a newer run cancels an older production job, whether it waits for approval or is already deploying. A web deploy is NOT a GitHub release and creates no tag: the releases of
 # this repository are the presenter app only (the Worker serves its downloads from the latest one, `/v1/app/latest`, which both smoke
 # tests check). The version a build reports is the commit it was built from.
+# After its smoke test, the `production` job also deploys the usage collector, the second Worker (collector/wrangler.json, built from
+# the checkout). There is one collector, it reads production's figures, so QA has none. If that step fails, the site is already live.
 # Needs, in each of the environments `qa` and `production`, the secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit on the account,
 # Workers Routes:Edit on the plodo.io zone) and CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per Worker with `wrangler secret put` and
 # never lives here.
 # Each environment is two jobs, so that code from npm never runs next to a secret, and no job can write to the repository:
 #   build    installs and builds; read-only, no secrets; hands dist/ on as an artifact.
 #   deploy   installs the locked packages WITHOUT install scripts, takes only dist/ from the artifact, checks which Worker and hosts it
-#            names, and runs `wrangler deploy`; the Cloudflare token is given to that one step.
+#            names, and runs `wrangler deploy`; the Cloudflare token is given only to the deploy steps (in `production` also the collector's,
+#            which wrangler bundles from the checkout; it imports no npm package).
 # Do not approve a production deploy during an announced talk: a deploy can cut streams that are open at that moment.
 name: web-deploy
 
@@ -277,3 +280,16 @@ jobs:
           check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
           check "[ \"\$(curl -sI -m 15 -o /dev/null -w '%{http_code}' https://www.plodo.io/go/macos)\" = 302 ]" "www.plodo.io/go/macos does not redirect"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
+      - name: Check where the collector would deploy
+        run: scripts/check-collector-config.sh
+      - name: Deploy the collector
+        # Last, so that it cannot hold the site back. No continue-on-error: a collector that was not deployed must show. Where the
+        # Worker does not exist yet and the token may not create it, this step fails until it has been deployed once by hand.
+        run: |
+          ./node_modules/.bin/wrangler deploy --config collector/wrangler.json || {
+            echo '::error::The site is deployed and passed its smoke test; plodo-collector was not (fully) deployed. Deploy it by hand (in web/: npx wrangler deploy --config collector/wrangler.json). Re-running this job deploys the site again too.'
+            exit 1
+          }
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

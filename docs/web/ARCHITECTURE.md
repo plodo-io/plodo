@@ -104,6 +104,8 @@ Set a billing alert in Cloudflare. The expected cost at the expected load is the
 - **QA**: every push to `master` that changes `web/` runs the tests, deploys `plodo-web-staging` (`www-qa`, `api-qa`) and smoke-tests it.
 - **Production**: after QA has passed on the same commit and a reviewer approves the run, `plodo-web` is deployed and smoke-tested.
   A web deploy is not a GitHub release and creates no tag; the build reports its commit as its version.
+  Then the same job deploys `plodo-collector` (no QA copy; `web/scripts/check-collector-config.sh` checks its config here and on
+  pull requests). If that fails, the site stays live.
 - The QA build bakes in the QA origin and `noindex`; the production build the production origin. CI fails a build that carries the other
   environment's host. Details of both workflows: `.github/workflows/web-deploy.yml`.
 - QA is kept out of search engines: `NOINDEX` (set for `staging` only) makes the Worker, which runs first for every QA request, add
