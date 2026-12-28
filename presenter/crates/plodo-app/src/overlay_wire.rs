@@ -137,8 +137,8 @@ impl FrameLog {
     }
 }
 
-/// Once a second: reads the frames of the last second, feeds the throttle and applies its limit to the overlay. The
-/// overlay cannot cap its frame rate, so under load the number of emoji in flight is what gives way (P3).
+/// Once a second: reads the frames of the last second, feeds the throttle and gives its limit to the sampler. The
+/// overlay cannot cap its frame rate, so under load fewer reactions are picked for the screen (P3).
 fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>) {
     std::thread::Builder::new()
         .name("overlay-throttle".into())
@@ -146,7 +146,6 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
             let mut throttle = Throttle::new(60, DEFAULT_CAP);
             // The frames of the launch are uneven: start as after a pause.
             throttle.observe(0, 0);
-            let mut glowing = true;
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 let (frames, late) = log
@@ -165,14 +164,8 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
                 }
                 let before = throttle.limit();
                 let limit = throttle.observe(frames, late);
-                let glow = throttle.glow();
-                if limit != before || glow != glowing {
-                    glowing = glow;
+                if limit != before {
                     sampler().set_limit(limit);
-                    handle.update(move |c, _| {
-                        c.set_limit(limit);
-                        c.set_glow_room(glow);
-                    });
                 }
             }
         })
@@ -346,7 +339,7 @@ impl OverlayControl for Live {
         self.with(|h| h.update(move |c, _| c.set_look(layout, glow)));
     }
     fn spawn(&self, id: &str) {
-        if !sampler().take(SAMPLER_T0.elapsed().as_secs_f64()) {
+        if !sampler().take(SAMPLER_T0.elapsed().as_secs_f64(), id) {
             return;
         }
         let id = id.to_owned();

@@ -1,11 +1,13 @@
-//! Adaptive limit on the number of emoji in flight (P3: a presentation is running, so CPU, memory and dropped frames
-//! matter more than the number of emoji).
+//! How many of the audience's reactions are drawn (P3: a presentation is running, so it must not stutter).
 //!
-//! The overlay cannot cap its frame rate (Rune ignores frame caps for overlays), so the one lever is how many emoji it
-//! draws. Once a second the shell tells [`Throttle::observe`] how many frames were drawn and how many were late (an
-//! interval over 1.5 times the refresh period). An odd late frame is normal and counts for nothing: the limit drops when
-//! lateness lasts, or is heavy, and comes back after a few good seconds. [`Admission`] paces the new emoji so that the
-//! ones in flight are not pushed out by the next. Pure: no clock, no I/O.
+//! Load never changes how a reaction looks: its size, its flight and its glow are the same in a full hall as in an empty
+//! one. The one lever is how many of the arriving reactions are picked for the screen. A [`Sampler`] lets a burst in,
+//! then as many a second as its limit allows, and sees to it that no kind of reaction is crowded out. Once a second the
+//! shell tells [`Throttle::observe`] how many frames were drawn and how many were late (an interval over 1.5 times the
+//! refresh period). An odd late frame counts for nothing: the limit drops when lateness lasts, or is heavy, and comes
+//! back after a few good seconds. Pure: no clock, no I/O.
+
+use std::collections::HashMap;
 
 /// A frame interval longer than this many refresh periods is late (the gate's rule, runbook P3.1).
 pub const LATE_FACTOR: f64 = 1.5;
@@ -23,27 +25,25 @@ pub const CLEAN_SECONDS: u32 = 3;
 /// The limit is multiplied by this (at least one more) after the clean seconds.
 pub const INCREASE: f64 = 1.15;
 
-/// The edge glow is a large part of how plodo looks, so it goes only when frames have been late this many seconds in a
-/// row, with fewer emoji not helping.
-pub const GLOW_PATIENCE: u32 = 5;
-/// Seconds it then stays away, so that it does not blink.
-pub const GLOW_REST: u32 = 20;
-
 /// Seconds left out after the overlay had nothing to draw: its first frames back are uneven and say nothing about load.
 pub const SETTLE_SECONDS: u32 = 2;
 /// A pause between frames longer than this is the overlay resting, not a late frame.
 pub const IDLE_GAP_MS: f64 = 500.0;
-/// Roughly how long an emoji flies. A full screen lets a new one in this often per place.
-pub const MEAN_LIFE_S: f64 = 3.0;
+/// Roughly how long an emoji flies, a little over: the sample then leaves room on screen for the rarer kinds.
+pub const MEAN_LIFE_S: f64 = 3.3;
+/// A kind of reaction that has not been drawn for this long is drawn when it comes, whatever else is flooding in.
+pub const REPRESENT_S: f64 = 2.0;
 /// New emoji that may start at once, when the screen has been quiet.
 pub const BURST: usize = 40;
 
-/// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties. The rest are counted
-/// by the session but never reach the overlay.
+/// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties, in the mix they arrive
+/// in, and every kind at least now and then. The rest are counted by the session but never reach the overlay.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sampler {
     admission: Admission,
     limit: usize,
+    /// When each kind was last drawn.
+    drawn: HashMap<String, f64>,
 }
 
 impl Sampler {
@@ -52,16 +52,26 @@ impl Sampler {
         Self {
             admission: Admission::new(BURST.min(limit)),
             limit: limit.max(1),
+            drawn: HashMap::new(),
         }
     }
 
+    /// The number of emoji to aim at having in flight.
     pub fn set_limit(&mut self, limit: usize) {
         self.limit = limit.max(1);
     }
 
-    /// Whether the reaction that came at `now` (seconds) is one to draw.
-    pub fn take(&mut self, now: f64) -> bool {
-        self.admission.take(now, self.limit as f64 / MEAN_LIFE_S)
+    /// Whether the reaction `kind` that came at `now` (seconds) is one to draw.
+    pub fn take(&mut self, now: f64, kind: &str) -> bool {
+        let picked = self.admission.take(now, self.limit as f64 / MEAN_LIFE_S)
+            || self
+                .drawn
+                .get(kind)
+                .is_none_or(|at| now - at >= REPRESENT_S);
+        if picked {
+            self.drawn.insert(kind.to_owned(), now);
+        }
+        picked
     }
 }
 
@@ -107,10 +117,6 @@ pub struct Throttle {
     max: usize,
     clean: u32,
     bad: u32,
-    /// Bad seconds in a row, over the steps of the limit.
-    run: u32,
-    /// Seconds the glow still rests.
-    rest: u32,
     /// Seconds still left out after a pause.
     settle: u32,
 }
@@ -127,8 +133,6 @@ impl Throttle {
             max,
             clean: 0,
             bad: 0,
-            run: 0,
-            rest: 0,
             settle: 0,
         }
     }
@@ -137,12 +141,6 @@ impl Throttle {
     #[must_use]
     pub fn limit(&self) -> usize {
         self.limit
-    }
-
-    /// Whether there is room for the edge glow.
-    #[must_use]
-    pub fn glow(&self) -> bool {
-        self.rest == 0
     }
 
     /// Feeds one second of observation: `frames` drawn and `late` of them late. Returns the new limit.
@@ -158,21 +156,15 @@ impl Throttle {
             return self.limit;
         }
         let share = f64::from(late) / f64::from(frames);
-        self.rest = self.rest.saturating_sub(1);
         if share > BAD_SHARE {
             self.clean = 0;
             self.bad += 1;
-            self.run += 1;
-            if self.run >= GLOW_PATIENCE {
-                self.rest = GLOW_REST;
-            }
             if share > HEAVY_SHARE || self.bad >= BAD_SECONDS {
                 self.bad = 0;
                 self.limit = ((self.limit as f64 * DECREASE) as usize).max(self.min);
             }
         } else {
             self.bad = 0;
-            self.run = 0;
             if share <= CLEAN_SHARE {
                 self.clean += 1;
                 if self.clean >= CLEAN_SECONDS {
@@ -249,33 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_rough_patch_keeps_the_glow() {
-        let mut t = Throttle::new(60, 100);
-        for _ in 0..3 {
-            for _ in 0..GLOW_PATIENCE - 1 {
-                t.observe(60, 30);
-                assert!(t.glow());
-            }
-            t.observe(60, 0);
-        }
-    }
-
-    #[test]
-    fn lasting_lateness_rests_the_glow_for_a_while() {
-        let mut t = Throttle::new(60, 100);
-        for _ in 0..GLOW_PATIENCE {
-            t.observe(60, 30);
-        }
-        assert!(!t.glow());
-        for _ in 0..GLOW_REST - 1 {
-            t.observe(60, 0);
-            assert!(!t.glow());
-        }
-        t.observe(60, 0);
-        assert!(t.glow());
-    }
-
-    #[test]
     fn the_first_seconds_after_a_pause_do_not_count() {
         let mut t = Throttle::new(20, 100);
         t.observe(0, 0);
@@ -291,19 +256,39 @@ mod tests {
 
     #[test]
     fn a_flood_is_sampled_to_what_the_screen_empties() {
-        let mut s = Sampler::new(100);
+        let mut s = Sampler::new(99);
         let drawn = |s: &mut Sampler, from: u32| {
             (0..800)
-                .filter(|i| s.take(f64::from(from) + f64::from(*i) / 800.0))
+                .filter(|i| s.take(f64::from(from) + f64::from(*i) / 800.0, "a"))
                 .count()
         };
         assert!(
-            (70..=75).contains(&drawn(&mut s, 0)),
-            "a burst and then 33 a second"
+            (65..=72).contains(&drawn(&mut s, 0)),
+            "a burst and then 30 a second"
         );
-        assert!((33..=34).contains(&drawn(&mut s, 1)));
-        s.set_limit(30);
-        assert!((9..=11).contains(&drawn(&mut s, 2)));
+        assert!((29..=31).contains(&drawn(&mut s, 1)));
+        s.set_limit(60);
+        assert!((17..=20).contains(&drawn(&mut s, 2)));
+    }
+
+    #[test]
+    fn the_sample_keeps_the_mix_and_the_rare_kind_is_seen() {
+        let mut s = Sampler::new(99);
+        let (mut common, mut second, mut rare) = (0, 0, 0);
+        for i in 0..8000_u32 {
+            let now = f64::from(i) / 800.0;
+            // Three in four of one kind, one in four of another, and one stranger every five seconds.
+            if i % 4000 == 2001 {
+                rare += u32::from(s.take(now, "rare"));
+            } else if i.wrapping_mul(2_654_435_761) >> 30 == 0 {
+                second += u32::from(s.take(now, "second"));
+            } else {
+                common += u32::from(s.take(now, "common"));
+            }
+        }
+        assert_eq!(rare, 2, "every one of the rare kind");
+        let share = f64::from(second) / f64::from(common + second);
+        assert!((0.15..=0.35).contains(&share), "{share}");
     }
 
     #[test]

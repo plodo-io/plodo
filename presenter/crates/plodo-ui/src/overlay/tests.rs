@@ -1,7 +1,7 @@
 use plodo_core::emoji::PALETTE;
 use plodo_core::layout::{Layout, glow_rgb};
 use plodo_core::motion::flight_pose;
-use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
+use plodo_core::particles::DEFAULT_CAP;
 use rune::{App, AppSpec, Env, Runtime};
 
 use super::*;
@@ -114,9 +114,6 @@ fn a_full_screen_lets_no_more_in_and_keeps_what_flies() {
             c.sprites[0].key, "celebration-0",
             "nothing in flight was removed"
         );
-        c.set_limit(20);
-        assert_eq!(c.len(), DEFAULT_CAP, "a lower limit removes nothing");
-        assert!(!c.spawn(PALETTE[1].id, tx));
     });
 }
 
@@ -223,17 +220,6 @@ fn reduced_motion_off_keeps_full_opacity_and_motion() {
 }
 
 #[test]
-fn soft_limit_is_at_least_one_and_never_above_the_cap() {
-    let mut c = Celebration::new(SIZE, 1);
-    c.set_limit(0);
-    assert_eq!(c.limit(), 1);
-    c.set_limit(DEFAULT_CAP * 10);
-    assert_eq!(c.limit(), DEFAULT_CAP);
-    c.set_cap(CPU_PAINTER_CAP);
-    assert_eq!(c.limit(), CPU_PAINTER_CAP);
-}
-
-#[test]
 fn layout_decides_where_new_reactions_start_and_the_glow_follows_the_edge() {
     let mut rt = runtime();
     rt.update(|c, tx| {
@@ -297,19 +283,6 @@ fn glows_are_few_short_and_gone_without_a_trace() {
     }
     rt.update(|c, _| assert_eq!(c.glow_count(), 0, "the glows ended before the emoji did"));
     rt.update(|c, _| assert!(!c.is_empty(), "the emoji still fly"));
-}
-
-#[test]
-fn no_room_means_no_new_glow() {
-    let mut rt = runtime();
-    rt.update(|c, tx| {
-        c.set_glow_room(false);
-        assert!(c.spawn(PALETTE[0].id, tx));
-        assert_eq!(c.glow_count(), 0);
-        c.set_glow_room(true);
-        c.spawn(PALETTE[0].id, tx);
-        assert_eq!(c.glow_count(), 1);
-    });
 }
 
 #[test]

@@ -84,8 +84,6 @@ type GlowImage = (Side, (u8, u8, u8), (u8, u8, u8));
 pub struct Celebration {
     sprites: Vec<Sprite>,
     cap: usize,
-    /// Soft limit under the cap (the adaptive throttle moves it): applies to new spawns, never trims by itself.
-    limit: usize,
     next_id: u64,
     rng: Rng,
     size: (f32, f32),
@@ -96,8 +94,6 @@ pub struct Celebration {
     layout: Layout,
     /// Whether a reaction glows at the screen edge where it enters.
     glow: bool,
-    /// Whether the machine keeps up well enough to draw it (the throttle says).
-    glow_room: bool,
     posed: bool,
     glows: Vec<Glow>,
     /// Glow images by side and colours: there are few, and making one for every reaction costs more than the reaction.
@@ -110,7 +106,6 @@ impl Celebration {
         Self {
             sprites: Vec::new(),
             cap: DEFAULT_CAP,
-            limit: DEFAULT_CAP,
             next_id: 0,
             rng: Rng::new(seed),
             size,
@@ -118,7 +113,6 @@ impl Celebration {
             reduced: Cell::new(false),
             layout: Layout::default(),
             glow: true,
-            glow_room: true,
             posed: false,
             glows: Vec::new(),
             images: HashMap::new(),
@@ -154,11 +148,6 @@ impl Celebration {
         self.posed = true;
     }
 
-    /// The throttle's word on whether new glows may start. Those on screen fade as they would.
-    pub fn set_glow_room(&mut self, room: bool) {
-        self.glow_room = room;
-    }
-
     /// Number of glow images made so far.
     pub fn glow_images(&self) -> usize {
         self.images.len()
@@ -178,8 +167,7 @@ impl Celebration {
             return false;
         }
         let t = tx.clock();
-        let limit = self.limit();
-        if self.sprites.len() >= limit {
+        if self.sprites.len() >= self.cap {
             return false;
         }
         let mut r = [0.0; RANDOMS];
@@ -208,7 +196,7 @@ impl Celebration {
                 .last()
                 .is_none_or(|g| t - g.t_spawn >= GLOW_GAP_S);
         let most_glows = if self.posed { POSED_GLOWS } else { MAX_GLOWS };
-        if self.glow && self.glow_room && !still && glow_due {
+        if self.glow && !still && glow_due {
             let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
             let at = (ex, ey);
             let side = Side::of(at, self.size);
@@ -261,17 +249,6 @@ impl Celebration {
     fn trim(&mut self) {
         let over = self.sprites.len().saturating_sub(self.cap);
         self.sprites.drain(..over);
-    }
-
-    /// Sets the soft limit (at least 1): no new emoji start while this many fly, and fewer a second after. Nothing
-    /// vanishes at once. Never above the cap.
-    pub fn set_limit(&mut self, limit: usize) {
-        self.limit = limit.max(1);
-    }
-
-    /// The soft limit in force (the lower of it and the cap).
-    pub fn limit(&self) -> usize {
-        self.limit.min(self.cap)
     }
 
     /// Sets the size of the surface in points (affects particles spawned from now on).
