@@ -127,6 +127,9 @@ pub fn quit(app: &AppHandle<State>) {
     app.quit();
 }
 
+/// How long "Connected again" stays: it comes by itself, so it needs longer to be seen than the answer to a press.
+const RECONNECTED_SECONDS: f64 = 4.0;
+
 /// How long "Code copied" stays.
 const COPY_NOTICE_SECONDS: f64 = 1.6;
 const COPY_WAKE: WakeKey = WakeKey::new(3);
@@ -138,13 +141,14 @@ thread_local! {
 
 /// Takes the copy notice down when its time is up; a new copy starts the time again. True when it took it down.
 fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) -> bool {
-    let Some((_, n)) = s.copied() else {
+    let Some((what, n)) = s.copied() else {
         COPY_NOTICE.with(|c| c.set(None));
         tx.cancel_wake(COPY_WAKE);
         return false;
     };
     let due = match COPY_NOTICE.with(Cell::get) {
         Some((seen, due)) if seen == n => due,
+        _ if what == plodo_core::app::Copied::ConnectedAgain => t + RECONNECTED_SECONDS,
         _ => t + COPY_NOTICE_SECONDS,
     };
     COPY_NOTICE.with(|c| c.set(Some((n, due))));
@@ -267,6 +271,9 @@ fn reapply_pin(app: AppHandle<State>) {
 /// The window is about to be opened or hidden.
 fn window_shown(shown: bool) {
     update_dock_icon(|p| p.window(shown));
+    if shown {
+        crate::net::check_server();
+    }
     // After a restart the pin is restored before there is a window, and opening it changes no icon.
     if shown && let Some(app) = APP.get() {
         reapply_pin(app.clone());

@@ -165,18 +165,26 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
             .child(picks);
     }
     if s.machine.votes_may_be_missing() {
-        c = c.child(el().pt(rem(1.0)).child(missing()));
+        c = c.child(el().pt(rem(1.0)).child(missing(dispatch)));
     }
     c
 }
 
-/// The warning after a gap in the stream.
-fn missing() -> El {
-    text(st::VOTES_MAY_BE_MISSING)
-        .key("session-missing")
-        .font(fonts::style(Role::Tag))
-        .color(T.colors.danger_text.color())
-        .nowrap()
+/// The warning after a gap in the stream; a press puts it away.
+fn missing(dispatch: Dispatch) -> El {
+    press(
+        row().child(
+            text(format!("{} \u{00D7}", st::VOTES_MAY_BE_MISSING))
+                .font(fonts::style(Role::Tag))
+                .color(T.colors.danger_text.color())
+                .nowrap()
+                .a11y_hidden(),
+        ),
+        "session-missing",
+        format!("{}. {}", st::VOTES_MAY_BE_MISSING, st::DISMISS_MISSING),
+        st::DISMISS_MISSING,
+        move |state: &mut State, tx: &mut Tx| dispatch(state, Intent::DismissMissing, tx),
+    )
 }
 
 /// The code, small, once the room has joined.
@@ -347,6 +355,11 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .pt(rem(0.5)),
         );
     }
+    let end = if s.is_ending() {
+        st::SESSION_ENDING
+    } else {
+        st::SESSION_END
+    };
     c.child(
         row().w_full().justify_center().pt(rem(0.5)).child(press(
             row()
@@ -354,14 +367,14 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .py(rem(0.4))
                 .radius(T.radius.control)
                 .child(
-                    text(st::SESSION_END)
+                    text(end)
                         .font(fonts::style(Role::Strong))
                         .color(T.colors.danger_text.color())
                         .nowrap()
                         .a11y_hidden(),
                 ),
             "session-end",
-            st::SESSION_END.into(),
+            end.into(),
             st::END_TOOLTIP,
             move |state: &mut State, tx: &mut Tx| {
                 dispatch(state, Intent::EndSession { now: now() }, tx);
@@ -429,7 +442,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             .pl(28.0 + rem(0.6))
             .child(muted("Start", Role::Tag).a11y_hidden());
         if s.machine.votes_may_be_missing() {
-            axis = axis.child(missing());
+            axis = axis.child(missing(dispatch));
         }
         // "Now" sits under the end of the bars, not under the totals.
         lanes = lanes.child(

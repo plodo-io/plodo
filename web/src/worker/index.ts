@@ -23,7 +23,7 @@ import type { SessionObject } from "./session-object";
 export { SessionObject } from "./session-object";
 export type { Env } from "./env";
 
-const TOO_MANY = "Too many requests.";
+const TOO_MANY = "It's busy right now. Wait a minute, then try again.";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
@@ -126,12 +126,12 @@ async function createSession(request: Request, env: Env, ctx: ExecutionContext):
 
 async function joinSession(request: Request, env: Env, ctx: ExecutionContext, sessionId: string): Promise<Response> {
   const miss = async () => {
-    if (!(await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
-    joinFailed(request, env, ctx);
+    // Only the recording is limited. A correct code is answered whatever the misses, so refusing them would guard nothing, and a
+    // hall with a dead link would be told "busy" instead of "no such session".
+    if ((await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) joinFailed(request, env, ctx);
     return problem(404, SESSION_NOT_FOUND, `The session '${sessionId}' does not exist.`);
   };
-  // Counted before the code is looked up: a limit that is only consulted on a miss still answers a correct guess. It is far above the
-  // miss limit because a whole hall can share one address.
+  // Counted before the code is looked up: a limit that is only consulted on a miss still answers a correct guess. It is high because a whole hall can share one address.
   if (!(await env.RL_JOIN.limit({ key: clientKey(request) })).success) return problem(429, TOO_MANY);
   if (!ID_RE.test(sessionId)) return miss();
   const audienceId = crypto.randomUUID();
@@ -152,6 +152,8 @@ async function castVote(request: Request, env: Env, sessionId: string): Promise<
   const parsed = parseVote(await readJson(request));
   if (!parsed.ok) return validationProblem("vote", "The field Vote is invalid.");
   if (claims.session_id !== sessionId) return forbiddenForSession();
+  // The session object limits each member too, but it has to be woken to say no; this stops a flood with one token before it.
+  if (!(await env.RL_VOTE.limit({ key: claims.audience_id })).success) return problem(429, "Too many votes. Slow down.");
   const r = await stubFor(env, sessionId).vote(claims.audience_id, claims.epoch, parsed.value);
   switch (r) {
     case "ok":

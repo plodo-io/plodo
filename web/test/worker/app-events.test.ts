@@ -279,11 +279,11 @@ it("a request over the limit per address is refused before it is read", async ()
 it("the limit is configured for both environments", async () => {
   const config = JSON.parse(wranglerConfig.replace(/^\s*\/\/.*$/gm, "")) as Record<string, any>;
   const limit = (list: { name: string }[]) => list.find((r) => r.name === "RL_EVENTS");
-  expect(limit(config.ratelimits)).toEqual({ name: "RL_EVENTS", namespace_id: "1005", simple: { limit: 20, period: 60 } });
-  expect(limit(config.env.staging.ratelimits)).toEqual({ name: "RL_EVENTS", namespace_id: "2005", simple: { limit: 20, period: 60 } });
+  expect(limit(config.ratelimits)).toEqual({ name: "RL_EVENTS", namespace_id: "1005", simple: { limit: 120, period: 60 } });
+  expect(limit(config.env.staging.ratelimits)).toEqual({ name: "RL_EVENTS", namespace_id: "2005", simple: { limit: 120, period: 60 } });
   // The binding itself, as the runtime has it.
   const statuses: number[] = [];
-  for (let i = 0; i < 41; i++) statuses.push((await send({ body: envelope([]), headers: { "CF-Connecting-IP": "198.51.100.1" } })).status);
+  for (let i = 0; i < 241 && !statuses.includes(429); i++) statuses.push((await send({ body: envelope([]), headers: { "CF-Connecting-IP": "198.51.100.1" } })).status);
   expect(statuses).toContain(429);
   expect(statuses[0]).toBe(204);
 });
@@ -416,4 +416,19 @@ it("a row stored when there was an install column still records, without the ID"
   const events = await sessionEvents(posthog, id);
   expect(events.map((e) => e.event)).toEqual(WITH_INSTALL.map(([name]) => name));
   for (const e of events) expect(e.properties).not.toHaveProperty("install");
+});
+
+it("neither Worker has a workers.dev address or preview URLs, which rules on the plodo.io zone would not cover", () => {
+  const config = JSON.parse(wranglerConfig.replace(/^\s*\/\/.*$/gm, "")) as Record<string, any>;
+  for (const c of [config, config.env.staging]) expect([c.workers_dev, c.preview_urls]).toEqual([false, false]);
+});
+
+it("the join and vote limits are the documented ones in both environments", () => {
+  const config = JSON.parse(wranglerConfig.replace(/^\s*\/\/.*$/gm, "")) as Record<string, any>;
+  for (const c of [config, config.env.staging]) {
+    const simple = (name: string) => (c.ratelimits as { name: string; simple: unknown }[]).find((r) => r.name === name)?.simple;
+    expect(simple("RL_JOIN")).toEqual({ limit: 3000, period: 60 });
+    // Above what a member's own vote bucket lets through in 10 s (120), so it only ever stops a flood.
+    expect(simple("RL_VOTE")).toEqual({ limit: 200, period: 10 });
+  }
 });

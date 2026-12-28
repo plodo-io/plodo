@@ -1,68 +1,57 @@
-//! Status pill: a Bulma `tag` in the footer, with the reconnect add-on whenever a session exists
-//! (`SessionHealth.vue`, 06 section 6.6; plan line 110 and bug decision B9).
+//! The connection status in the footer: a dot, whose words are its tooltip and its accessible name, and a reconnect button
+//! beside it when there is a connection to try again.
 
 use plodo_core::app::strings;
 use plodo_core::machine::Pill;
-use rune::{El, Tx, el, row, text};
+use rune::{El, Tx, el, row};
 
 use crate::fonts::{self, Role};
-use crate::theme::{T, rem};
+use crate::theme::T;
 
 const TAG_HEIGHT_EM: f32 = 2.0;
 /// The status dot.
-const DOT: f32 = 7.0;
+const DOT: f32 = 9.0;
+/// The width of a ring's line.
+const RING: f32 = 2.0;
 
 pub fn has_reconnect_button(pill: Pill) -> bool {
-    !matches!(pill, Pill::Ready)
+    // Only where there is something to do: a connection to try again.
+    matches!(pill, Pill::Reconnecting { .. } | Pill::Offline)
 }
 
-/// The visible text of `pill`: `Pill::label()` and nothing else (plan row B9 overrides the old "Connecting...").
-pub fn pill_text(pill: Pill) -> String {
-    pill.label()
-}
-
-/// The accessible name of `pill` (plan section 9.7).
-fn pill_name(pill: Pill) -> &'static str {
-    match pill {
-        Pill::Ready => "Ready",
-        Pill::Connecting => "Connecting",
-        Pill::Connected => "Connected",
-        Pill::Reconnecting { .. } => "Reconnecting",
-    }
-}
-
-/// The status pill for `pill`; `key` names its coloured tag (the add-on is `{key}-reconnect`, both inside
-/// `{key}-group`).
+/// The status dot for `pill`; `key` names it (the add-on is `{key}-reconnect`, both inside `{key}-group`). Its shape says
+/// as much as its colour, so that it reads without telling red from green: solid when all is well, a grey ring while on its
+/// way, a red ring (with the button beside it) when it has to be tried again. The words are the tooltip and the accessible
+/// name.
 ///
 /// `reconnect_icon` is the ready icon element of the add-on (1 rem, in the primary colour), `on_reconnect` runs when
-/// the add-on is pressed; `words` is the colour of the text; the add-on exists unless the pill is `Pill::Ready`. The group is as wide as its parts: put
-/// it at the right of a row and it grows to the left.
+/// the add-on is pressed.
 pub fn status_pill<S: 'static>(
     key: &str,
     pill: Pill,
-    words: rune::Color,
     reconnect_icon: El,
     on_reconnect: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let style = fonts::style(Role::Tag);
-    let dot = match pill {
-        Pill::Ready | Pill::Connected => T.colors.success,
-        Pill::Connecting | Pill::Reconnecting { .. } => T.colors.danger,
+    let mark = el().size(DOT, DOT).radius(DOT / 2.0);
+    let mark = match pill {
+        Pill::Ready | Pill::Connected => mark.fill(T.colors.success.color()),
+        // On its way is not a fault: red is kept for a connection that has to be tried again.
+        Pill::Starting | Pill::Connecting => mark.border(RING, T.colors.muted.color()),
+        Pill::Offline | Pill::Reconnecting { .. } => mark.border(RING, T.colors.danger.color()),
     };
-    let label = row()
+    let label = pill.label();
+    let dot = el()
         .key(key.to_string())
         .role("status")
-        .label(pill_name(pill))
-        .h(TAG_HEIGHT_EM * style.size)
+        .label(label.clone())
+        .help(label)
+        // Larger than the dot, for the pointer.
+        .size(TAG_HEIGHT_EM * style.size, TAG_HEIGHT_EM * style.size)
         .items_center()
-        .gap(rem(0.4))
-        .child(el().size(DOT, DOT).radius(DOT / 2.0).fill(dot.color()))
-        .child(text(pill_text(pill)).font(style).color(words).nowrap());
-    let mut tag = row()
-        .key(format!("{key}-group"))
-        .items_center()
-        .gap(rem(0.5))
-        .child(label);
+        .justify_center()
+        .child(mark);
+    let mut tag = row().key(format!("{key}-group")).items_center().child(dot);
     if has_reconnect_button(pill) {
         let addon = el()
             .key(format!("{key}-reconnect"))
@@ -97,7 +86,6 @@ mod tests {
         status_pill(
             "pill",
             s.pill,
-            T.colors.muted.color(),
             el().size(11.0, 11.0).fill(T.colors.primary.color()),
             |s: &mut St, _: &mut Tx| s.reconnects += 1,
         )
@@ -125,10 +113,6 @@ mod tests {
             .find(|e| e.key.as_deref() == Some(key))
     }
 
-    fn texts(rt: &Runtime<St>) -> Vec<String> {
-        rt.elements().into_iter().filter_map(|e| e.text).collect()
-    }
-
     fn find_a11y<'a>(
         v: &'a rune::rune_json::Value,
         key: &str,
@@ -142,26 +126,22 @@ mod tests {
             .find_map(|c| find_a11y(c, key))
     }
 
-    const STATES: [(Pill, &str, &str); 4] = [
-        (Pill::Ready, "Ready", "Ready"),
-        (Pill::Connecting, "Connecting\u{2026}", "Connecting"),
-        (Pill::Connected, "Connected", "Connected"),
-        (
-            Pill::Reconnecting { in_secs: 5 },
-            "Reconnecting in 5s",
-            "Reconnecting",
-        ),
-    ];
-
     #[test]
-    fn pill_each_state_gives_its_text_and_name() {
-        for (pill, shown, name) in STATES {
+    fn the_dot_has_the_words_as_its_tooltip_and_name() {
+        for (pill, words) in [
+            (Pill::Ready, "Ready"),
+            (Pill::Offline, "No connection"),
+            (Pill::Connecting, "Connecting\u{2026}"),
+            (Pill::Connected, "Connected"),
+            (Pill::Reconnecting { in_secs: 5 }, "Reconnecting in 5s"),
+        ] {
             let rt = rt_with(pill);
-            assert_eq!(texts(&rt), [shown], "{pill:?}");
+            let dot = info(&rt, "pill").expect("the dot");
+            assert_eq!(dot.help.as_deref(), Some(words), "{pill:?}");
             let tree = rt.accessibility_json();
             let node = find_a11y(&tree, "pill").expect("status node");
             assert_eq!(node["role"], "status", "{pill:?}");
-            assert_eq!(node["name"], name, "{pill:?}");
+            assert_eq!(node["name"], words, "{pill:?}");
         }
     }
 

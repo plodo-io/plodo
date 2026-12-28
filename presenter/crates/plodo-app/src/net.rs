@@ -150,10 +150,27 @@ pub fn shutdown() {
     }
 }
 
+/// Asks whether the server can be reached: at start, and whenever the window is opened. Nothing in a headless run.
+pub fn check_server() {
+    if let Some(h) = NET.get() {
+        h.send(DriverInput::Cmd(NetCmd::CheckServer));
+    }
+}
+
 /// Sends the usage events that still wait, for the app to call at quit: at once when there are none, else 2 seconds at most.
 pub fn flush_usage() {
     if let Some(h) = NET.get() {
         h.usage().flush(QUIT_LIMIT);
+    }
+}
+
+/// One event of the driver, on the UI thread. No input caused it, so Rune would show a toast or an alert it brings without
+/// its transition unless asked to animate.
+fn deliver_event(s: &mut State, event: Event, tx: &mut Tx) {
+    let shown = (s.copied(), s.alert().is_some());
+    dispatch(s, Intent::Session(event), tx);
+    if (s.copied(), s.alert().is_some()) != shown {
+        tx.animated();
     }
 }
 
@@ -171,7 +188,7 @@ pub fn install(ctx: &Install) {
     };
     let app = ctx.app.clone();
     let deliver = move |event: Event| {
-        app.update(move |s, tx| dispatch(s, Intent::Session(event), tx));
+        app.update(move |s, tx| deliver_event(s, event, tx));
     };
     let handle = match start(&endpoints, env!("CARGO_PKG_VERSION"), deliver) {
         Ok(h) => h,
@@ -183,6 +200,7 @@ pub fn install(ctx: &Install) {
     let _ = NET.set(handle.clone());
     // The registry is thread-local: register on the UI thread. The restore is started later (app.rs, INSTALLERS).
     ctx.app.update(move |_, _| handle.connect());
+    check_server();
 }
 
 #[cfg(test)]
@@ -193,6 +211,7 @@ mod tests {
     use plodo_core::session::{Session, VoteOption};
 
     use super::*;
+    use plodo_core::app::apply;
 
     #[test]
     fn net_restored_session_sends_the_token_before_connect() {
@@ -258,5 +277,31 @@ mod tests {
         let id = plodo_core::emoji::PALETTE[0].id.to_string();
         dispatch(&mut state, Intent::ChooseEmoji { slot: 0, id }, &mut ui_tx);
         dispatch(&mut state, Intent::Start, &mut ui_tx);
+    }
+
+    #[test]
+    fn a_toast_from_the_network_asks_to_be_animated() {
+        let mut s = State::new();
+        let e = &plodo_core::emoji::PALETTE[0];
+        apply(
+            &mut s,
+            Intent::ChooseEmoji {
+                slot: 0,
+                id: e.id.to_string(),
+            },
+        );
+        apply(&mut s, Intent::Start);
+        let ok = Event::CreateOk {
+            session_id: "ABC-DEF".into(),
+            token: "t".into(),
+        };
+        deliver_event(&mut s, ok, &mut Tx::default());
+        let mut tx = Tx::default();
+        deliver_event(&mut s, Event::StreamOpened, &mut tx);
+        assert!(!tx.requested().animated(), "no toast, nothing to animate");
+        let mut tx = Tx::default();
+        deliver_event(&mut s, Event::StreamEnded { jitter: 0.5 }, &mut tx);
+        assert_eq!(s.alert(), Some("Connection lost"));
+        assert!(tx.requested().animated());
     }
 }

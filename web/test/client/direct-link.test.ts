@@ -32,6 +32,21 @@ async function open(path: string) {
   return { wrapper, router, store: useSessionStore() };
 }
 
+/** Lets the pending requests and renders finish while `setTimeout` is faked. */
+async function tick(ms = 0) {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flushPromises();
+}
+
+async function openWithFakeTimers(path: string) {
+  window.scrollTo = () => {};
+  const { pinia, router } = setup();
+  await router.push(path);
+  const wrapper = mount(App, { global: { plugins: [pinia, router] }, attachTo: document.body });
+  for (let i = 0; i < 6; i++) await tick();
+  return { wrapper, router, store: useSessionStore() };
+}
+
 const title = (w: Awaited<ReturnType<typeof open>>["wrapper"]) => w.get("h1").text();
 const button = (w: Awaited<ReturnType<typeof open>>["wrapper"], text: string) =>
   w.findAll("button").find((b) => b.text() === text)!;
@@ -62,21 +77,67 @@ describe("join link /start/<code>", () => {
     expect(wrapper.find("nav[aria-label='Main']").exists()).toBe(false);
   });
 
-  it.each([
-    [404, "We can't find that session"],
-    [429, "Hang on a moment"],
-    [500, "We couldn't connect"],
-  ])("explains a %i and does not retry by itself", async (status, expected) => {
-    const calls = mockFetch(() => ({ status }));
+  it("explains a 404 and does not retry by itself", async () => {
+    const calls = mockFetch(() => ({ status: 404 }));
     const { wrapper } = await open("/start/ABC-DEF");
-    expect(title(wrapper)).toBe(expected);
+    expect(title(wrapper)).toBe("We can't find that session");
     expect(joins(calls)).toHaveLength(1);
   });
 
+  it("gets in without a word when a fault passes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let fail = true;
+      mockFetch(() => (fail ? { status: 500 } : { json: JOINED }));
+      const { wrapper, router } = await openWithFakeTimers("/start/ABC-DEF");
+      expect(title(wrapper)).toBe("Joining…");
+      fail = false;
+      await tick(5_000);
+      for (let i = 0; i < 6; i++) await tick();
+      expect(router.currentRoute.value.fullPath).toBe("/session/ABC-DEF");
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps trying by itself when the server is busy, and stops after a while", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let status = 429;
+      const calls = mockFetch(() => ({ status }));
+      const { wrapper } = await openWithFakeTimers("/start/ABC-DEF");
+      // The first tries are quiet.
+      expect(title(wrapper)).toBe("Joining…");
+      expect(joins(calls)).toHaveLength(1);
+      await tick(12_000);
+      expect(title(wrapper)).toBe("Hang on a moment");
+      expect(wrapper.text()).toContain("We'll keep trying.");
+      for (let i = 0; i < 20; i++) await tick(15_000);
+      expect(joins(calls)).toHaveLength(6);
+      expect(wrapper.text()).toContain("Wait a minute, then try again.");
+      expect(wrapper.text()).not.toContain("keep trying");
+
+      // Asking again starts over, and a different answer ends the retries.
+      status = 404;
+      await button(wrapper, "Try again").trigger("click");
+      await tick(60_000);
+      expect(title(wrapper)).toBe("We can't find that session");
+      expect(joins(calls)).toHaveLength(7);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("tries again when asked, and after no network at all", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))));
-    const { wrapper, router } = await open("/start/ABC-DEF");
+    const { wrapper, router } = await openWithFakeTimers("/start/ABC-DEF");
+    await tick(12_000);
     expect(title(wrapper)).toBe("We couldn't connect");
+    expect(wrapper.text()).toContain("We'll keep trying.");
+    vi.useRealTimers();
     mockFetch(() => ({ json: JOINED }));
     await button(wrapper, "Try again").trigger("click");
     await settle();

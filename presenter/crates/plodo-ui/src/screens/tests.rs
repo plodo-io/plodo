@@ -197,7 +197,10 @@ fn poses_state_dependent_parts() {
         assert_eq!(fourth.help.as_deref(), Some(st::SLOT_FULL_TOOLTIP));
 
         let rt = runtime(session_live(), size);
-        assert!(shows(&rt, "Connected"));
+        assert_eq!(
+            info(&rt, "pill").and_then(|e| e.accessible_name).as_deref(),
+            Some("Connected")
+        );
         assert!(shows(&rt, st::SESSION_WAITING));
         assert!(!shows(&rt, st::VOTES_MAY_BE_MISSING));
         assert!(!has(&rt, "session-card0"), "no lanes before a reaction");
@@ -215,8 +218,16 @@ fn poses_state_dependent_parts() {
         );
 
         let rt = runtime(session_reconnecting(), size);
-        assert!(texts(&rt).iter().any(|t| t.starts_with("Reconnecting in ")));
-        assert!(shows(&rt, st::VOTES_MAY_BE_MISSING));
+        assert!(
+            info(&rt, "pill")
+                .and_then(|e| e.accessible_name)
+                .is_some_and(|n| n.starts_with("Reconnecting in "))
+        );
+        assert!(
+            texts(&rt)
+                .iter()
+                .any(|t| t.starts_with(st::VOTES_MAY_BE_MISSING))
+        );
     }
 }
 
@@ -349,13 +360,53 @@ fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
         .map(|k| info(&rt, k).unwrap().rect)
         .into();
     assert_eq!(before, after, "nothing moves");
-    // What stands in it can still be pressed.
+    // What stands in it can still be pressed: losing the stream brings the button, and the glow stays for its toast.
+    apply(
+        &mut rt.state,
+        Intent::Session(Event::StreamEnded { jitter: 0.5 }),
+    );
+    rt.invalidate();
+    rt.frame(2.5);
+    assert!(shows(&rt, st::CONNECTION_LOST) && has(&rt, "notice-dismiss"));
     click(&mut rt, "pill-reconnect");
     assert_eq!(recorded().last(), Some(&Intent::Reconnect));
     apply(&mut rt.state, Intent::CopyExpired);
     rt.invalidate();
     rt.frame(3.0);
     assert!(!has(&rt, "toast-glow"), "it leaves with the toast");
+}
+
+#[test]
+fn a_notice_glows_beside_itself_and_takes_the_glow_with_it() {
+    let size = SIZES[0];
+    let mut rt = moving(session_live(), size);
+    assert!(!has(&rt, "notice-glow-left") && !has(&rt, "notice-glow-right"));
+    apply(&mut rt.state, Intent::EndSession { now: 0 });
+    apply(
+        &mut rt.state,
+        Intent::Session(Event::EndFailed { status: None }),
+    );
+    rt.invalidate();
+    rt.settle_all();
+    rt.frame(2.0);
+    let left = info(&rt, "notice-glow-left").expect("left").rect;
+    let right = info(&rt, "notice-glow-right").expect("right").rect;
+    assert_eq!([left[0], right[0] + right[2]], [0.0, size.0]);
+    let notice = info(&rt, "notice-line").expect("the notice").rect;
+    // Three times as tall, centred on it.
+    for edge in [left, right] {
+        assert!(
+            (edge[3] - 3.0 * notice[3]).abs() < 0.5,
+            "{edge:?} {notice:?}"
+        );
+        assert!(
+            (edge[1] - (notice[1] - notice[3])).abs() < 0.5,
+            "{edge:?} {notice:?}"
+        );
+    }
+    click(&mut rt, "notice-dismiss");
+    rt.frame(3.0);
+    assert!(!has(&rt, "notice-glow-left") && !has(&rt, "notice-glow-right"));
 }
 
 #[test]
@@ -394,7 +445,10 @@ fn footer_words_are_readable_in_the_glow() {
     };
     let rgb = |c: Rgba| [c.r, c.g, c.b].map(f32::from);
     for what in [Copied::Code, Copied::Thanks] {
-        let band = super::glow_band(super::toast_says(what).0);
+        let band = super::glow_band(
+            super::glow_rgb(super::toast_says(what).0),
+            crate::overlay::glow::Side::Bottom,
+        );
         let (width, height) = band.size();
         for dark in [false, true] {
             set_dark(dark);
@@ -1196,4 +1250,18 @@ fn tour_reactions_rise_with_their_page() {
         settled.rect,
         "at rest"
     );
+}
+
+#[test]
+fn a_request_on_its_way_is_named_on_its_button() {
+    let mut s = State::new();
+    choose(&mut s, 1);
+    apply(&mut s, Intent::Start);
+    let rt = runtime(s, SIZES[0]);
+    assert!(texts(&rt).iter().any(|t| t == "Starting…"));
+
+    let mut s = session_live();
+    apply(&mut s, Intent::EndSession { now: 0 });
+    let rt = runtime(s, SIZES[0]);
+    assert!(texts(&rt).iter().any(|t| t == "Ending…"));
 }

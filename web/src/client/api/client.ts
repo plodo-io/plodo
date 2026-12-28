@@ -42,6 +42,9 @@ function trimSlashes(text: string): string {
 
 const APP_VERSION = import.meta.env.VITE_APP_VERSION || "dev";
 const DEFAULT_BASE = "/v1";
+const REQUEST_TIMEOUT_MS = 10_000;
+/** A reaction belongs to its moment. */
+const VOTE_TIMEOUT_MS = 5_000;
 
 let tokenGetter: () => string | null = () => null;
 export function setTokenGetter(fn: () => string | null): void {
@@ -68,7 +71,7 @@ export function resetApiConfig(): void {
   basePromise = null;
 }
 
-async function request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+async function request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
   const base = await getBaseURL();
   const headers: Record<string, string> = { "X-App-Version": APP_VERSION, Accept: "application/json" };
   const token = tokenGetter();
@@ -77,6 +80,8 @@ async function request<T>(method: "GET" | "POST", path: string, body?: unknown):
 
   const res = await fetch(`${base}/${path}`, {
     method,
+    // A request that hangs counts as no answer, so that it can be tried again. (Not on browsers too old to have it.)
+    signal: "timeout" in AbortSignal ? AbortSignal.timeout(timeoutMs) : undefined,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -98,6 +103,6 @@ export const api = {
   joinSession: (sessionId: string) =>
     request<JoinResponse>("POST", `sessions/${encodeURIComponent(sessionId)}/audience`),
   submitVote: (sessionId: string, vote: string) =>
-    request<void>("POST", `sessions/${encodeURIComponent(sessionId)}/votes`, { vote }),
+    request<void>("POST", `sessions/${encodeURIComponent(sessionId)}/votes`, { vote }, VOTE_TIMEOUT_MS),
   getLatestDownload: () => request<LatestDownload>("GET", "app/latest"),
 };

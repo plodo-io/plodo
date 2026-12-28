@@ -7,6 +7,8 @@ export interface Env {
   ASSETS: Fetcher;
   RL_CREATE: RateLimit;
   RL_JOIN: RateLimit;
+  /** Per audience member, before the session object is asked: a flood with one token stops here. */
+  RL_VOTE: RateLimit;
   RL_JOIN_MISS: RateLimit;
   RL_STREAM: RateLimit;
   RL_EVENTS: RateLimit;

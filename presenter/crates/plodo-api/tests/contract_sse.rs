@@ -449,3 +449,12 @@ async fn sse_token_not_in_debug() {
     }
     m.shutdown().await;
 }
+
+/// The app relies on this: a stream that goes silent, keep-alives included, is given up.
+#[test]
+fn an_open_stream_times_out_by_default() {
+    assert_eq!(
+        StreamSettings::default().read_timeout,
+        Some(Duration::from_secs(50))
+    );
+}

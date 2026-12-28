@@ -313,7 +313,7 @@ it("never_presented_has_no_ended", async () => {
   const ids = [await analyticsId(byHost.sessionId), await analyticsId(byAlarm.sessionId)];
   await endSession(byHost.sessionId, byHost.token);
   await inside(byAlarm.sessionId, (o, sql) => {
-    sql.exec("UPDATE session SET created_at = ?", Date.now() - 16 * 60_000);
+    sql.exec("UPDATE session SET created_at = ?", Date.now() - 1441 * 60_000);
     o.cached = undefined;
   });
   expect(await runDurableObjectAlarm(sessionStub(byAlarm.sessionId))).toBe(true);

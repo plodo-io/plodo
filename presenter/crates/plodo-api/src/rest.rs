@@ -13,6 +13,15 @@ use crate::telemetry::{Body, Usage};
 // 15 s: project decision 2026-12-20.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Waits before creating or ending is tried again after a failure that may pass. Longer than the 10 seconds Cloudflare blocks
+/// an address for, so a presenter who shares one with many others gets through without doing anything.
+pub const RETRY_WAITS: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(10)];
+
+/// "Busy", or a fault between us and the server that tends to be gone a moment later.
+fn is_passing(status: u16) -> bool {
+    matches!(status, 429 | 502 | 503 | 504)
+}
+
 /// A bearer token. Its `Debug` output is redacted so that it cannot leak into logs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Token(String);
@@ -83,6 +92,7 @@ pub struct RestClient {
     base: String,
     app_version: String,
     usage: Usage,
+    retry_waits: Vec<Duration>,
 }
 
 impl RestClient {
@@ -102,7 +112,35 @@ impl RestClient {
             base: format!("{}/v1", endpoints.api.trim_end_matches('/')),
             app_version: app_version.into(),
             usage: Usage::default(),
+            retry_waits: RETRY_WAITS.to_vec(),
         })
+    }
+
+    /// Other waits between tries than [`RETRY_WAITS`] (none: one try only).
+    #[must_use]
+    pub fn with_retry_waits(mut self, waits: Vec<Duration>) -> Self {
+        self.retry_waits = waits;
+        self
+    }
+
+    /// Sends, and sends again while the server is busy or could not be connected to. A request that timed out is not repeated:
+    /// it may have been acted on, and the presenter has waited long enough.
+    async fn send_patiently(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, ApiError> {
+        for wait in &self.retry_waits {
+            let Some(attempt) = request.try_clone() else {
+                break;
+            };
+            match attempt.send().await {
+                Ok(resp) if is_passing(resp.status().as_u16()) => {}
+                Err(e) if e.is_connect() => {}
+                done => return done.map_err(ApiError::from_reqwest),
+            }
+            tokio::time::sleep(*wait).await;
+        }
+        request.send().await.map_err(ApiError::from_reqwest)
     }
 
     /// Whether usage data is shared, and under which ID: the same for every clone, and it can change while they run.
@@ -112,6 +150,16 @@ impl RestClient {
 
     pub(crate) fn app_version(&self) -> &str {
         &self.app_version
+    }
+
+    /// `GET {api}/health`: true when the server answers.
+    pub async fn health(&self) -> bool {
+        let origin = self.base.trim_end_matches("/v1");
+        self.http
+            .get(format!("{origin}/health"))
+            .send()
+            .await
+            .is_ok_and(|resp| resp.status().is_success())
     }
 
     /// `POST {api}/v1/app/events`. Any 2xx is success; the body of the answer is not read.
@@ -147,13 +195,10 @@ impl RestClient {
         if let Some(install) = self.usage.install() {
             request = request.header("X-Install-Token", install.expose());
         }
-        let resp = request
-            .json(&CreateBody {
-                voting_options: option_ids,
-            })
-            .send()
-            .await
-            .map_err(ApiError::from_reqwest)?;
+        let request = request.json(&CreateBody {
+            voting_options: option_ids,
+        });
+        let resp = self.send_patiently(request).await?;
         let status = resp.status();
         let body = resp.bytes().await.map_err(ApiError::from_reqwest)?;
         if !status.is_success() {
@@ -176,7 +221,7 @@ impl RestClient {
         session_id: &str,
         token: &Token,
     ) -> Result<EndOutcome, ApiError> {
-        let resp = self
+        let request = self
             .http
             .delete(format!(
                 "{}/sessions/{}",
@@ -184,10 +229,8 @@ impl RestClient {
                 encode_segment(session_id)
             ))
             .header("X-App-Version", &self.app_version)
-            .bearer_auth(token.expose())
-            .send()
-            .await
-            .map_err(ApiError::from_reqwest)?;
+            .bearer_auth(token.expose());
+        let resp = self.send_patiently(request).await?;
         let status = resp.status();
         if status.is_success() {
             return Ok(EndOutcome::Ended);

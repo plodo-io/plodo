@@ -135,6 +135,10 @@ pub trait Transport: Send + Sync + 'static {
     /// One stream connection attempt.
     fn connect(&self, token: Token)
     -> BoxFuture<'static, Result<Box<dyn NetStream>, ConnectError>>;
+    /// Whether the server answers. A fake that does not care never says.
+    fn health(&self) -> BoxFuture<'static, bool> {
+        Box::pin(std::future::pending())
+    }
 }
 
 /// [`RestClient`] and [`StreamClient`] as a [`Transport`].
@@ -165,6 +169,11 @@ impl ApiTransport {
 }
 
 impl Transport for ApiTransport {
+    fn health(&self) -> BoxFuture<'static, bool> {
+        let rest = self.rest.clone();
+        Box::pin(async move { rest.health().await })
+    }
+
     fn create(
         &self,
         option_ids: Vec<String>,
@@ -218,6 +227,9 @@ enum Done {
     Ended(Result<EndOutcome, ApiError>),
 }
 
+/// How often a server that did not answer is asked again. One that answers is not asked until something calls for it.
+const HEALTH_RECHECK: Duration = Duration::from_secs(30);
+
 type Requests = FuturesUnordered<BoxFuture<'static, Done>>;
 type Connecting =
     Pin<Box<dyn Future<Output = Result<Box<dyn NetStream>, ConnectError>> + Send + 'static>>;
@@ -257,6 +269,8 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
         let mut stream: Option<Box<dyn NetStream>> = None;
         let mut connecting: Option<Connecting> = None;
         let mut requests: Requests = FuturesUnordered::new();
+        let mut checking: Option<BoxFuture<'static, bool>> = None;
+        let mut recheck: Option<Instant> = None;
 
         loop {
             // `biased` keeps the order of events reproducible: commands first.
@@ -266,6 +280,10 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                     let Some(input) = input else { return };
                     match input {
                         DriverInput::Cmd(NetCmd::Shutdown) => return,
+                        DriverInput::Cmd(NetCmd::CheckServer) => {
+                            recheck = None;
+                            checking.get_or_insert_with(|| self.transport.health());
+                        }
                         DriverInput::Cmd(NetCmd::CreateSession(ids)) => {
                             let fut = self.transport.create(ids);
                             requests.push(Box::pin(async move { Done::Created(fut.await) }));
@@ -320,6 +338,15 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         }
                     }
                 }
+                reachable = async { checking.as_mut().expect("guarded").await }, if checking.is_some() => {
+                    checking = None;
+                    recheck = (!reachable).then(|| Instant::now() + HEALTH_RECHECK);
+                    self.sink.send(Event::ServerChecked { reachable });
+                }
+                () = async { tokio::time::sleep_until(recheck.expect("guarded")).await }, if recheck.is_some() => {
+                    recheck = None;
+                    checking.get_or_insert_with(|| self.transport.health());
+                }
                 Some(done) = requests.next(), if !requests.is_empty() => match done {
                     Done::Created(Ok(c)) => {
                         let token = c.token.expose().to_string();
@@ -327,10 +354,8 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         self.sink.send(Event::CreateOk { session_id: c.session_id, token });
                     }
                     Done::Created(Err(e)) => {
-                        let title = match &e {
-                            ApiError::Status { problem: Some(p), .. } => p.title.clone(),
-                            _ => None,
-                        };
+                        // The server's own words, or why there are none (offline, too slow).
+                        let title = Some(e.user_message());
                         self.sink.send(Event::CreateFailed { title, status: e.status() });
                     }
                     Done::Ended(Ok(EndOutcome::Ended)) => self.sink.send(Event::EndOk),
@@ -362,7 +387,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         Ok(StreamEvent::Terminate) => self.sink.send(Event::Terminate),
                         Ok(StreamEvent::Other(name)) => self.sink.send(Event::Other { name }),
                         Err(StreamEnd::ReadTimeout) => {
-                            // The client's own read timeout: reconnect at once, no marker (D22).
+                            // The client's own read timeout (no keep-alive either): reconnect at once, and say that votes may be lost.
                             stream = None;
                             self.sink.send(Event::StreamIdleTimeout);
                         }
@@ -454,6 +479,8 @@ mod tests {
         /// How long an end request takes.
         end_delay: Duration,
         ends: Arc<Mutex<u32>>,
+        /// Answers to health checks; with none left, a check never answers.
+        health: Arc<Mutex<VecDeque<bool>>>,
     }
 
     impl Fake {
@@ -464,6 +491,7 @@ mod tests {
                 script: Default::default(),
                 end_delay: Duration::ZERO,
                 ends: Default::default(),
+                health: Default::default(),
             }
         }
         fn push(&self, c: Connect) {
@@ -475,6 +503,13 @@ mod tests {
     }
 
     impl Transport for Fake {
+        fn health(&self) -> BoxFuture<'static, bool> {
+            match self.health.lock().unwrap().pop_front() {
+                Some(answer) => Box::pin(async move { answer }),
+                None => Box::pin(std::future::pending()),
+            }
+        }
+
         fn create(
             &self,
             _ids: Vec<String>,
@@ -655,7 +690,7 @@ mod tests {
         // Every connect fails: attempts at 0 and after each of the machine's delays.
         let delays = machine_delays(9);
         assert_eq!(delays[..2], [1, 2]);
-        assert_eq!(delays[6..], [64, 64, 64]);
+        assert_eq!(delays[6..], [16, 16, 16]);
         let mut expect = vec![s(0)];
         for d in &delays[..8] {
             expect.push(*expect.last().unwrap() + s(*d));
@@ -719,7 +754,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn read_timeout_reconnects_at_once_without_marker_or_backoff() {
+    async fn read_timeout_reconnects_at_once_with_the_marker_and_no_backoff() {
         let fake = Fake::new();
         let t0 = fake.t0;
         fake.push(Connect::Open(vec![], Some(StreamEnd::ReadTimeout)));
@@ -732,7 +767,7 @@ mod tests {
         assert_eq!(h.count(|e| *e == Event::StreamIdleTimeout), 1);
         assert_eq!(h.count(|e| matches!(e, Event::StreamEnded { .. })), 0);
         assert_eq!(h.stream_state(), StreamState::Connected);
-        assert!(!h.state.lock().unwrap().0.votes_may_be_missing());
+        assert!(h.state.lock().unwrap().0.votes_may_be_missing());
         h.shutdown().await;
     }
 
@@ -848,5 +883,23 @@ mod tests {
         assert!(!format!("{r:?}").contains("SECRET"));
         let j = SystemEnvironment.jitter();
         assert!((0.0..1.0).contains(&j));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_does_not_answer_is_asked_again_until_it_does() {
+        let fake = Fake::new();
+        let t0 = fake.t0;
+        fake.health.lock().unwrap().extend([false, true, false]);
+        let h = harness(fake.clone());
+        h.tx.send(DriverInput::Cmd(NetCmd::CheckServer)).unwrap();
+        let asked = |ok| h.count(move |e| *e == Event::ServerChecked { reachable: ok });
+        tokio::time::sleep_until(t0 + Duration::from_secs(29)).await;
+        assert_eq!((asked(false), asked(true)), (1, 0));
+        tokio::time::sleep_until(t0 + Duration::from_secs(31)).await;
+        assert_eq!((asked(false), asked(true)), (1, 1));
+        // Once it answers it is left alone.
+        tokio::time::sleep_until(t0 + Duration::from_secs(300)).await;
+        assert_eq!(fake.health.lock().unwrap().len(), 1);
+        h.shutdown().await;
     }
 }

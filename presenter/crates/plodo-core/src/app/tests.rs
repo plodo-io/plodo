@@ -2074,3 +2074,33 @@ fn event_link_opened() {
         );
     }
 }
+
+#[test]
+fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
+    let mut s = State::new();
+    apply(
+        &mut s,
+        Intent::ChooseEmoji {
+            slot: 0,
+            id: crate::emoji::PALETTE[0].id.to_string(),
+        },
+    );
+    apply(&mut s, Intent::Start);
+    let ok = Event::CreateOk {
+        session_id: "ABC-DEF".into(),
+        token: "t".into(),
+    };
+    apply(&mut s, Intent::Session(ok));
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    let lost = Intent::Session(Event::StreamEnded { jitter: 0.5 });
+    apply(&mut s, lost.clone());
+    assert_eq!(s.alert(), Some("Connection lost"));
+    apply(&mut s, Intent::DismissNotice);
+    assert_eq!(s.alert(), None);
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    assert_eq!(s.copied().map(|c| c.0), Some(Copied::ConnectedAgain));
+    apply(&mut s, lost);
+    assert_eq!(s.alert(), Some("Connection lost"), "the next loss");
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    assert_eq!(s.alert(), None);
+}

@@ -18,11 +18,12 @@
     "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }]
   },
   "ratelimits": [
-    { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
-    { "name": "RL_JOIN", "namespace_id": "1004", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_CREATE", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_JOIN", "namespace_id": "1004", "simple": { "limit": 3000, "period": 60 } },
     { "name": "RL_JOIN_MISS", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
-    { "name": "RL_STREAM", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
-    { "name": "RL_EVENTS", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } }
+    { "name": "RL_STREAM", "namespace_id": "1003", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_EVENTS", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } },
+    { "name": "RL_VOTE", "namespace_id": "1006", "simple": { "limit": 200, "period": 10 } }
   ],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionObject"] }],
   "vars": {
@@ -32,9 +33,10 @@
     "TOKEN_LIFETIME_MIN": "3600",
     "KEEPALIVE_SECONDS": "20",
     "SESSION_TTL_DAYS": "30",
-    "UNACTIVATED_MINUTES": "15"
+    "UNACTIVATED_MINUTES": "1440"
   },
   "workers_dev": false,
+  "preview_urls": false,
   // Production custom domains. The first deploy creates their DNS records and fails (changing nothing) while other DNS
   // records exist for these names: the old www and api records must be deleted first (cutover, plan section 8).
   "routes": [
@@ -44,8 +46,10 @@
   "env": {
     "staging": {
       "name": "plodo-web-staging",
-      // plodo-web-staging.<account>.workers.dev, plus the custom domains www-qa and api-qa (the same Worker serves both)
-      "workers_dev": true,
+      // Only the custom domains www-qa and api-qa (the same Worker serves both). No workers.dev address and no preview URLs: rules
+      // set on the plodo.io zone do not cover those.
+      "workers_dev": false,
+      "preview_urls": false,
       "routes": [
         { "pattern": "www-qa.plodo.io", "custom_domain": true },
         { "pattern": "api-qa.plodo.io", "custom_domain": true }
@@ -65,16 +69,17 @@
         "TOKEN_LIFETIME_MIN": "3600",
         "KEEPALIVE_SECONDS": "20",
         "SESSION_TTL_DAYS": "30",
-        "UNACTIVATED_MINUTES": "15"
+        "UNACTIVATED_MINUTES": "1440"
       },
       "durable_objects": { "bindings": [{ "name": "SESSIONS", "class_name": "SessionObject" }] },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionObject"] }],
       "ratelimits": [
-        { "name": "RL_CREATE", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
-        { "name": "RL_JOIN", "namespace_id": "2004", "simple": { "limit": 600, "period": 60 } },
+        { "name": "RL_CREATE", "namespace_id": "2001", "simple": { "limit": 60, "period": 60 } },
+        { "name": "RL_JOIN", "namespace_id": "2004", "simple": { "limit": 3000, "period": 60 } },
         { "name": "RL_JOIN_MISS", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RL_STREAM", "namespace_id": "2003", "simple": { "limit": 60, "period": 60 } },
-        { "name": "RL_EVENTS", "namespace_id": "2005", "simple": { "limit": 20, "period": 60 } }
+        { "name": "RL_STREAM", "namespace_id": "2003", "simple": { "limit": 600, "period": 60 } },
+        { "name": "RL_EVENTS", "namespace_id": "2005", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RL_VOTE", "namespace_id": "2006", "simple": { "limit": 200, "period": 10 } }
       ]
     }
   }

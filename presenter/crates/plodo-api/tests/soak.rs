@@ -329,7 +329,7 @@ async fn b_timeout_192s_reconnects_again_and_again_in_20_minutes_of_silence() {
     let (h, fed) = open_fed(Some(limit)).await;
     tokio::time::sleep(mins(20)).await;
 
-    // A read timeout is not a failure: no retry timer, no backoff step, no marker; the reconnect follows at once.
+    // A read timeout reconnects at once: no retry timer, no backoff step. The gap is marked: nothing, keep-alives included, came.
     assert!(h.delays().is_empty(), "no retry timer: {:?}", h.delays());
     let cycle = secs(192);
 
@@ -354,12 +354,12 @@ async fn b_timeout_192s_reconnects_again_and_again_in_20_minutes_of_silence() {
         );
     }
     assert!(h.connected());
-    assert!(!h.missing(), "silence alone sets no marker");
+    assert!(h.missing(), "total silence marks the gap");
     // The vote after the silence is counted.
     fed.send(VOTE);
     settle().await;
     assert_eq!(h.votes(), 1);
-    assert!(!h.missing());
+    assert!(h.missing(), "the marker stays");
     h.shutdown().await;
 }
 
@@ -385,7 +385,7 @@ async fn c_comment_lines_every_60s_keep_a_192s_timeout_stream_open_for_20_minute
     assert!(h.times(is_idle).is_empty());
     tokio::time::sleep(secs(2)).await;
     assert_eq!(h.times(is_idle).len(), 1);
-    assert!(!h.missing(), "a read timeout sets no marker");
+    assert!(h.missing(), "a read timeout marks the gap");
     h.shutdown().await;
 }
 

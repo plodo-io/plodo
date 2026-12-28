@@ -98,6 +98,8 @@ pub enum Copied {
     InstallId,
     /// Nothing was copied: thanks for the yes to the question about usage data.
     Thanks,
+    /// Nothing was copied: it is back.
+    ConnectedAgain,
 }
 
 /// What is left of a talk that has ended.
@@ -156,6 +158,10 @@ pub struct State {
     pub overlay_status: OverlayStatus,
     /// What the short notice says, and the count of notices so far.
     copied: Option<Copied>,
+    /// The running session's stream was lost; the presenter is owed the news that it is back.
+    lost: bool,
+    /// The presenter has put the alert about it away. The next loss raises it again.
+    lost_dismissed: bool,
     copies: u32,
     displays: Vec<DisplayInfo>,
     /// The stored choice; kept while its display is unplugged.
@@ -200,6 +206,8 @@ impl State {
             glow: true,
             overlay_status: OverlayStatus::Ok,
             copied: None,
+            lost: false,
+            lost_dismissed: false,
             copies: 0,
             displays: Vec::new(),
             preferred: None,
@@ -242,6 +250,14 @@ impl State {
         self.copied.map(|what| (what, self.copies))
     }
 
+    /// The alert at the top of the window: the machine's notice, else that the running session's connection is lost.
+    pub fn alert(&self) -> Option<&str> {
+        match self.notice() {
+            Some(n) => Some(&n.text),
+            None => (self.lost && !self.lost_dismissed).then_some(strings::CONNECTION_LOST),
+        }
+    }
+
     fn note_copy(&mut self, what: Copied) {
         self.copied = Some(what);
         self.copies = self.copies.wrapping_add(1);
@@ -281,6 +297,16 @@ impl State {
     pub fn can_start(&self) -> bool {
         (1..=MAX_OPTIONS).contains(&self.setup.chosen_count())
             && self.machine.phase() == Phase::NoSession
+    }
+
+    /// A session is being created.
+    pub fn is_starting(&self) -> bool {
+        self.machine.phase() == Phase::Creating
+    }
+
+    /// The server is being told that the session ends.
+    pub fn is_ending(&self) -> bool {
+        self.machine.phase() == Phase::Ending
     }
 
     /// The pages of the tour, the question included while it is not answered. Whether it is, is known after the restore.
@@ -382,6 +408,8 @@ pub enum Intent {
     GoTab(Route),
     /// Dismiss the notice.
     DismissNotice,
+    /// Put away the warning that votes may be missing.
+    DismissMissing,
     /// The display list changed.
     DisplaysChanged(Vec<DisplayInfo>),
     /// The overlay reported its capabilities after `show()`.
@@ -659,7 +687,10 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 }
             };
         }
+        // One × for whichever alert is showing.
+        Intent::DismissNotice if state.notice().is_none() => state.lost_dismissed = true,
         Intent::DismissNotice => run_machine(state, Event::DismissNotice, &mut fx),
+        Intent::DismissMissing => run_machine(state, Event::DismissMissing, &mut fx),
         Intent::DisplaysChanged(list) => {
             state.displays = list;
             reresolve(state, &mut fx);
@@ -801,6 +832,20 @@ fn leave_tour(state: &mut State) {
     }
 }
 
+/// Raises the alert when a running session's stream is lost, and says so when it is back. A first connect that fails is not
+/// "lost".
+fn tell_connection(state: &mut State, before: StreamState) {
+    let after = state.machine.stream();
+    if state.machine.session().is_none() {
+        state.lost = false;
+    } else if before == StreamState::Connected && after != StreamState::Connected {
+        state.lost = true;
+        state.lost_dismissed = false;
+    } else if after == StreamState::Connected && std::mem::take(&mut state.lost) {
+        state.note_copy(Copied::ConnectedAgain);
+    }
+}
+
 /// Steps the machine and brings route, histories and draft in line with the result.
 fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
     let had = state.machine.session().is_some();
@@ -826,7 +871,9 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         Event::StreamEnded { .. } | Event::StreamRefused { .. } => Some(Failure::Stream),
         _ => None,
     };
+    let stream = state.machine.stream();
     let effects = machine::step(&mut state.machine, event);
+    tell_connection(state, stream);
     for e in effects {
         match e {
             machine::Effect::Net(c) => fx.push(AppEffect::Net(c)),

@@ -43,12 +43,12 @@ describe("session lifetime", () => {
     expect(p.exp - p.iat).toBeLessThanOrEqual(24 * 3600);
   });
 
-  it("a session whose presenter never opens the stream is deleted after 15 minutes", async () => {
+  it("a session whose presenter never opens the stream is deleted after 24 hours", async () => {
     const { sessionId } = await createSession();
     expect((await rows(sessionId))[0].activated).toBe(0);
-    // 16 minutes later, nobody has connected: the alarm deletes it.
+    // Just over 24 hours later, nobody has connected: the alarm deletes it.
     await runInDurableObject(sessionStub(sessionId), async (instance: unknown, state: DurableObjectState) => {
-      state.storage.sql.exec("UPDATE session SET created_at = ?", Date.now() - 16 * 60_000);
+      state.storage.sql.exec("UPDATE session SET created_at = ?", Date.now() - 1441 * 60_000);
       (instance as Internals).cached = undefined;
     });
     expect(await runDurableObjectAlarm(sessionStub(sessionId))).toBe(true);
@@ -56,9 +56,13 @@ describe("session lifetime", () => {
     expect((await call(`/v1/sessions/${sessionId}/audience`, { method: "POST" })).status).toBe(404);
   });
 
-  it("a session is kept before 15 minutes are over", async () => {
+  it("a session is kept for a presenter who made it well before the talk", async () => {
     const { sessionId } = await createSession();
-    await runDurableObjectAlarm(sessionStub(sessionId)); // early: nothing is due, the alarm is set again
+    await runInDurableObject(sessionStub(sessionId), async (instance: unknown, state: DurableObjectState) => {
+      state.storage.sql.exec("UPDATE session SET created_at = ?", Date.now() - 23 * 3600_000);
+      (instance as Internals).cached = undefined;
+    });
+    await runDurableObjectAlarm(sessionStub(sessionId)); // nothing is due, the alarm is set again
     expect(await rows(sessionId)).toHaveLength(1);
     const alarm = await runInDurableObject(sessionStub(sessionId), async (_i: unknown, state: DurableObjectState) => await state.storage.getAlarm());
     expect(alarm).not.toBeNull();
@@ -70,9 +74,9 @@ describe("session lifetime", () => {
     expect(res.status).toBe(200);
     await res.body?.cancel();
     expect((await rows(sessionId))[0].activated).toBe(1);
-    // An hour later (long past the 15 minutes) the alarm leaves it alone.
+    // Two days later (long past the 24 hours) the alarm leaves it alone.
     await runInDurableObject(sessionStub(sessionId), async (instance: unknown, state: DurableObjectState) => {
-      state.storage.sql.exec("UPDATE session SET created_at = ?", Date.now() - 3600_000);
+      state.storage.sql.exec("UPDATE session SET created_at = ?", Date.now() - 2 * DAY);
       (instance as Internals).cached = undefined;
     });
     await runDurableObjectAlarm(sessionStub(sessionId));

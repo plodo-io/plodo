@@ -11,7 +11,7 @@
     <div v-else class="join-card glass">
       <Emoji class="join-mark" :emoji="SCREENS[state].mark" size="3.5rem" />
       <h1 ref="heading" tabindex="-1">{{ SCREENS[state].title }}</h1>
-      <p>{{ SCREENS[state].text }}</p>
+      <p>{{ (retrying && KEEP_TRYING[state]) || SCREENS[state].text }}</p>
       <SessionConnect v-if="state === 'code' || state === 'notFound'" :id="code" />
       <template v-else-if="state === 'ended'">
         <p>Have a new code?</p>
@@ -31,6 +31,7 @@ import Emoji from "./Emoji.vue";
 import SessionConnect from "./SessionConnect.vue";
 import { ApiError, api } from "../api/client";
 import { CODE_LENGTH, formatCode } from "../lib/code";
+import { JOIN_WAITS, QUIET_TRIES, isPassing, waitMs } from "../lib/retry";
 import { useSessionStore } from "../stores/session";
 
 const SCREENS = {
@@ -42,6 +43,12 @@ const SCREENS = {
   left: { mark: "👋", title: "You've left the session", text: "You can jump back in whenever you like." },
 } as const;
 
+/** What the two screens that can pass by themselves say while we are still trying. */
+const KEEP_TRYING: Partial<Record<keyof typeof SCREENS, string>> = {
+  busy: "It's busy right now. We'll keep trying.",
+  offline: "Check your internet connection. We'll keep trying.",
+};
+
 const props = defineProps<{ id: string }>();
 const store = useSessionStore();
 const router = useRouter();
@@ -52,7 +59,13 @@ const heading = ref<HTMLElement | null>(null);
 
 // Only the latest attempt may change the screen: the address can change, or the screen be left, while a join is on its way.
 let attempt = 0;
-onBeforeUnmount(() => attempt++);
+let timer: ReturnType<typeof setTimeout> | undefined;
+let retries = 0;
+const retrying = ref(false);
+onBeforeUnmount(() => {
+  attempt++;
+  clearTimeout(timer);
+});
 
 async function show(next: typeof state.value) {
   state.value = next;
@@ -62,12 +75,21 @@ async function show(next: typeof state.value) {
 
 const enter = () => router.replace({ name: "Session", params: { id: code.value } });
 
-/** One try per call: a failure waits for the person, it is never retried by itself. */
-async function connect() {
+/** The person asks, or a new code arrives: the retries start over. */
+function connect() {
+  retries = 0;
+  retrying.value = false;
+  return tryJoin();
+}
+
+/** One try. A failure that may pass is tried again by itself; an answer (no such session) waits for the person. */
+async function tryJoin(quietly = false) {
+  clearTimeout(timer);
   const mine = ++attempt;
   const id = code.value;
   store.clearNotice();
-  void show("connecting");
+  // A retry leaves the busy screen as it is: no flicker, and the focus stays where the person put it.
+  if (!quietly) void show("connecting");
   try {
     const res = await api.joinSession(id);
     if (mine !== attempt) return;
@@ -76,7 +98,12 @@ async function connect() {
   } catch (e) {
     if (mine !== attempt) return;
     const status = e instanceof ApiError ? e.status : 0;
-    void show(status === 404 ? "notFound" : status === 429 ? "busy" : "offline");
+    const wait = isPassing(status) ? JOIN_WAITS[retries++] : undefined;
+    retrying.value = wait !== undefined;
+    if (wait) timer = setTimeout(() => void tryJoin(true), waitMs(wait));
+    if (wait && retries <= QUIET_TRIES) return;
+    const next = status === 404 ? "notFound" : status === 429 ? "busy" : "offline";
+    if (next !== state.value) void show(next);
   }
 }
 
@@ -84,6 +111,7 @@ watch(
   () => props.id,
   (id) => {
     attempt++;
+    clearTimeout(timer);
     code.value = formatCode(id);
     if (store.notice?.id === code.value) void show(store.notice.kind);
     else if (code.value.length !== CODE_LENGTH) void show("code");

@@ -52,6 +52,10 @@ impl ApiError {
                 problem: Some(ProblemDetails { title: Some(t), .. }),
                 ..
             } => t.clone(),
+            // Cloudflare's own refusal has no problem body.
+            Self::Status { status: 429, .. } => {
+                "It's busy right now. Wait a minute, then try again.".to_string()
+            }
             Self::Status { .. } => "The server could not complete the request.".to_string(),
             Self::Transport(_) => "Could not reach the server.".to_string(),
             Self::Timeout => "The server did not answer in time.".to_string(),

@@ -345,3 +345,60 @@ async fn b13_token_never_in_url_or_debug() {
         .unwrap_err();
     assert!(!format!("{err:?} {err}").contains(SECRET));
 }
+
+// ---- a busy server ----------------------------------------------------------------------------------
+
+/// Answers one connection after another with the given replies, and counts the requests.
+async fn in_turn(
+    replies: Vec<&'static [u8]>,
+) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = seen.clone();
+    tokio::spawn(async move {
+        for reply in replies {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = socket.read(&mut buf).await.unwrap();
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            socket.write_all(reply).await.unwrap();
+            socket.shutdown().await.unwrap();
+        }
+    });
+    (url, seen)
+}
+
+fn quick(url: String) -> plodo_api::rest::RestClient {
+    client_for(url, TIMEOUT).with_retry_waits(vec![Duration::from_millis(1); 2])
+}
+
+#[tokio::test]
+async fn a_busy_server_is_tried_again_and_the_presenter_sees_nothing() {
+    let busy = reply("429 Too Many Requests", "");
+    let (url, seen) = in_turn(vec![
+        busy,
+        reply("503 Service Unavailable", ""),
+        reply("200 OK", CREATED_BODY),
+    ])
+    .await;
+    let created = quick(url).create_session(&opts(&["👍"])).await.unwrap();
+    assert_eq!(created.session_id, "ABC-DEF");
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+    let (url, seen) = in_turn(vec![busy, reply("200 OK", "")]).await;
+    let out = quick(url).end_session("S", &Token::new("t")).await.unwrap();
+    assert_eq!(out, EndOutcome::Ended);
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_server_that_stays_busy_is_reported_after_three_tries() {
+    let busy = reply("429 Too Many Requests", r#"{"title":"Busy."}"#);
+    let (url, seen) = in_turn(vec![busy; 4]).await;
+    let err = quick(url).create_session(&opts(&["👍"])).await.unwrap_err();
+    assert_eq!(err.status(), Some(429));
+    assert_eq!(err.user_message(), "Busy.");
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 3);
+}

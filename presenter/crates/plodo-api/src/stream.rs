@@ -22,6 +22,10 @@ use crate::rest::Token;
 // OPEN: the plan names no value; 10 s covers a TCP + TLS handshake and the response head on a slow link.
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The server sends a keep-alive every 20 s (`web/src/worker/session-object.ts`), so this much silence means the connection is
+/// dead: Wi-Fi gone, the computer back from sleep. Without it the app kept saying "Connected" while nothing arrived.
+pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(50);
+
 /// At most this much of an error body is read on a failed connect.
 const ERROR_BODY_LIMIT: usize = 64 * 1024;
 
@@ -30,8 +34,7 @@ const ERROR_BODY_LIMIT: usize = 64 * 1024;
 pub struct StreamSettings {
     /// Time allowed to establish the connection and receive the response head.
     pub connect_timeout: Duration,
-    /// Silence (no bytes at all, comments included) after which an open stream is ended. `None` = never: the real
-    /// server sends nothing between votes, so a default value would cut healthy quiet streams.
+    /// Silence (no bytes at all, keep-alive comments included) after which an open stream is ended. `None` = never.
     pub read_timeout: Option<Duration>,
 }
 
@@ -39,7 +42,7 @@ impl Default for StreamSettings {
     fn default() -> Self {
         Self {
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
-            read_timeout: None,
+            read_timeout: Some(DEFAULT_READ_TIMEOUT),
         }
     }
 }
@@ -49,8 +52,8 @@ const PROACTIVE_NUMERATOR: u32 = 4;
 const PROACTIVE_DENOMINATOR: u32 = 5;
 
 /// The read timeout for a measured idle limit of the server: 80 % of it, so that the client ends a quiet stream and
-/// reconnects before the server (or the cloud front end) cuts it. Not used by default (`read_timeout` stays `None`,
-/// D3); whoever builds the [`StreamClient`] puts the result into [`StreamSettings::read_timeout`] once the limit is
+/// reconnects before the server (or the cloud front end) cuts it. Not used by default
+/// ([`DEFAULT_READ_TIMEOUT`] is, D3); whoever builds the [`StreamClient`] puts the result into [`StreamSettings::read_timeout`] once the limit is
 /// measured. A reconnect caused by it is an ordinary [`StreamEnd::ReadTimeout`].
 pub fn read_timeout_for_idle_limit(idle_limit: Duration) -> Duration {
     idle_limit / PROACTIVE_DENOMINATOR * PROACTIVE_NUMERATOR
