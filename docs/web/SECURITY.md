@@ -150,6 +150,9 @@ and an object request each). `ARCHITECTURE.md` has the estimate. Set a billing a
 
 `web/scripts/load-qa.mjs`, from one Mac, so one address and one Cloudflare location. Run it again when the limits or the stream change.
 
+**Not covered:** QA has no `POSTHOG_TOKEN`, so the session object skipped the per-reaction analytics work that production does (hashing the
+participant, batching and sending to PostHog). The vote rates below are not proven for production.
+
 | Run | Result |
 | --- | --- |
 | 2,000 join in 30 s | All in at once, none refused (99th percentile 0.2 s) |
