@@ -1,8 +1,8 @@
-//! Reconnect backoff (plan B16): 1, 2, 4 ... 64 s, stays at 64, reset on open,
+//! Reconnect backoff (plan B16): 1, 2, 4, 8, 16 s, stays at 16 (64 until 2026-12-28: too long in the middle of a talk), reset on open,
 //! with +-10 % jitter from a caller-supplied number so the crate needs no RNG.
 
 /// Longest base delay in seconds.
-pub const MAX_SECS: u32 = 64;
+pub const MAX_SECS: u32 = 16;
 
 /// Backoff state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +22,7 @@ impl Backoff {
         Self { next_secs: 1 }
     }
 
-    /// Base delay (seconds) of the next retry, then doubles (capped at 64).
+    /// Base delay (seconds) of the next retry, then doubles (capped at 16).
     /// Wait, then double.
     pub fn next_base_secs(&mut self) -> u32 {
         let now = self.next_secs;
@@ -53,10 +53,10 @@ mod tests {
 
     #[test]
     fn b16_backoff_sequence() {
-        // ApiService.js:104-111, 139: 1,2,4..64, stays at 64, reset on open.
+        // ApiService.js:104-111, 139: 1,2,4..16, stays at 16, reset on open.
         let mut b = Backoff::new();
         let seq: Vec<u32> = (0..9).map(|_| b.next_base_secs()).collect();
-        assert_eq!(seq, [1, 2, 4, 8, 16, 32, 64, 64, 64]);
+        assert_eq!(seq, [1, 2, 4, 8, 16, 16, 16, 16, 16]);
         b.reset();
         assert_eq!(b.next_base_secs(), 1);
         // Jitter +-10 %.

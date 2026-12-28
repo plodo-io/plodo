@@ -216,7 +216,11 @@ fn poses_state_dependent_parts() {
 
         let rt = runtime(session_reconnecting(), size);
         assert!(texts(&rt).iter().any(|t| t.starts_with("Reconnecting in ")));
-        assert!(shows(&rt, st::VOTES_MAY_BE_MISSING));
+        assert!(
+            texts(&rt)
+                .iter()
+                .any(|t| t.starts_with(st::VOTES_MAY_BE_MISSING))
+        );
     }
 }
 
@@ -349,7 +353,14 @@ fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
         .map(|k| info(&rt, k).unwrap().rect)
         .into();
     assert_eq!(before, after, "nothing moves");
-    // What stands in it can still be pressed.
+    // What stands in it can still be pressed: losing the stream brings the button, and the glow stays for its toast.
+    apply(
+        &mut rt.state,
+        Intent::Session(Event::StreamEnded { jitter: 0.5 }),
+    );
+    rt.invalidate();
+    rt.frame(2.5);
+    assert!(shows(&rt, st::CONNECTION_LOST));
     click(&mut rt, "pill-reconnect");
     assert_eq!(recorded().last(), Some(&Intent::Reconnect));
     apply(&mut rt.state, Intent::CopyExpired);

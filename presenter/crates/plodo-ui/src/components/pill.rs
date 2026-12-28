@@ -13,7 +13,8 @@ const TAG_HEIGHT_EM: f32 = 2.0;
 const DOT: f32 = 7.0;
 
 pub fn has_reconnect_button(pill: Pill) -> bool {
-    !matches!(pill, Pill::Ready | Pill::Starting)
+    // Only where there is something to do: a connection to try again.
+    matches!(pill, Pill::Reconnecting { .. } | Pill::Offline)
 }
 
 /// The visible text of `pill`: `Pill::label()` and nothing else (plan row B9 overrides the old "Connecting...").
@@ -25,6 +26,7 @@ pub fn pill_text(pill: Pill) -> String {
 fn pill_name(pill: Pill) -> &'static str {
     match pill {
         Pill::Ready => "Ready",
+        Pill::Offline => "No connection",
         Pill::Starting => "Starting",
         Pill::Connecting => "Connecting",
         Pill::Connected => "Connected",
@@ -50,7 +52,7 @@ pub fn status_pill<S: 'static>(
         Pill::Ready | Pill::Connected => T.colors.success,
         // On its way is not a fault: red is kept for a connection that has to be tried again.
         Pill::Starting | Pill::Connecting => T.colors.muted,
-        Pill::Reconnecting { .. } => T.colors.danger,
+        Pill::Offline | Pill::Reconnecting { .. } => T.colors.danger,
     };
     let label = row()
         .key(key.to_string())

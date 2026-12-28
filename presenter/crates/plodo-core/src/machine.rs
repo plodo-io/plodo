@@ -77,6 +77,8 @@ pub enum StreamState {
 pub enum Pill {
     /// No session.
     Ready,
+    /// No session, and the server cannot be reached.
+    Offline,
     /// A session is being created.
     Starting,
     /// Connecting to the stream.
@@ -95,6 +97,7 @@ impl Pill {
     pub fn label(&self) -> String {
         match self {
             Pill::Ready => "Ready".to_string(),
+            Pill::Offline => "No connection".to_string(),
             Pill::Starting => "Starting\u{2026}".to_string(),
             Pill::Connecting => "Connecting\u{2026}".to_string(),
             Pill::Connected => "Connected".to_string(),
@@ -127,6 +130,8 @@ pub enum NetCmd {
     Connect,
     /// Close the event stream.
     Disconnect,
+    /// Ask whether the server can be reached; answered with [`Event::ServerChecked`].
+    CheckServer,
     /// Stop the net thread.
     Shutdown,
 }
@@ -134,6 +139,13 @@ pub enum NetCmd {
 /// Something that happened.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// Whether the server answered when it was asked.
+    ServerChecked {
+        /// It did.
+        reachable: bool,
+    },
+    /// The presenter has seen the warning about a gap. The next gap brings it back.
+    DismissMissing,
     /// The user asks to create a session with these emoji.
     UserCreate {
         /// Chosen emoji.
@@ -242,6 +254,8 @@ pub struct SessionMachine {
     backoff: Backoff,
     notice: Option<Notice>,
     votes_may_be_missing: bool,
+    /// The last time the server was asked, or written to, it did not answer.
+    unreachable: bool,
     /// The connect after an idle timeout is the one free try: set by it, cleared by any open or end.
     free_try: bool,
     pending_options: Vec<String>,
@@ -264,6 +278,7 @@ impl SessionMachine {
             backoff: Backoff::new(),
             notice: None,
             votes_may_be_missing: false,
+            unreachable: false,
             free_try: false,
             pending_options: Vec::new(),
         }
@@ -315,7 +330,11 @@ impl SessionMachine {
             return Pill::Starting;
         }
         if self.session.is_none() {
-            return Pill::Ready;
+            return if self.unreachable {
+                Pill::Offline
+            } else {
+                Pill::Ready
+            };
         }
         match self.stream {
             StreamState::Connected => Pill::Connected,
@@ -388,7 +407,7 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             fx.extend(m.start_session(session, token));
             fx
         }
-        Event::CreateFailed { title, status: _ } => {
+        Event::CreateFailed { title, status } => {
             if m.phase != Phase::Creating {
                 return vec![];
             }
@@ -398,6 +417,20 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| NOTICE_CREATE_FAILED.to_string());
             m.notice = Some(Notice::new(text));
+            // No answer at all: the footer says so, until the server can be reached again.
+            if status.is_none() {
+                m.unreachable = true;
+                vec![Effect::Net(NetCmd::CheckServer)]
+            } else {
+                vec![]
+            }
+        }
+        Event::ServerChecked { reachable } => {
+            m.unreachable = !reachable;
+            vec![]
+        }
+        Event::DismissMissing => {
+            m.votes_may_be_missing = false;
             vec![]
         }
         Event::AppStart {
@@ -420,6 +453,7 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             }
             let was_retrying = matches!(m.stream, StreamState::Retrying { .. });
             m.stream = StreamState::Connected;
+            m.unreachable = false;
             m.free_try = false;
             m.backoff.reset();
             if was_retrying {
@@ -476,6 +510,9 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             }
         }
         Event::Reconnect => {
+            if !m.has_session() && m.unreachable {
+                return vec![Effect::Net(NetCmd::CheckServer)];
+            }
             if m.has_session()
                 && matches!(
                     m.stream,
@@ -1015,7 +1052,7 @@ mod tests {
             }
             step(&mut m, Event::RetryTimerFired);
         }
-        assert_eq!(secs, [1, 2, 4, 8, 16, 32, 64, 64]);
+        assert_eq!(secs, [1, 2, 4, 8, 16, 16, 16, 16]);
         step(&mut m, Event::StreamOpened);
         match step(&mut m, Event::StreamEnded { jitter: 0.5 })[..] {
             [Effect::StartRetryTimer { secs }] => assert_eq!(secs, 1),
@@ -1200,5 +1237,26 @@ mod tests {
             assert!(step(&mut m, e).is_empty());
             assert_eq!(m, before);
         }
+    }
+}
+
+#[cfg(test)]
+mod reachability_tests {
+    use super::*;
+
+    #[test]
+    fn the_footer_says_when_the_server_cannot_be_reached() {
+        let mut m = SessionMachine::default();
+        assert_eq!(m.pill(), Pill::Ready);
+        step(&mut m, Event::ServerChecked { reachable: false });
+        assert_eq!(m.pill(), Pill::Offline);
+        // Its button asks again.
+        assert_eq!(
+            step(&mut m, Event::Reconnect),
+            vec![Effect::Net(NetCmd::CheckServer)]
+        );
+        step(&mut m, Event::ServerChecked { reachable: true });
+        assert_eq!(m.pill(), Pill::Ready);
+        assert!(step(&mut m, Event::Reconnect).is_empty());
     }
 }

@@ -136,6 +136,12 @@ pub const COPIED_EMOJI: &str = "\u{1F4CB}";
 /// Notice after a yes to the question about usage data, and its emoji.
 pub const THANKS: &str = "Thanks";
 pub const THANKS_EMOJI: &str = "\u{1F64C}";
+/// The toasts for the connection of a running session.
+pub const CONNECTION_LOST: &str = "Connection lost";
+pub const CONNECTED_AGAIN: &str = "Connected again";
+pub const CONNECTED_AGAIN_EMOJI: &str = "\u{1F64C}";
+/// The warning about a gap can be put away: its accessible name and tooltip.
+pub const DISMISS_MISSING: &str = "Dismiss the warning";
 /// The emoji beside a message that something went wrong.
 pub const NOTICE_EMOJI: &str = "\u{1F615}";
 

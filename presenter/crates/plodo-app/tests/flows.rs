@@ -405,17 +405,10 @@ fn flow_reconnect() {
             .filter(|c| **c == NetCmd::Connect)
             .count()
     };
-    // Connected: the button is there (a session exists) and a press reconnects (plan line 110, decision B9).
+    // Connected: there is nothing to reconnect, so there is no button.
     assert_eq!(rt.state.pill(), Pill::Connected);
-    assert!(has(&rt, "pill-reconnect"), "connected: the button is there");
-    let before = connects(&fakes);
-    click(&mut rt, "pill-reconnect");
-    assert_eq!(
-        connects(&fakes),
-        before + 1,
-        "pressing while connected records a connect"
-    );
-    // The stream drops: the pill counts down and the button is still there.
+    assert!(!has(&rt, "pill-reconnect"));
+    // The stream drops: the pill counts down and the button appears.
     answer(&mut rt, Event::StreamEnded { jitter: 0.5 });
     assert!(matches!(rt.state.pill(), Pill::Reconnecting { .. }));
     assert!(
@@ -429,10 +422,13 @@ fn flow_reconnect() {
     assert_eq!(connects(&fakes), before + 1, "pressing records a connect");
     answer(&mut rt, Event::StreamOpened);
     assert_eq!(rt.state.pill(), Pill::Connected);
-    assert!(
-        has(&rt, "pill-reconnect"),
-        "connected again: the button stays"
-    );
+    assert!(!has(&rt, "pill-reconnect"), "connected again: it goes");
+    // The presenter is told, and can put away the warning about the gap.
+    assert!(texts(&rt).iter().any(|t| t == "Connected again"));
+    assert!(rt.state.machine.votes_may_be_missing());
+    click(&mut rt, "session-missing");
+    assert!(!rt.state.machine.votes_may_be_missing());
+    assert!(!has(&rt, "session-missing"));
 }
 
 #[test]

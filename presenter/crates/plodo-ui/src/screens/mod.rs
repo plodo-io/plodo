@@ -260,6 +260,8 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
         Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
         Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
         Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
+        Copied::ConnectionLost => (strings::NOTICE_EMOJI, strings::CONNECTION_LOST),
+        Copied::ConnectedAgain => (strings::CONNECTED_AGAIN_EMOJI, strings::CONNECTED_AGAIN),
     }
 }
 

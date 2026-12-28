@@ -267,6 +267,9 @@ fn reapply_pin(app: AppHandle<State>) {
 /// The window is about to be opened or hidden.
 fn window_shown(shown: bool) {
     update_dock_icon(|p| p.window(shown));
+    if shown {
+        crate::net::check_server();
+    }
     // After a restart the pin is restored before there is a window, and opening it changes no icon.
     if shown && let Some(app) = APP.get() {
         reapply_pin(app.clone());

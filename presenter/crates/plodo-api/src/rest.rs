@@ -152,6 +152,16 @@ impl RestClient {
         &self.app_version
     }
 
+    /// `GET {api}/health`: true when the server answers.
+    pub async fn health(&self) -> bool {
+        let origin = self.base.trim_end_matches("/v1");
+        self.http
+            .get(format!("{origin}/health"))
+            .send()
+            .await
+            .is_ok_and(|resp| resp.status().is_success())
+    }
+
     /// `POST {api}/v1/app/events`. Any 2xx is success; the body of the answer is not read.
     pub(crate) async fn send_events(&self, body: &Body<'_>) -> Result<(), ApiError> {
         let resp = self

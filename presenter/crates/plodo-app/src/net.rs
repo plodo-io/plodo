@@ -150,6 +150,13 @@ pub fn shutdown() {
     }
 }
 
+/// Asks whether the server can be reached: at start, and whenever the window is opened. Nothing in a headless run.
+pub fn check_server() {
+    if let Some(h) = NET.get() {
+        h.send(DriverInput::Cmd(NetCmd::CheckServer));
+    }
+}
+
 /// Sends the usage events that still wait, for the app to call at quit: at once when there are none, else 2 seconds at most.
 pub fn flush_usage() {
     if let Some(h) = NET.get() {
@@ -183,6 +190,7 @@ pub fn install(ctx: &Install) {
     let _ = NET.set(handle.clone());
     // The registry is thread-local: register on the UI thread. The restore is started later (app.rs, INSTALLERS).
     ctx.app.update(move |_, _| handle.connect());
+    check_server();
 }
 
 #[cfg(test)]
