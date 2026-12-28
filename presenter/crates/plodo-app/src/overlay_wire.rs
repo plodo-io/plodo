@@ -144,6 +144,7 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
         .name("overlay-throttle".into())
         .spawn(move || {
             let mut throttle = Throttle::new(30, DEFAULT_CAP);
+            let mut glowing = true;
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 let (frames, late) = log
@@ -162,8 +163,13 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
                 }
                 let before = throttle.limit();
                 let limit = throttle.observe(frames, late);
-                if limit != before {
-                    handle.update(move |c, _| c.set_limit(limit));
+                let glow = throttle.glow();
+                if limit != before || glow != glowing {
+                    glowing = glow;
+                    handle.update(move |c, _| {
+                        c.set_limit(limit);
+                        c.set_glow_room(glow);
+                    });
                 }
             }
         })

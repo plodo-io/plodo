@@ -52,7 +52,9 @@ struct Glow {
 }
 
 /// Most glows alive at once: a burst of votes must not turn the edge into a solid band.
-const MAX_GLOWS: usize = 12;
+const MAX_GLOWS: usize = 4;
+/// Seconds between the starts of two glows. They are large, see-through layers: many at once make frames late.
+const GLOW_GAP_S: f64 = 0.3;
 /// Length along the edge and depth of a reaction's band in points for a surface of `size`: about the room the emoji
 /// takes as it comes in, not the whole edge.
 fn glow_extent(size: (f32, f32)) -> (f32, f32) {
@@ -99,6 +101,8 @@ pub struct Celebration {
     layout: Layout,
     /// Whether a reaction glows at the screen edge where it enters.
     glow: bool,
+    /// Whether the machine keeps up well enough to draw it (the throttle says).
+    glow_room: bool,
     glows: Vec<Glow>,
     admission: Admission,
     /// Glow images by side and colours: there are few, and making one for every reaction costs more than the reaction.
@@ -119,6 +123,7 @@ impl Celebration {
             reduced: Cell::new(false),
             layout: Layout::default(),
             glow: true,
+            glow_room: true,
             glows: Vec::new(),
             admission: Admission::new(BURST),
             images: HashMap::new(),
@@ -147,6 +152,11 @@ impl Celebration {
     /// Number of live glows.
     pub fn glow_count(&self) -> usize {
         self.glows.len()
+    }
+
+    /// The throttle's word on whether new glows may start. Those on screen fade as they would.
+    pub fn set_glow_room(&mut self, room: bool) {
+        self.glow_room = room;
     }
 
     /// Number of glow images made so far.
@@ -192,7 +202,11 @@ impl Celebration {
                 (p.x, p.y, p.scale, p.opacity, p.rotation)
             })
         };
-        if self.glow && !still {
+        let glow_due = self
+            .glows
+            .last()
+            .is_none_or(|g| t - g.t_spawn >= GLOW_GAP_S);
+        if self.glow && self.glow_room && !still && glow_due {
             let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
             let at = (ex, ey);
             let side = Side::of(at, self.size);

@@ -329,8 +329,18 @@ fn glows_are_few_short_and_gone_without_a_trace() {
         for i in 0..BURST {
             c.spawn(PALETTE[i % PALETTE.len()].id, tx);
         }
-        assert_eq!(c.glow_count(), MAX_GLOWS, "a burst does not pile up glows");
+        assert_eq!(c.glow_count(), 1, "a burst makes one glow, not a pile");
     });
+    let mut most = 0;
+    for _ in 0..90 {
+        rt.update(|c, tx| {
+            c.spawn(PALETTE[0].id, tx);
+        });
+        rt.frame(DT);
+        rt.update(|c, _| assert!(c.glow_count() <= MAX_GLOWS));
+        most += 1;
+    }
+    assert_eq!(most, 90);
     // Mid-glow the opacity is below one and never above the strength the element draws at.
     for _ in 0..30 {
         rt.frame(DT);
@@ -347,6 +357,19 @@ fn glows_are_few_short_and_gone_without_a_trace() {
     }
     rt.update(|c, _| assert_eq!(c.glow_count(), 0, "the glows ended before the emoji did"));
     rt.update(|c, _| assert!(!c.is_empty(), "the emoji still fly"));
+}
+
+#[test]
+fn no_room_means_no_new_glow() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        c.set_glow_room(false);
+        assert!(c.spawn(PALETTE[0].id, tx));
+        assert_eq!(c.glow_count(), 0);
+        c.set_glow_room(true);
+        c.spawn(PALETTE[0].id, tx);
+        assert_eq!(c.glow_count(), 1);
+    });
 }
 
 #[test]

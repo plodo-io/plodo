@@ -23,6 +23,10 @@ pub const CLEAN_SECONDS: u32 = 3;
 /// The limit is multiplied by this (at least one more) after the clean seconds.
 pub const INCREASE: f64 = 1.15;
 
+/// Seconds without the edge glow after frames ran late: it is the dearest thing drawn, so it is the first to go, and it
+/// stays away long enough not to blink.
+pub const GLOW_REST: u32 = 60;
+
 /// Paces new emoji: up to `burst` at once, then `rate` a second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Admission {
@@ -65,6 +69,8 @@ pub struct Throttle {
     max: usize,
     clean: u32,
     bad: u32,
+    /// Seconds the glow still rests.
+    rest: u32,
 }
 
 impl Throttle {
@@ -79,6 +85,7 @@ impl Throttle {
             max,
             clean: 0,
             bad: 0,
+            rest: 0,
         }
     }
 
@@ -86,6 +93,12 @@ impl Throttle {
     #[must_use]
     pub fn limit(&self) -> usize {
         self.limit
+    }
+
+    /// Whether there is room for the edge glow.
+    #[must_use]
+    pub fn glow(&self) -> bool {
+        self.rest == 0
     }
 
     /// Feeds one second of observation: `frames` drawn and `late` of them late. Returns the new limit.
@@ -96,11 +109,13 @@ impl Throttle {
             return self.limit;
         }
         let share = f64::from(late) / f64::from(frames);
+        self.rest = self.rest.saturating_sub(1);
         if share > BAD_SHARE {
             self.clean = 0;
             self.bad += 1;
             if share > HEAVY_SHARE || self.bad >= BAD_SECONDS {
                 self.bad = 0;
+                self.rest = GLOW_REST;
                 self.limit = ((self.limit as f64 * DECREASE) as usize).max(self.min);
             }
         } else {
@@ -178,6 +193,20 @@ mod tests {
             t.observe(60, 1);
         }
         assert_eq!(t.limit(), 400);
+    }
+
+    #[test]
+    fn the_glow_goes_first_and_rests_for_a_minute() {
+        let mut t = Throttle::new(20, 100);
+        assert!(t.glow());
+        t.observe(60, 30);
+        assert!(!t.glow());
+        for _ in 0..GLOW_REST - 1 {
+            t.observe(60, 0);
+            assert!(!t.glow());
+        }
+        t.observe(60, 0);
+        assert!(t.glow());
     }
 
     #[test]
