@@ -38,8 +38,9 @@ pub const APP_ID: &str = "io.plodo.presenter";
 /// The credential service name; the account is the session id.
 const SERVICE: &str = "io.plodo.presenter.session";
 /// The members of the preferences text that plodo-core knows.
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "celebrate",
+    "density",
     "display",
     "glow",
     "install",
@@ -52,9 +53,10 @@ const KEYS: [&str; 11] = [
     "tour_seen",
 ];
 /// The members this module writes, `install` last (see [`write_order`]). `window` belongs to a later task and is left alone.
-const OWNED: [&str; 10] = [
+const OWNED: [&str; 11] = [
     "tour_seen",
     "celebrate",
+    "density",
     "display",
     "glow",
     "layout",
@@ -811,6 +813,44 @@ mod tests {
         let got = read_restored(&dir.files(), store.as_ref(), 0);
         assert!(!got.celebrate, "switched off stays off");
         assert_eq!(got.display, None);
+    }
+
+    /// A setting that is not in the lists works until the app is closed, and nothing else notices.
+    #[test]
+    fn every_member_of_the_preferences_is_read_and_written() {
+        // A field added to `Prefs` does not compile here until it is named, and then has to be in the lists.
+        macro_rules! members {
+            ($($field:ident),*) => {{
+                let Prefs { $($field: _),* } = Prefs::default();
+                [$(stringify!($field)),*]
+            }};
+        }
+        for key in members!(
+            celebrate, pinned, display, layout, glow, density, tour_seen, share, install, session,
+            talk, window
+        ) {
+            assert!(KEYS.contains(&key), "{key} is not read");
+            // `window` belongs to a later task.
+            assert!(
+                key == "window" || OWNED.contains(&key),
+                "{key} is not written"
+            );
+        }
+    }
+
+    #[test]
+    fn the_number_of_reactions_on_screen_survives_a_restart() {
+        let dir = TempDir::new("density");
+        let store: Arc<dyn CredentialStore + Send + Sync> = Arc::new(MemoryStore::new());
+        {
+            let s = saver(&dir, store.clone(), Duration::ZERO);
+            let mut state = State::new();
+            state.density = Density::Calm;
+            s.on_effect(&AppEffect::SavePrefs, &state);
+            s.flush();
+        }
+        let got = read_restored(&dir.files(), store.as_ref(), 0);
+        assert_eq!(got.density, Density::Calm);
     }
 
     #[test]
