@@ -143,7 +143,9 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
     std::thread::Builder::new()
         .name("overlay-throttle".into())
         .spawn(move || {
-            let mut throttle = Throttle::new(30, DEFAULT_CAP);
+            let mut throttle = Throttle::new(60, DEFAULT_CAP);
+            // The frames of the launch are uneven: start as after a pause.
+            throttle.observe(0, 0);
             let mut glowing = true;
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));

@@ -23,9 +23,11 @@ pub const CLEAN_SECONDS: u32 = 3;
 /// The limit is multiplied by this (at least one more) after the clean seconds.
 pub const INCREASE: f64 = 1.15;
 
-/// Seconds without the edge glow after frames ran late: it is the dearest thing drawn, so it is the first to go, and it
-/// stays away long enough not to blink.
-pub const GLOW_REST: u32 = 60;
+/// The edge glow is a large part of how plodo looks, so it goes only when frames have been late this many seconds in a
+/// row, with fewer emoji not helping.
+pub const GLOW_PATIENCE: u32 = 5;
+/// Seconds it then stays away, so that it does not blink.
+pub const GLOW_REST: u32 = 20;
 
 /// Seconds left out after the overlay had nothing to draw: its first frames back are uneven and say nothing about load.
 pub const SETTLE_SECONDS: u32 = 2;
@@ -105,6 +107,8 @@ pub struct Throttle {
     max: usize,
     clean: u32,
     bad: u32,
+    /// Bad seconds in a row, over the steps of the limit.
+    run: u32,
     /// Seconds the glow still rests.
     rest: u32,
     /// Seconds still left out after a pause.
@@ -123,6 +127,7 @@ impl Throttle {
             max,
             clean: 0,
             bad: 0,
+            run: 0,
             rest: 0,
             settle: 0,
         }
@@ -157,13 +162,17 @@ impl Throttle {
         if share > BAD_SHARE {
             self.clean = 0;
             self.bad += 1;
+            self.run += 1;
+            if self.run >= GLOW_PATIENCE {
+                self.rest = GLOW_REST;
+            }
             if share > HEAVY_SHARE || self.bad >= BAD_SECONDS {
                 self.bad = 0;
-                self.rest = GLOW_REST;
                 self.limit = ((self.limit as f64 * DECREASE) as usize).max(self.min);
             }
         } else {
             self.bad = 0;
+            self.run = 0;
             if share <= CLEAN_SHARE {
                 self.clean += 1;
                 if self.clean >= CLEAN_SECONDS {
@@ -240,10 +249,23 @@ mod tests {
     }
 
     #[test]
-    fn the_glow_goes_first_and_rests_for_a_minute() {
-        let mut t = Throttle::new(20, 100);
-        assert!(t.glow());
-        t.observe(60, 30);
+    fn a_short_rough_patch_keeps_the_glow() {
+        let mut t = Throttle::new(60, 100);
+        for _ in 0..3 {
+            for _ in 0..GLOW_PATIENCE - 1 {
+                t.observe(60, 30);
+                assert!(t.glow());
+            }
+            t.observe(60, 0);
+        }
+    }
+
+    #[test]
+    fn lasting_lateness_rests_the_glow_for_a_while() {
+        let mut t = Throttle::new(60, 100);
+        for _ in 0..GLOW_PATIENCE {
+            t.observe(60, 30);
+        }
         assert!(!t.glow());
         for _ in 0..GLOW_REST - 1 {
             t.observe(60, 0);
@@ -259,7 +281,6 @@ mod tests {
         t.observe(0, 0);
         assert_eq!(t.observe(2, 1), 100, "the overlay just appeared");
         assert_eq!(t.observe(30, 20), 100);
-        assert!(t.glow());
         assert_eq!(t.observe(30, 20), 80, "after that it counts");
     }
 
