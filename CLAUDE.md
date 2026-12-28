@@ -61,9 +61,19 @@ Rules:
 - **One primary button per screen**, accent blue. Secondary actions are tinted chips (`lightblue` fill, accent text) or plain
   accent text. The action that ends something is quiet red text at the bottom, never a filled button.
 - **Controls live at the bottom**, under the content they act on. The connection
-  status is a dot, never a coloured pill: its shape as well as its colour says it, and the words are its tooltip and
-  accessible name. Alerts and toasts share one shape (emoji, words, edge glow; red for what went wrong): alerts at the top,
-  staying, toasts in the footer, passing.
+  status is a dot, never a coloured pill (see below).
+- **Alerts and toasts** are one design (owner, 2026-12-28): an emoji that pops in like a reaction, a few words in body text,
+  no box, and an edge glow. Red glow (`danger`) means something went wrong; otherwise the glow takes the emoji's colour.
+  - **Alert: needs the presenter.** At the top of the screen, pushing the content down (never over it), with a glow at the
+    left and right edges three times its height, and a quiet × to put it away. It stays until dismissed or until its cause
+    is gone (a session that cannot be created or ended, has expired or was closed; a lost connection). One at a time.
+  - **Toast: passes by itself.** In the footer, with a glow along the bottom edge; nothing to press, moves nothing. For the
+    answer to a press (copied, thanks: 1.6 s) and for good news that comes by itself (connected again: 4 s).
+  - Anything that may take the presenter a moment to notice is an alert, not a toast. No glow with reduced motion or
+    transparency; the words stay. A change that no input caused asks to be animated (`tx.animated()`).
+- **The connection dot** (footer): solid green when ready or connected, a grey ring while starting or connecting, a red ring
+  with a reconnect button when offline or reconnecting. Shape as well as colour carries it; the words are its tooltip and
+  accessible name, never a visible label.
 - **The screen follows the moment**: before anyone reacts it is the invitation (large code and QR); during the talk the numbers
   lead and the invitation shrinks to a strip; after it, a recap.
 - **Data**: the number is the hero. One blue: the peak at full strength, the other bars softened, nothing as a hairline stub.
