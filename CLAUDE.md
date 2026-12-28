@@ -11,19 +11,14 @@ what you need is in these files, the documents they name, the code and the GitHu
 | `docs/` | Reference: read the one the task touches (table below) | |
 | `artwork/` | The source of the logos. Keep it; never edit the originals | |
 
-| Read | Before you |
-|---|---|
-| `docs/DESIGN.md` | change anything a person sees: colours, layout, components, wording on screen, screenshots, the video |
-| `docs/presenter/REACTIONS.md` | touch the overlay, sampling or what happens under load |
-| `docs/presenter/RELEASING.md` | touch `presenter.yml`, signing, the updater, versions or the store packages |
-| `docs/presenter/STORE-LISTING.md` | touch the store submissions (the listing text is the owner's wording) |
-| `docs/presenter/manual-test-matrix.md` | plan what a person must try by hand before a release |
-| `docs/web/ARCHITECTURE.md` | touch routes, the session object, addresses, environments or `web-deploy.yml` |
-| `docs/web/SECURITY.md` | touch tokens, roles, limits, request handling, or what CI jobs may hold |
-| `docs/web/ANALYTICS.md` | add, change or read a usage event |
-
+Reference under `docs/`, read when the task touches it: `DESIGN.md` (everything a person sees), `presenter/REACTIONS.md`
+(the overlay under load), `presenter/RELEASING.md` (releases, signing, the updater, the stores), `presenter/STORE-LISTING.md`
+(the owner's listing text), `presenter/manual-test-matrix.md`, `web/ARCHITECTURE.md`, `web/SECURITY.md`, `web/ANALYTICS.md`.
 `docs/superpowers/specs/` holds the design specs for usage analytics; where a spec and the code differ, the code and
 `docs/web/ANALYTICS.md` are right. `docs/legal/` holds drafts that are not in effect.
+
+Rules for particular files are in `.claude/rules/` and load when you open such a file; procedures done now and then are
+skills in `.claude/skills/`. When you write a new rule, give it that kind of home, not this file.
 
 ## Status lives in GitHub issues only (owner rule, 2026-12-28)
 - What is open, unverified, chosen without the owner or waiting is an issue (`gh issue list`). Do not add status files or status
@@ -39,6 +34,12 @@ So are its issues and pull requests. Keep out of them: capacity figures and load
 shows, open weaknesses and untested areas of the service, edge and spending settings, account state, cost and legal reasoning,
 personal data and local paths. Keep those privately (`.strategy/`, git-ignored) and ask the owner when in doubt.
 
+## Never, in any session
+- **Signing and store credentials** never go into a CI job that runs cargo, npm or rune code, and the jobs that hold them
+  never run such code (`.claude/rules/release-pipeline.md`).
+- **Publishing, deploying, approving a run, submitting to a store, and setting a secret or a variable are the owner's.**
+  Explain the step; do not take it. Nothing is tagged by hand, and nothing is deployed during a talk.
+
 ## How to work (owner rules)
 - Work on a branch and a pull request unless the owner says to work directly on `master`.
 - Do not invent product wording or layout numbers without saying so.
@@ -48,10 +49,8 @@ personal data and local paths. Keep those privately (`.strategy/`, git-ignored) 
 - The repository `plodo-io/plodo` was archived and unarchived by the owner on 2026-12-20; ask before changing that.
 
 ## Visual identity (CVI)
-The site and the app look like one product, in light and in dark: Medium Blue (`#0000cd`) on white; in dark a navy site and a
-neutral grey app. The colour table, the rules and the layout and component rules of the app are in **`docs/DESIGN.md`**. They
-are owner decisions: read that file before changing anything that is seen, change a colour in the site and the app together
-or not at all, and update its table.
+The site and the app look like one product, in light and in dark. The colour table and the layout and component rules are
+owner decisions and live in **`docs/DESIGN.md`**: read it before changing anything that is seen.
 
 ## The local inner loop is sacred (firm owner rule, 2026-12-27)
 Edit, check, repeat must stay as short and fast as possible. **CI is allowed to be slower; your machine is not.**
@@ -78,19 +77,16 @@ request, and only last on `master`. This is about how you work and what you tell
 # from the repository root
 (cd presenter && cargo fmt && cargo test -p <crate> && cargo clippy -p <crate>)   # the crates you changed
 (cd web && npm run typecheck && npx vitest run test/worker/<file>.test.ts)        # more in web/CLAUDE.md
-# after a change to a workflow or a script:
-SHELLCHECK_OPTS=--severity=error actionlint -ignore 'unexpected key "cache-mode"'
-shellcheck --severity=warning presenter/ci/*.sh web/scripts/*.sh .githooks/*
-(cd presenter && cargo test -p xtask)    # runs ci/plan.sh and checks the rules of presenter.yml
 ```
-`actionlint`, `shellcheck` and `cargo deny` may not be installed: install them, or skip and say so.
-A change to how releases are built, signed or published: have an independent review (a fresh agent).
+- Workflows and scripts have their own checks: `.claude/rules/release-pipeline.md`. A tool that is not installed: install
+  it, or skip and say so.
+- A change to how releases are built, signed or published: have an independent review (a fresh agent).
 
 **After something was found late** (on `master`, by the owner, or by a review that a test could have replaced): fix it, then add the
 check that would have caught it earlier: a test, a lint, a CI job, or a rule here.
 
 **CI itself:** logic lives in scripts (`presenter/ci/plan.sh`, `presenter/ci/build-mac.sh`), not inline in workflow YAML, so it
-can be tested. The workflows are `presenter.yml`, `web-ci.yml`, `web-deploy.yml` and `sonar.yml`.
+can be tested.
 
 ## Licensing (owner decision, 2026-12-23)
 Code is AGPL-3.0-or-later (a major, well-known licence, on purpose), with contributions under `CLA.md` so it can be dual

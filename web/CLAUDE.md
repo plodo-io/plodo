@@ -22,14 +22,8 @@ npm run notices     # after a change to the runtime dependencies; CI fails if pu
   the owner's approval. A deploy, and a `wrangler secret` command, can cut open streams: never during a talk.
 - **The site ships before the app that needs it** (`../docs/web/ARCHITECTURE.md`, "Release order"). The old `#/` addresses are
   still forwarded; the forwarding stays until the owner removes it.
-- **Security** (`../docs/web/SECURITY.md`): a role is checked after authentication and before anything else is read from the
-  request; reading a session that does not exist must create nothing; creating, joining, voting, the stream and events are rate limited. The tests named
-  `contract-*.test.ts` hold these: add to them when you add a route.
-- **Usage events** (`../docs/web/ANALYTICS.md`): every value taken from a request is from a fixed set or a strict pattern, else
-  it is left out. Never a session code, an audience id, a full URL or anything typed. A new event or property goes into that
-  file's table; check it against the privacy policy (`src/client/views/PrivacyPolicy.vue`). The app's events are listed in
-  `test/fixtures/app-events.json`, which a test in `plodo-core` writes (`PLODO_WRITE_FIXTURES=1 cargo test -p plodo-core`)
-  and the Worker's tests read.
+- Security rules and the rules for usage events load with the Worker's files (`../.claude/rules/web-worker.md`). To add or
+  change a usage event: skill `add-usage-event`.
 - `test/worker/collector.test.ts` reads the release's file names from `../docs/presenter/RELEASING.md`: a change to that
   table, or to the names, shows up here.
 - The look of the site (colours, fonts, logos) is decided in `../docs/DESIGN.md`; the tokens are in

@@ -61,4 +61,4 @@ Rune cannot cap an overlay's frame rate, so this is the only lever under load.
 
 ## Checking it
 `cargo test -p plodo-core throttle` holds the sampling rules. To watch it, run the app against the stub, which sends
-reactions at the rate given: `cargo run -p plodo-mock -- --demo-votes 50` (`presenter/CLAUDE.md`, *Commands*).
+reactions at the rate given: `cargo run -p plodo-mock -- --demo-votes 50` (`presenter/CLAUDE.md`, *Commands*; more in the skill `run-presenter-app`).
