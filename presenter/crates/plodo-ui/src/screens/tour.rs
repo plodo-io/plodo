@@ -7,16 +7,17 @@ use plodo_core::app::strings as st;
 use plodo_core::app::tour::{Page, Tour, pages};
 use plodo_core::app::{Intent, Link, State};
 use plodo_core::emoji::PALETTE;
+use rune::tok::TextStyle;
 use rune::{Color, El, Spring, SpringPair, Transition, col, el, row, text};
 
 use super::{Dispatch, Seg, flow, go};
 use crate::components::button::{PillVariant, pill_button};
-use crate::components::emoji::emoji;
+use crate::components::emoji::{decoration, emoji};
 use crate::components::icon::{Icons, icon, tray_mark};
 use crate::components::list::grouped;
 use crate::components::tabs;
 use crate::fonts::{self, Role};
-use crate::theme::{T, rem};
+use crate::theme::{LINE_HEIGHT_BODY, LINE_HEIGHT_TITLE, T, rem};
 
 /// Seconds after a page arrives before its parts follow, and between one part and the next.
 const FIRST_S: f32 = 0.12;
@@ -41,6 +42,12 @@ const BACK_SLOT: f32 = rem(2.25);
 /// The picture of the menu bar or the taskbar.
 const BAR_W: f32 = 300.0;
 const BAR_H: f32 = 136.0;
+/// The emoji over the question: which, and how large (the mockup the owner approved).
+const QUESTION_EMOJI: [(&str, f32); 3] = [
+    ("\u{1F44F}", 30.0),
+    ("\u{1F64C}", 58.0),
+    ("\u{2764}\u{FE0F}", 30.0),
+];
 
 fn spring(duration: f32, bounce: f32) -> SpringPair {
     let s = Spring::new(duration, bounce);
@@ -313,6 +320,8 @@ fn answers(dispatch: Dispatch) -> El {
         chip(key, label)
             .role("button")
             .help(tooltip)
+            // Low enough to stay clear of where "Next" was.
+            .py(rem(0.5))
             .grow(1.0)
             .flex_basis(0.0)
             .justify_center()
@@ -334,6 +343,91 @@ fn answers(dispatch: Dispatch) -> El {
             st::QUESTION_YES_TOOLTIP,
             true,
         ))
+}
+
+/// Body text a size down, for the rows and the footnote of the question.
+fn small(size: f32) -> TextStyle {
+    let mut style = fonts::style(Role::Body);
+    style.size = size;
+    style.lh(size * LINE_HEIGHT_BODY)
+}
+
+/// Size of the question's title: it fits on one line, which the guide's titles need not.
+const QUESTION_TITLE_PX: f32 = rem(1.7);
+
+/// The question about usage data. To be read, not skimmed: its words have the body colour, not the guide's muted one, and the
+/// footnote the lightest grey that is still easy to read on the window.
+fn question(dispatch: Dispatch) -> El {
+    let hands = row()
+        .key("question-emoji")
+        .items_center()
+        .justify_center()
+        .gap(rem(1.25))
+        .a11y_hidden()
+        .children(
+            QUESTION_EMOJI
+                .into_iter()
+                .filter_map(|(id, size)| decoration(id, size)),
+        );
+    let mut heading = fonts::style(Role::Title);
+    heading.size = QUESTION_TITLE_PX;
+    let heading = heading.lh(QUESTION_TITLE_PX * LINE_HEIGHT_TITLE);
+    let rows = st::QUESTION_ROWS
+        .into_iter()
+        .enumerate()
+        .map(|(i, (picture, words))| {
+            row()
+                .key(format!("question-row{i}"))
+                .w_full()
+                .items_center()
+                .gap(rem(0.75))
+                .px(rem(1.0))
+                .py(rem(0.75))
+                .children(decoration(picture, 20.0))
+                .child(
+                    text(words)
+                        .font(small(rem(0.88)))
+                        .color(T.colors.text.color())
+                        .wrap()
+                        .grow(1.0)
+                        .min_w(0.0),
+                )
+        })
+        .collect();
+    let footnote = text(st::QUESTION_FOOTNOTE)
+        .key("question-footnote")
+        .font(small(rem(0.82)))
+        .color(T.colors.placeholder.color())
+        .wrap()
+        .align(rune::Align::Center)
+        .w_full();
+    let policy = flow(
+        "question-links",
+        &[Seg::Link(
+            "question-privacy",
+            st::SETTINGS_PRIVACY_LINK,
+            Link::Privacy,
+        )],
+        small(rem(0.88)),
+        T.colors.muted.color(),
+        T.colors.secondary.color(),
+        true,
+        dispatch,
+    );
+    col()
+        .w_full()
+        .items_center()
+        .gap(rem(1.4))
+        .child(rise(hands, 0.0))
+        .child(
+            col()
+                .w_full()
+                .gap(rem(0.6))
+                .child(title(st::QUESTION_TITLE, 0.0).font(heading))
+                .child(words(st::QUESTION_LEAD, FIRST_S).color(T.colors.text.color())),
+        )
+        .child(rise(grouped("question-rows", rows), FIRST_S + STEP_S))
+        .child(col().w_full().gap(rem(0.4)).child(footnote).child(policy))
 }
 
 fn page(which: Page, dispatch: Dispatch) -> El {
@@ -361,23 +455,7 @@ fn page(which: Page, dispatch: Dispatch) -> El {
             .child(title(st::TOUR_SUPPORT_TITLE, FIRST_S + STEP_S))
             .child(words(st::TOUR_SUPPORT_TEXT, FIRST_S + 2.0 * STEP_S))
             .child(rise(support_chip(dispatch), FIRST_S + 3.0 * STEP_S)),
-        Page::Question => c
-            .child(title(st::QUESTION_TITLE, 0.0))
-            // To be read, not skimmed: the body colour, not the guide's muted one.
-            .child(words(st::QUESTION_TEXT, FIRST_S).color(T.colors.text.color()))
-            .child(flow(
-                "question-links",
-                &[Seg::Link(
-                    "question-privacy",
-                    st::SETTINGS_PRIVACY_LINK,
-                    Link::Privacy,
-                )],
-                fonts::style(Role::Body),
-                T.colors.muted.color(),
-                T.colors.secondary.color(),
-                true,
-                dispatch,
-            )),
+        Page::Question => question(dispatch),
     }
 }
 
@@ -441,10 +519,15 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .justify_center()
         .items_center()
         .px(rem(1.75))
         .clip_x();
+    // The question hangs from the top, which keeps its link clear of where "Next" was.
+    middle = if asking {
+        middle.pt(rem(1.25))
+    } else {
+        middle.justify_center()
+    };
     if t.revealed {
         let from = if t.backwards { -PAGE_SLIDE } else { PAGE_SLIDE };
         middle = middle.child(
@@ -517,10 +600,8 @@ pub fn view(s: &State, t: Tour, dispatch: Dispatch) -> El {
         .px(rem(1.75))
         .pb(rem(0.9));
     let foot = if asking {
-        // Above where the guide's button and "Back" were: a double-click on "Next" must not answer.
-        let next = T.control.height(fonts::style(Role::ButtonLarge).size);
+        // Where "Back" was, clear of the guide's button above it: a double-click on "Next" must not answer.
         foot.child(answers(dispatch))
-            .child(row().h(next + FOOT_GAP + BACK_SLOT))
     } else {
         foot.child(dots).child(next).child(back)
     };

@@ -14,7 +14,7 @@ pub enum Page {
     Where,
     /// The ask for support. Left out where the build may not show it.
     Support,
-    /// "Help improve plodo?": after the guide, until it is answered.
+    /// "Help make plodo better?": after the guide, until it is answered.
     Question,
 }
 

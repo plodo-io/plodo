@@ -1721,6 +1721,31 @@ fn the_install_id_is_kept_only_with_a_yes() {
     assert_eq!(s.install_id(), None, "a new yes needs a new one");
 }
 
+#[test]
+fn only_a_yes_to_the_question_is_thanked() {
+    let asked = || {
+        let mut s = new_installation();
+        apply(&mut s, Intent::SkipTour);
+        assert!(s.asking());
+        s
+    };
+    let mut s = asked();
+    apply(&mut s, Intent::AnswerShare(true));
+    assert_eq!(s.copied().map(|c| c.0), Some(Copied::Thanks));
+    apply(&mut s, Intent::CopyExpired);
+    // A second press while the question leaves is no answer, so no thanks either.
+    apply(&mut s, Intent::AnswerShare(true));
+    assert_eq!(s.copied(), None);
+    for no in [Intent::AnswerShare(false), Intent::EndTour] {
+        let mut s = asked();
+        apply(&mut s, no);
+        assert_eq!((s.share, s.copied()), (Share::No, None));
+    }
+    let mut s = started(Share::No);
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!((s.share, s.copied()), (Share::Yes, None), "the switch");
+}
+
 /// A crash, or a hand edit, can part the answer from its ID. Whatever is in doubt is a no, and is put right on disk.
 #[test]
 fn an_answer_and_an_id_that_do_not_match_are_a_no() {

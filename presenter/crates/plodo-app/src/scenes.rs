@@ -37,6 +37,7 @@ pub const SCENES: &[Scene] = &[
     ("tour-3", tour_3),
     ("tour-4", tour_4),
     ("question", question),
+    ("question-thanks", question_thanks),
     ("settings-sharing", settings_sharing),
 ];
 
@@ -89,12 +90,18 @@ fn tour_4(s: &mut State) {
     tour_at(s, 3);
 }
 
-/// "Help improve plodo?", as a new installation gets it after the guide.
+/// "Help make plodo better?", as a new installation gets it after the guide.
 fn question(s: &mut State) {
     reset(s);
     apply(s, Intent::Restore(Restored::default()));
     apply(s, Intent::RevealTour);
     apply(s, Intent::SkipTour);
+}
+
+/// Right after a yes to the question.
+fn question_thanks(s: &mut State) {
+    question(s);
+    apply(s, Intent::AnswerShare(true));
 }
 
 /// The settings of someone who shares usage data, with a made-up ID.
@@ -321,6 +328,7 @@ mod tests {
         assert!(pose("settings-all-sides").prefs_known());
         assert!(pose("overlay-burst").celebrate);
         assert!(pose("question").asking());
+        assert!(pose("question-thanks").copied().is_some());
     }
 
     /// The store screenshots are rendered from these scenes: what the build left out must stay out.

@@ -9,7 +9,8 @@ The notices of the Rust dependencies are in `THIRD_PARTY_LICENSES.txt`, which `c
 
 ## Twemoji graphics
 
-- **Used:** eight emoji as SVG (`assets/twemoji/svg/`: 1f44d, 2764, 1f44f, 1f389, 1f602, 1f92f, 1f914, 1f44e),
+- **Used:** twelve emoji as SVG (`assets/twemoji/svg/`: 1f44d, 2764, 1f44f, 1f389, 1f602, 1f92f, 1f914, 1f44e, 1f64c, 1f4ca,
+  1f3b2, 1f512),
   and PNG files of 144x144 pixels rendered from them by `cargo xtask assets --render`
   (`assets/twemoji/png144/`). The PNG files are a derivative of the SVG files (rasterised, not otherwise changed).
 - **Licence:** Creative Commons Attribution 4.0 International (CC-BY-4.0): `assets/licenses/Twemoji-CC-BY-4.0.txt`.

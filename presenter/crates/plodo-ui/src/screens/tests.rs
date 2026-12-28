@@ -545,7 +545,7 @@ fn settings_shows_the_install_id_only_while_sharing() {
         assert!(shows(&rt, "Installation ID") && shows(&rt, INSTALL));
         // Whole, on one line, inside its card, under the switch and above the policy.
         let id = info(&rt, "settings-install-id").unwrap().rect;
-        let card = info(&rt, "settings-about-group").unwrap().rect;
+        let card = info(&rt, "settings-privacy-group").unwrap().rect;
         assert!(id[0] >= card[0] && id[0] + id[2] <= card[0] + card[2]);
         assert!(id[3] < 24.0, "one line: {id:?}");
         let top = |key: &str| info(&rt, key).unwrap().rect[1];
@@ -569,6 +569,48 @@ fn settings_shows_the_install_id_only_while_sharing() {
         s.share = share;
         let rt = runtime(s, SIZES[0]);
         assert!(!shows(&rt, "Installation ID") && !shows(&rt, INSTALL));
+    }
+}
+
+#[test]
+fn settings_groups_are_in_order_and_hold_their_rows() {
+    for size in SIZES {
+        let rt = runtime(sharing_settings(), size);
+        let rect = |key: &str| info(&rt, key).unwrap_or_else(|| panic!("{key}")).rect;
+        let inside = |key: &str, card: &str| {
+            let (r, c) = (rect(key), rect(card));
+            assert!(
+                r[1] >= c[1] && r[1] + r[3] <= c[1] + c[3],
+                "{key} in {card}"
+            );
+        };
+        for key in ["settings-share", "settings-link-privacy"] {
+            inside(key, "settings-privacy-group");
+        }
+        for key in ["settings-tour", "settings-issue", "settings-link-support"] {
+            inside(key, "settings-about-group");
+        }
+        let order = [
+            "settings-celebration",
+            "settings-h-privacy",
+            "settings-privacy-group",
+            "settings-h-about",
+            "settings-about-group",
+            "settings-links",
+        ];
+        for pair in order.windows(2) {
+            let (a, b) = (rect(pair[0]), rect(pair[1]));
+            assert!(a[1] + a[3] <= b[1], "{pair:?}: {a:?}, {b:?}");
+        }
+        // One line, with names assistive technology can read.
+        for (key, name) in [
+            ("settings-link-github", "Source code"),
+            ("settings-link-licenses", "Licences"),
+        ] {
+            assert_eq!(rect(key)[1], rect("settings-link-github")[1]);
+            let link = info(&rt, key).unwrap();
+            assert_eq!(link.accessible_name.as_deref(), Some(name));
+        }
     }
 }
 
@@ -777,13 +819,15 @@ fn the_question_is_answered_only_on_purpose() {
 fn the_question_has_the_agreed_words() {
     let rt = runtime(tour(4), SIZES[0]);
     for words in [
-        "Help improve plodo?",
-        "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, \
-         which is also linked to the sessions you start and their statistics. No names, session codes or anything you \
-         type. The data is stored in the EU by PostHog, and you can switch this off in Settings.",
+        "Help make plodo better?",
+        "Tell us which features help in a talk, and what breaks. That's how we pick what to fix next.",
+        "Features you use, errors, app and system version",
+        "A random ID for this installation, linked to the sessions you start and their statistics",
+        "Never names, session codes or anything you type",
+        "Stored in the EU by PostHog. Change your mind any time in Settings.",
         "Privacy policy",
         "No, thanks",
-        "Share usage data",
+        "Yes, share",
     ] {
         assert!(shows(&rt, words), "{words}");
     }
@@ -799,6 +843,8 @@ fn the_question_has_the_agreed_words() {
 fn the_question_fits_both_window_sizes() {
     for size in SIZES {
         let rt = runtime(tour(4), size);
+        let title = info(&rt, "tour-title").unwrap().rect;
+        assert!(title[3] < 40.0, "the title on one line: {title:?}");
         let page = info(&rt, "tour-page4").unwrap().rect;
         let top = info(&rt, "tour-top").unwrap().rect;
         let foot = info(&rt, "tour-foot").unwrap().rect;
@@ -815,7 +861,7 @@ fn the_question_has_two_equal_answers_that_both_work() {
     for size in SIZES {
         for (key, share) in [("question-no", Share::No), ("question-yes", Share::Yes)] {
             let mut rt = runtime(tour(4), size);
-            assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_TEXT));
+            assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_LEAD));
             for gone in ["tour-next", "tour-skip", "tour-back", "tour-dots"] {
                 assert!(!has(&rt, gone), "{gone}");
             }
@@ -850,6 +896,7 @@ fn the_question_has_two_equal_answers_that_both_work() {
             click(&mut rt, key);
             assert_eq!(rt.state.share, share);
             assert!(has(&rt, "setup-start"));
+            assert_eq!(shows(&rt, st::THANKS), share == Share::Yes);
         }
     }
 }
@@ -887,7 +934,9 @@ fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
                 }
                 rt.settle_all();
                 rt.frame(1.0 / 60.0);
-                for answer in ["question-no", "question-yes"] {
+                // Nor may it open the policy.
+                assert_eq!(rt.take_url_requests().len(), 0, "{key} at {size:?}");
+                for answer in ["question-no", "question-yes", "question-privacy"] {
                     let r = info(&rt, answer).unwrap().rect;
                     let clear = r[1] + r[3] + 8.0 <= was[1] || r[1] >= was[1] + was[3] + 8.0;
                     assert!(clear, "{answer} {r:?} is too near {key} {was:?}");

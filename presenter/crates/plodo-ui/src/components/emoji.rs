@@ -1,4 +1,4 @@
-//! Twemoji for the eight palette emoji (bundled PNG, decoded once).
+//! Twemoji for the eight palette emoji and the few others the screens draw (bundled PNG, decoded once).
 
 use std::sync::OnceLock;
 
@@ -6,8 +6,11 @@ use plodo_core::emoji::PALETTE;
 use rune::tok::TextStyle;
 use rune::{El, Image, ImageCache, Pixels, el, text};
 
-/// The eight palette bitmaps (144 px), in `PALETTE` order.
-static PNGS: [&[u8]; 8] = [
+/// Emoji the screens draw that are no reactions: nobody can pick them.
+const EXTRA: [&str; 4] = ["\u{1F64C}", "\u{1F4CA}", "\u{1F3B2}", "\u{1F512}"];
+
+/// The bitmaps (144 px): the palette in `PALETTE` order, then `EXTRA`.
+static PNGS: [&[u8]; PALETTE.len() + EXTRA.len()] = [
     include_bytes!("../../../../assets/twemoji/png144/1f44d.png"),
     include_bytes!("../../../../assets/twemoji/png144/2764.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f44f.png"),
@@ -16,6 +19,10 @@ static PNGS: [&[u8]; 8] = [
     include_bytes!("../../../../assets/twemoji/png144/1f92f.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f914.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f44e.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f64c.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f4ca.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f3b2.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f512.png"),
 ];
 
 /// Decoded bitmaps, made once. The `ImageCache` is kept alive next to the images it decoded.
@@ -31,7 +38,7 @@ fn decoded() -> &'static Decoded {
         let cache = ImageCache::new(std::sync::Arc::new(|| {}));
         let images: Vec<Image> = PNGS.iter().map(|b| cache.load(*b)).collect();
         for image in &images {
-            // Eight 144 px PNG files: a few milliseconds, once per process.
+            // Twelve 144 px PNG files: a few milliseconds, once per process.
             let _ = image.wait();
         }
         Decoded {
@@ -76,13 +83,27 @@ fn native_glyph(id: &str, size_px: f32) -> El {
 /// The palette emoji `id` (the option id as the vote carries it) drawn `size_px` square; `None` for an unknown id.
 pub fn emoji(id: &str, size_px: f32) -> Option<El> {
     let i = index_of(id)?;
-    let base = if native() {
+    Some(drawn(id, i, size_px).role("img").label(PALETTE[i].name))
+}
+
+/// An emoji as decoration, `size_px` square and silent to assistive technology: one of the palette or of `EXTRA`; `None`
+/// for any other.
+pub fn decoration(id: &str, size_px: f32) -> Option<El> {
+    let i = index_of(id).or_else(|| {
+        let extra = EXTRA.iter().position(|e| *e == id)?;
+        Some(PALETTE.len() + extra)
+    })?;
+    Some(drawn(id, i, size_px).a11y_hidden())
+}
+
+/// The emoji `id`, whose bitmap is number `i`.
+fn drawn(id: &str, i: usize, size_px: f32) -> El {
+    if native() {
         native_glyph(id, size_px)
     } else {
         el().size(size_px, size_px)
             .pixels(decoded().images[i].pixels())
-    };
-    Some(base.role("img").label(PALETTE[i].name))
+    }
 }
 
 /// The decoded 144 px bitmap of palette emoji `id` (shared, the same object on every call); `None` for an unknown id.
@@ -128,6 +149,17 @@ mod tests {
                 Some(e.name)
             );
         }
+    }
+
+    #[test]
+    fn decoration_draws_the_palette_and_the_extra_emoji() {
+        for id in PALETTE.iter().map(|e| e.id).chain(EXTRA) {
+            assert!(decoration(id, 20.0).is_some(), "{id}");
+        }
+        assert!(decoration("\u{1F680}", 20.0).is_none());
+        // The extra ones are no reactions.
+        assert!(EXTRA.iter().all(|id| emoji(id, 20.0).is_none()));
+        assert_eq!(decoded().images.len(), PALETTE.len() + EXTRA.len());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use rune::tok::TextStyle;
 use rune::{Color, Cx, El, LiveRegion, ScrollSpec, Transition, Tx, col, el, row, text};
 
 use crate::components::button::outlined_button;
+use crate::components::emoji::decoration;
 use crate::components::footer::{self, footer};
 use crate::components::glass;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
@@ -229,14 +230,19 @@ pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
     (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
 }
 
-/// The small pill that says what went to the clipboard: it slides up above the footer and fades away again.
+/// The small pill that says what went to the clipboard, or thanks: it slides up above the footer and fades away again.
 fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
     let words = match what {
         Copied::Code => strings::COPIED_CODE,
         Copied::Qr => strings::COPIED_QR,
         Copied::Recap => strings::COPIED_RECAP,
         Copied::InstallId => strings::COPIED_INSTALL_ID,
+        Copied::Thanks => strings::THANKS,
     };
+    // Drawn, not written: on Linux there may be no emoji font.
+    let emoji = (what == Copied::Thanks)
+        .then(|| decoration(strings::THANKS_EMOJI, rem(1.0)))
+        .flatten();
     row()
         .key("copied-layer")
         .pin(Some(0.0), None, Some(0.0), Some(bottom))
@@ -248,6 +254,8 @@ fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
                 .key(format!("copied{n}"))
                 .px(rem(1.0))
                 .py(rem(0.375))
+                .gap(rem(0.4))
+                .items_center()
                 .radius(T.radius.pill)
                 .fill(T.colors.success.color())
                 .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
@@ -257,7 +265,8 @@ fn copied_notice(what: Copied, n: u32, bottom: f32) -> El {
                         .font(fonts::style(Role::Body))
                         .color(Color::WHITE)
                         .nowrap(),
-                ),
+                )
+                .children(emoji),
         )
 }
 

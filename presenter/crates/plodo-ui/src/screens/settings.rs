@@ -1,10 +1,10 @@
-//! Settings screen: the celebration, and a short list of links about plodo.
+//! Settings screen: the celebration, privacy, and a short list about plodo.
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, Link, Share, State};
 use rune::{Cx, El, Tx, col, row, text};
 
-use super::{Dispatch, body, display_select, go};
+use super::{Dispatch, Seg, body, display_select, flow, go};
 use crate::components::icon::{Icons, icon};
 use crate::components::layout_picker::layout_picker;
 use crate::components::list::{grouped, list_block, list_row, section_header};
@@ -14,10 +14,6 @@ use crate::theme::{T, rem};
 
 /// Glyph of the "Open issue" button: the button's own font size (a Font Awesome glyph is as big as the text around it).
 const ICON_PX: f32 = rem(1.0);
-
-/// The row about licences: the attributions and licence texts of everything the app contains are in the linked file
-/// (`cargo xtask notices`; also printed by `plodo --licenses`).
-pub const CREDITS_LICENSES: &str = "Credits and open-source licences";
 
 /// A row that opens `link` in the browser.
 fn link_row(key: &str, label: &str, link: Link, dispatch: Dispatch) -> El {
@@ -106,57 +102,6 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             list_row(body(st::SETTINGS_GLOW_LABEL), glow),
         ],
     );
-    let mut rows = vec![
-        link_row(
-            "settings-issue",
-            st::SETTINGS_ISSUE_BUTTON,
-            Link::Issue,
-            dispatch,
-        ),
-        link_row(
-            "settings-link-github",
-            st::SETTINGS_INVOLVED_LINK,
-            Link::Source,
-            dispatch,
-        ),
-        link_row(
-            "settings-link-licenses",
-            CREDITS_LICENSES,
-            Link::Licences,
-            dispatch,
-        ),
-        link_row(
-            "settings-link-privacy",
-            st::SETTINGS_PRIVACY_LINK,
-            Link::Privacy,
-            dispatch,
-        ),
-    ];
-    if s.support_link {
-        rows.insert(
-            2,
-            link_row(
-                "settings-link-support",
-                st::SETUP_FOOTER_SUPPORT_LINK,
-                Link::Support,
-                dispatch,
-            ),
-        );
-    }
-    let tour = list_row(
-        body(st::SETTINGS_TOUR_ROW),
-        icon(Icons::Question, ICON_PX, T.colors.muted.color()),
-    )
-    .key("settings-tour")
-    .role("button")
-    .label(st::SETTINGS_TOUR_ROW)
-    .help(st::SETTINGS_TOUR_TOOLTIP)
-    .focusable(true)
-    .press_on_return()
-    .focus_ring(2.0, -2.0, T.colors.focus_ring.color())
-    .on_press(go(dispatch, Intent::ShowTour));
-    rows.insert(0, tour);
-    // Last but one: right above the policy that explains it.
     let share = switch(
         "settings-share",
         cx,
@@ -169,14 +114,68 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             dispatch(state, Intent::SetShare(on), tx);
         },
     );
-    rows.insert(
-        rows.len() - 1,
-        list_row(body(st::SETTINGS_SHARE_LABEL), share),
-    );
-    if let Some(id) = s.install_id() {
-        rows.insert(rows.len() - 1, install_row(id, dispatch));
+    let mut rows = vec![list_row(body(st::SETTINGS_SHARE_LABEL), share)];
+    rows.extend(s.install_id().map(|id| install_row(id, dispatch)));
+    rows.push(link_row(
+        "settings-link-privacy",
+        st::SETTINGS_PRIVACY_LINK,
+        Link::Privacy,
+        dispatch,
+    ));
+    let privacy = grouped("settings-privacy-group", rows);
+    let tour = list_row(
+        body(st::SETTINGS_TOUR_ROW),
+        icon(Icons::Question, ICON_PX, T.colors.muted.color()),
+    )
+    .key("settings-tour")
+    .role("button")
+    .label(st::SETTINGS_TOUR_ROW)
+    .help(st::SETTINGS_TOUR_TOOLTIP)
+    .focusable(true)
+    .press_on_return()
+    .focus_ring(2.0, -2.0, T.colors.focus_ring.color())
+    .on_press(go(dispatch, Intent::ShowTour));
+    let mut rows = vec![
+        tour,
+        link_row(
+            "settings-issue",
+            st::SETTINGS_ISSUE_BUTTON,
+            Link::Issue,
+            dispatch,
+        ),
+    ];
+    if s.support_link {
+        rows.push(link_row(
+            "settings-link-support",
+            st::SETUP_FOOTER_SUPPORT_LINK,
+            Link::Support,
+            dispatch,
+        ));
     }
     let about = grouped("settings-about-group", rows);
+    // The licences: the attributions and licence texts of everything the app contains are in the linked file
+    // (`cargo xtask notices`; also printed by `plodo --licenses`).
+    let links = flow(
+        "settings-links",
+        &[
+            Seg::Link(
+                "settings-link-github",
+                st::SETTINGS_INVOLVED_LINK,
+                Link::Source,
+            ),
+            Seg::Words("\u{B7}"),
+            Seg::Link(
+                "settings-link-licenses",
+                st::SETTINGS_LICENCES_LINK,
+                Link::Licences,
+            ),
+        ],
+        fonts::style(Role::Tag),
+        T.colors.muted.color(),
+        T.colors.secondary.color(),
+        false,
+        dispatch,
+    );
     col()
         .key("settings")
         .w_full()
@@ -185,6 +184,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             st::SETTINGS_CELEBRATION_TITLE,
         ))
         .child(celebration)
+        .child(section_header(
+            "settings-h-privacy",
+            st::SETTINGS_PRIVACY_TITLE,
+        ))
+        .child(privacy)
         .child(section_header("settings-h-about", st::SETTINGS_ABOUT_TITLE))
         .child(about)
         .child(
@@ -197,4 +201,5 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .px(rem(1.0))
                 .pt(rem(0.6)),
         )
+        .child(links.px(rem(1.0)).pt(rem(0.4)))
 }
