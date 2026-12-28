@@ -74,6 +74,13 @@ fn text_of(rt: &Runtime<State>, key: &str) -> Option<String> {
     info(rt, key).and_then(|e| e.text)
 }
 
+/// What the status dot says to a screen reader and in its tooltip.
+fn status(rt: &Runtime<State>) -> String {
+    info(rt, "pill")
+        .and_then(|e| e.accessible_name)
+        .unwrap_or_default()
+}
+
 /// Every text on screen.
 fn texts(rt: &Runtime<State>) -> Vec<String> {
     rt.elements()
@@ -275,7 +282,7 @@ fn flow_session_with_fake_net() {
     assert!(net_cmds(&fakes).contains(&NetCmd::Connect));
     assert!(fakes.saving.borrow().contains(&AppEffect::SaveSession));
     answer(&mut rt, Event::StreamOpened);
-    assert!(shows(&rt, "Connected"));
+    assert_eq!(status(&rt), "Connected");
     // Votes raise the counters; before the first one there are none to show.
     assert!(!has(&rt, "session-card0"));
     vote(&mut rt, 0);
@@ -411,11 +418,7 @@ fn flow_reconnect() {
     // The stream drops: the pill counts down and the button appears.
     answer(&mut rt, Event::StreamEnded { jitter: 0.5 });
     assert!(matches!(rt.state.pill(), Pill::Reconnecting { .. }));
-    assert!(
-        texts(&rt).iter().any(|t| t.starts_with("Reconnecting")),
-        "{:?}",
-        texts(&rt)
-    );
+    assert!(status(&rt).starts_with("Reconnecting"), "{}", status(&rt));
     assert!(has(&rt, "pill-reconnect"), "the Reconnect button is there");
     let before = connects(&fakes);
     click(&mut rt, "pill-reconnect");
@@ -600,7 +603,7 @@ fn flow_against_the_stub() {
     pump(&mut rt, "the pill reaches Connected", &|rt| {
         rt.state.route == Route::Session && rt.state.pill() == Pill::Connected
     });
-    assert!(shows(&rt, "Connected"));
+    assert_eq!(status(&rt), "Connected");
     let session_id = rt.state.session().unwrap().id.clone();
     assert!(shows(&rt, &session_id), "the id is in the tab");
     // Three audience members vote through the stub's REST API: two for the first option, one for the second.

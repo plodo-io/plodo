@@ -197,14 +197,20 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
         .w_full()
         .live_region(LiveRegion::Assertive);
     if let Some(n) = s.notice() {
-        live = live.child(
+        // Room under it, so that the screen's first card does not crowd the words. The glow goes by the line, not by this.
+        live = live.pb(rem(1.0)).child(
             row()
+                .key("notice-line")
                 .w_full()
                 .items_center()
                 .gap(rem(0.6))
                 .px(rem(1.0))
-                .pt(rem(0.5))
-                .children(decoration(strings::NOTICE_EMOJI, TOAST_EMOJI))
+                .py(rem(0.5))
+                // It comes in as a toast's does.
+                .children(
+                    decoration(strings::NOTICE_EMOJI, TOAST_EMOJI)
+                        .map(|e| pop_in(e, "notice-emoji")),
+                )
                 .child(
                     text(n.text.clone())
                         .key("notice-text")
@@ -227,9 +233,9 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
                         .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
                         .on_press(go(dispatch, Intent::DismissNotice))
                         .child(
-                            text(NOTICE_DISMISS)
+                            text("\u{00D7}")
                                 .font(fonts::style(Role::Body))
-                                .color(T.colors.secondary.color())
+                                .color(T.colors.muted.color())
                                 .nowrap()
                                 .a11y_hidden(),
                         ),
@@ -252,6 +258,9 @@ const TOAST_EMOJI: f32 = rem(1.25);
 /// How far the glow under a toast reaches up from the bottom edge: a little past the footer.
 const GLOW_DEPTH: f32 = 88.0;
 
+/// How far the glow of a notice reaches in from the left and right edges.
+const NOTICE_GLOW_DEPTH: f32 = 56.0;
+
 /// The emoji and the words of a toast.
 fn toast_says(what: Copied) -> (&'static str, &'static str) {
     match what {
@@ -265,22 +274,35 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
     }
 }
 
-/// Bands made so far, by colour.
-type Bands = Vec<((u8, u8, u8), Pixels)>;
+/// The colour of the glow of something that went wrong.
+fn wrong_rgb() -> (u8, u8, u8) {
+    let c = T.colors.danger.resolved();
+    (c.r, c.g, c.b)
+}
 
-/// The band of the glow in the colour of `emoji`: the overlay's own edge glow, along the whole bottom edge.
-fn glow_band(emoji: &str) -> Pixels {
+/// The colour of a toast's glow: its emoji's, unless it says something went wrong.
+fn toast_rgb(what: Copied) -> (u8, u8, u8) {
+    match what {
+        Copied::ConnectionLost => wrong_rgb(),
+        _ => glow_rgb(toast_says(what).0),
+    }
+}
+
+/// Bands made so far, by colour.
+type Bands = Vec<((u8, u8, u8), Side, Pixels)>;
+
+/// The band of the glow in `rgb`: the overlay's own edge glow, along the whole of one edge.
+fn glow_band(rgb: (u8, u8, u8), side: Side) -> Pixels {
     thread_local! {
         static BANDS: std::cell::RefCell<Bands> = const { std::cell::RefCell::new(Vec::new()) };
     }
-    let rgb = glow_rgb(emoji);
     BANDS.with(|b| {
         let mut bands = b.borrow_mut();
-        if let Some((_, band)) = bands.iter().find(|(c, _)| *c == rgb) {
+        if let Some((.., band)) = bands.iter().find(|(c, s, _)| *c == rgb && *s == side) {
             return band.clone();
         }
-        let band = glow::band(&[rgb], Side::Bottom, glow::RIM, glow::BLOOM);
-        bands.push((rgb, band.clone()));
+        let band = glow::band(&[rgb], side, glow::RIM, glow::BLOOM);
+        bands.push((rgb, side, band.clone()));
         band
     })
 }
@@ -288,17 +310,48 @@ fn glow_band(emoji: &str) -> Pixels {
 /// The light at the window's bottom edge while a toast is up, behind the footer: a reaction glows where it comes in, here as
 /// over the slides. It is only light: nothing to press, and it moves nothing.
 fn toast_glow(what: Copied) -> El {
-    el().key("toast-glow")
+    light("toast-glow", toast_rgb(what), Side::Bottom)
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .w_full()
         .h(GLOW_DEPTH)
+}
+
+/// The light at the window's left and right edges beside a notice, three times as tall, so that it reaches as far above and
+/// below as the notice is high: the same glow as a toast's, turned to the sides. It lies on the window, not in the scrolling
+/// content, which would cut it off; `notice` is where the notice stands in the window now.
+fn notice_glow(notice: [f32; 4]) -> [El; 2] {
+    let [_, y, _, height] = notice;
+    let edge = |key: &str, side: Side| {
+        light(key, wrong_rgb(), side)
+            .w(NOTICE_GLOW_DEPTH)
+            .h(3.0 * height)
+    };
+    [
+        edge("notice-glow-left", Side::Left).pin(Some(0.0), Some(y - height), None, None),
+        edge("notice-glow-right", Side::Right).pin(None, Some(y - height), Some(0.0), None),
+    ]
+}
+
+/// A band of glow that fades in and out; it is only light.
+fn light(key: &str, rgb: (u8, u8, u8), side: Side) -> El {
+    el().key(key.to_string())
         .inert()
         .a11y_hidden()
-        .pixels_fit(&glow_band(toast_says(what).0), SurfaceFit::Stretch)
+        .pixels_fit(&glow_band(rgb, side), SurfaceFit::Stretch)
         .transition(Transition::opacity().springs(SpringPair::new(
             Spring::new(0.5, 0.0),
             Spring::new(0.7, 0.0),
         )))
+}
+
+/// The emoji of a toast or a notice rises into place like a reaction.
+fn pop_in(emoji: El, key: &str) -> El {
+    let bouncy = Spring::new(0.55, 0.45);
+    emoji.key(key.to_string()).transition(
+        Transition::offset(0.0, 26.0)
+            .combined(Transition::opacity())
+            .springs(SpringPair::new(bouncy, bouncy)),
+    )
 }
 
 /// A toast is a reaction: an emoji that rises into the footer with a few quiet words beside it, says what went to the
@@ -310,14 +363,7 @@ fn toast(shown: Option<(Copied, u32)>) -> El {
         return slot;
     };
     let (picture, words) = toast_says(what);
-    let bouncy = Spring::new(0.55, 0.45);
-    let picture = decoration(picture, TOAST_EMOJI).map(|e| {
-        e.key("toast-emoji").transition(
-            Transition::offset(0.0, 26.0)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(bouncy, bouncy)),
-        )
-    });
+    let picture = decoration(picture, TOAST_EMOJI).map(|e| pop_in(e, "toast-emoji"));
     slot.child(
         row()
             // A new key per toast, so that copying again is seen.
@@ -474,12 +520,6 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let pill = status_pill(
         "pill",
         s.pill(),
-        // The muted grey is too light on the glow.
-        if glowing.is_some() {
-            T.colors.text.color()
-        } else {
-            T.colors.muted.color()
-        },
         // `has-text-primary` (`SessionHealth.vue:9`).
         icon(Icons::Undo, ICON_PX, T.colors.primary.color()),
         go(dispatch, Intent::Reconnect),
@@ -518,6 +558,15 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     }
     // Before the bars and the content: it shines from behind them.
     window = window.children(glowing.map(toast_glow));
+    if s.notice().is_some()
+        && !reduced
+        && !cx.is_reduced_motion()
+        && let Some(rect) = cx.window_layout("notice-line")
+    {
+        for edge in notice_glow(rect) {
+            window = window.child(edge);
+        }
+    }
     let mut window = window.child(bar_top).child(content).child(bar_bottom);
     for overlay in LIFTED.with(|l| std::mem::take(&mut *l.borrow_mut())) {
         window = window.child(overlay);
