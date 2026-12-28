@@ -83,9 +83,11 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
 ## Accepted
 
 - **The token travels in a header only**: the stream no longer reads `?access_token=`, so no token ends up in a URL or in the request logs.
-- **Clients retry what may pass.** The audience page retries a join, and a reaction after a lost connection or a 5xx; the app
-  retries creating or ending a session and reconnects its stream with backoff. Only an answer such as "no such session" is shown
-  at once.
+- **Clients retry what may pass.** The audience page retries a join (soon at first, then every one to two minutes while it is
+  looked at), and a reaction after a lost connection or a 5xx; after a refused reaction it joins again, at most once in 30
+  seconds. The app retries creating or ending a session and reconnects its stream with backoff. Only an answer such as "no such
+  session" is shown at once.
+- **The per-member vote limit in the Worker fails open**: if it cannot be asked, the session object's own limits still hold.
 - **Joining is anonymous.** Someone who knows a code can join and vote, within the rate limits.
 - **Rate limiting is approximate** and does not replace the protections set up at the edge.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.

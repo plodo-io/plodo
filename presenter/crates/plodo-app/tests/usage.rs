@@ -66,7 +66,7 @@ impl Rig {
             Arc::new(MemoryStore::new()),
             Duration::ZERO,
         ));
-        net.connect();
+        net.connect(|_| {});
         register(Group::Overlay, Box::new(|_, _, _| {}));
         let saving = saver.clone();
         register(

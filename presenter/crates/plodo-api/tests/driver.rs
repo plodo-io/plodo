@@ -181,12 +181,19 @@ async fn create_connect_three_votes_end() {
         cast(&m, &id, e).await;
     }
     h.until("three votes", || h.votes() == 3).await;
-    // The mock sends `terminate` before it answers the DELETE: the end is silent.
+    // The session is over at once; the DELETE follows, and nothing of the old stream is heard.
     h.user(Event::UserEnd { now: unix_now() });
     h.until("session gone", || h.with(|m| m.phase() == Phase::NoSession))
         .await;
     assert!(h.with(|m| m.notice().is_none()));
-    assert_eq!(h.count(|e| matches!(e, Event::Terminate)), 1);
+    assert_eq!(h.count(|e| matches!(e, Event::Terminate)), 0);
+    h.until("the DELETE", || {
+        m.control()
+            .request_log()
+            .iter()
+            .any(|r| r.method == "DELETE" && r.path.ends_with(&id))
+    })
+    .await;
     h.shutdown().await;
     m.shutdown().await;
 }

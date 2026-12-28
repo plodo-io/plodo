@@ -53,10 +53,25 @@ Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and wha
   id, a secret for participant numbers, when created and started) and, in memory, the open streams and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
 - **Lifetime**: deleted 30 days after creation at the latest (`SESSION_TTL_DAYS`), after 24 hours if the presenter never opens the
   stream (`UNACTIVATED_MINUTES`), or when the host ends it. An alarm does it and removes storage and alarm.
+- **Held votes**: a vote taken while no stream is attached waits in memory (at most 200, at most 10 seconds) for the next stream,
+  so a short reconnect of the presenter loses nothing. Never stored; dropped when the session ends.
 - **Streams**: a stream is a streaming response; each one counts its waiting writes and is cut when they pile up, and is cut when the
   token it was opened with expires (60 hours). The presenter reconnects and, with an expired token, ends the session on its side.
 - **Order guarantees**: `terminate` is on every open stream before `DELETE` answers; a stream for an ended session gets `terminate`
   and closes instead of staying silent.
+
+## When something fails
+
+The audience's screen does not wait. What fixes itself quickly is silent; what lasts is said in a few friendly words, never blaming the person (`src/client/lib/trouble.ts`).
+
+- **Pages**: whatever throws in the Worker, a page address gets the static `index.html`; if the assets fail too, a small page
+  that reloads itself. Only the API answers problem documents. This cannot cover the Worker not running at all.
+- **Before the script runs**: `index.html` shows the logo, and after 10 seconds a few words and a reload arrow (CSS only, because of the CSP).
+- **An error in the page's own code**: one reload per tab, only when the site answers (`src/client/lib/recover.ts`).
+- **Joining**: a few quick tries, then one every one to two minutes while the page is looked at, sooner when the phone comes
+  online or the page is opened again. Only "no such session" stops it.
+- **Reactions**: counted on the screen at once, sent behind it. A few are in flight at most and the rest dropped; only several
+  lost in a row are mentioned. A refused token is answered by joining again, and only a 404 from that ends the session.
 
 ## Usage analytics
 

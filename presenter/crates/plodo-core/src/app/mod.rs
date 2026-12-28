@@ -101,6 +101,8 @@ pub enum Copied {
     Thanks,
     /// Nothing was copied: it is back.
     ConnectedAgain,
+    /// Nothing was copied: Start is taking a while.
+    SlowStart,
 }
 
 /// What is left of a talk that has ended.
@@ -110,6 +112,50 @@ pub struct Recap {
     pub options: Vec<(String, u64)>,
     /// When they came.
     pub timeline: Timeline,
+}
+
+/// Seconds a lost stream has to stay away before the presenter is told.
+pub const LOST_ALERT_AFTER_S: f64 = 5.0;
+
+/// Seconds a new session may be without its first stream, and Start without its answer, before the presenter is told.
+pub const SLOW_AFTER_S: f64 = 8.0;
+
+/// Something the presenter waits for without being told, for a while: a lost stream (from the loss until a new one has
+/// proved good), a new session's first stream, or the answer to Start.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Outage {
+    /// The first stream of the session: nothing was lost.
+    first: bool,
+    /// Seconds of sample ticks it has lasted.
+    waited: f64,
+    /// The last tick counted.
+    seen: Option<f64>,
+    /// The stream is open again, but has not proved good yet.
+    open: bool,
+    /// The alert was raised.
+    shown: bool,
+    /// The presenter put the alert away.
+    dismissed: bool,
+    /// "Connected again" was said.
+    said: bool,
+}
+
+impl Outage {
+    /// One sample tick. A step is capped, so that a computer that slept does not raise the alert on waking.
+    fn tick(&mut self, t: f64) {
+        let after = if self.first {
+            SLOW_AFTER_S
+        } else {
+            LOST_ALERT_AFTER_S
+        };
+        if self.open {
+            self.seen = None;
+            return;
+        }
+        self.waited += self.seen.map_or(0.0, |was| (t - was).clamp(0.0, 1.0));
+        self.seen = Some(t);
+        self.shown |= self.waited >= after;
+    }
 }
 
 /// The state of the main window.
@@ -159,12 +205,14 @@ pub struct State {
     pub density: Density,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
+    /// It cannot, but it may another time: something failed, nothing is unsupported.
+    overlay_retry: bool,
     /// What the short notice says, and the count of notices so far.
     copied: Option<Copied>,
-    /// The running session's stream was lost; the presenter is owed the news that it is back.
-    lost: bool,
-    /// The presenter has put the alert about it away. The next loss raises it again.
-    lost_dismissed: bool,
+    /// The running session has no stream that has proved good: none yet, or it was lost.
+    lost: Option<Outage>,
+    /// Start is waiting for the server.
+    starting: Option<Outage>,
     copies: u32,
     displays: Vec<DisplayInfo>,
     /// The stored choice; kept while its display is unplugged.
@@ -209,9 +257,10 @@ impl State {
             glow: true,
             density: Density::default(),
             overlay_status: OverlayStatus::Ok,
+            overlay_retry: false,
             copied: None,
-            lost: false,
-            lost_dismissed: false,
+            lost: None,
+            starting: None,
             copies: 0,
             displays: Vec::new(),
             preferred: None,
@@ -258,7 +307,16 @@ impl State {
     pub fn alert(&self) -> Option<&str> {
         match self.notice() {
             Some(n) => Some(&n.text),
-            None => (self.lost && !self.lost_dismissed).then_some(strings::CONNECTION_LOST),
+            None => self
+                .lost
+                .filter(|o| o.shown && !o.open && !o.dismissed)
+                .map(|o| {
+                    if o.first {
+                        strings::NOT_CONNECTED_YET
+                    } else {
+                        strings::CONNECTION_LOST
+                    }
+                }),
         }
     }
 
@@ -306,11 +364,6 @@ impl State {
     /// A session is being created.
     pub fn is_starting(&self) -> bool {
         self.machine.phase() == Phase::Creating
-    }
-
-    /// The server is being told that the session ends.
-    pub fn is_ending(&self) -> bool {
-        self.machine.phase() == Phase::Ending
     }
 
     /// The pages of the tour, the question included while it is not answered. Whether it is, is known after the restore.
@@ -489,6 +542,8 @@ pub struct Restored {
     pub share: Share,
     /// The saved ID that goes with a yes.
     pub install: Option<SavedInstallId>,
+    /// A session was saved, but it cannot be resumed.
+    pub session_lost: Option<crate::persist::Lost>,
     /// Nothing at all has been saved yet.
     pub new_installation: bool,
     /// There is a settings file, but it could not be read: the rest are defaults (except an answer that could be read).
@@ -508,6 +563,7 @@ impl Default for Restored {
             display: None,
             session: None,
             talk: None,
+            session_lost: None,
             now: 0,
             t: f64::NAN,
             tour_seen: false,
@@ -645,7 +701,8 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             let changed = std::mem::replace(&mut state.celebrate, on) != on;
             if !on {
                 fx.push(AppEffect::Overlay(OverlayCmd::Hide));
-            } else if state.overlay_ok() {
+            } else if state.overlay_ok() || state.overlay_retry {
+                // A failed overlay is tried again: its new report says how that went.
                 fx.push(AppEffect::Overlay(OverlayCmd::Show));
             }
             fx.push(AppEffect::SavePrefs);
@@ -707,7 +764,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             };
         }
         // One × for whichever alert is showing.
-        Intent::DismissNotice if state.notice().is_none() => state.lost_dismissed = true,
+        Intent::DismissNotice if state.notice().is_none() => {
+            if let Some(o) = &mut state.lost {
+                o.dismissed = true;
+            }
+        }
         Intent::DismissNotice => run_machine(state, Event::DismissNotice, &mut fx),
         Intent::DismissMissing => run_machine(state, Event::DismissMissing, &mut fx),
         Intent::DisplaysChanged(list) => {
@@ -717,6 +778,7 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         }
         Intent::OverlayReported(report) => {
             state.overlay_status = overlay::evaluate(&report);
+            state.overlay_retry = !state.overlay_ok() && report.may_pass();
             if !state.overlay_ok() {
                 fx.push(AppEffect::Overlay(OverlayCmd::Hide));
             }
@@ -733,6 +795,15 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             // clock never steps back (after a scene is posed, say).
             if t.is_finite() && t >= state.clock {
                 state.clock = t;
+                if let Some(o) = &mut state.lost {
+                    o.tick(t);
+                }
+                if let Some(o) = &mut state.starting {
+                    o.tick(t);
+                    if o.shown && !std::mem::replace(&mut o.said, true) {
+                        state.note_copy(Copied::SlowStart);
+                    }
+                }
                 if state.machine.session().is_some() {
                     let origin = *state.talk_origin.get_or_insert(t);
                     state.live_since.get_or_insert(t);
@@ -851,17 +922,28 @@ fn leave_tour(state: &mut State) {
     }
 }
 
-/// Raises the alert when a running session's stream is lost, and says so when it is back. A first connect that fails is not
-/// "lost".
-fn tell_connection(state: &mut State, before: StreamState) {
+/// Keeps track of a running session's lost stream: the alert comes only if it stays away ([`Outage::tick`]), and "Connected
+/// again" only if the alert did, once per outage. A first connect that fails is not "lost".
+fn tell_connection(state: &mut State, before: StreamState, proved: bool) {
     let after = state.machine.stream();
-    if state.machine.session().is_none() {
-        state.lost = false;
+    if state.machine.session().is_none() || proved {
+        state.lost = None;
     } else if before == StreamState::Connected && after != StreamState::Connected {
-        state.lost = true;
-        state.lost_dismissed = false;
-    } else if after == StreamState::Connected && std::mem::take(&mut state.lost) {
-        state.note_copy(Copied::ConnectedAgain);
+        let outage = state.lost.get_or_insert_default();
+        outage.open = false;
+    } else if after == StreamState::Connected
+        && let Some(outage) = &mut state.lost
+    {
+        outage.open = true;
+        if outage.first {
+            // Nothing to say: the alert just goes, and a loss from here on is a loss.
+            *outage = Outage {
+                open: true,
+                ..Outage::default()
+            };
+        } else if outage.shown && !std::mem::replace(&mut outage.said, true) {
+            state.note_copy(Copied::ConnectedAgain);
+        }
     }
 }
 
@@ -884,15 +966,15 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         Event::CreateFailed { status, .. } if phase == Phase::Creating => {
             Some(Failure::Create { status: *status })
         }
-        Event::EndFailed { status } if phase == Phase::Ending => {
-            Some(Failure::End { status: *status })
-        }
+        // Only when the net thread gives the DELETE up; nothing is shown.
+        Event::EndFailed { status } => Some(Failure::End { status: *status }),
         Event::StreamEnded { .. } | Event::StreamRefused { .. } => Some(Failure::Stream),
         _ => None,
     };
     let stream = state.machine.stream();
+    let proved = event == Event::StreamProved;
     let effects = machine::step(&mut state.machine, event);
-    tell_connection(state, stream);
+    tell_connection(state, stream, proved);
     for e in effects {
         match e {
             machine::Effect::Net(c) => fx.push(AppEffect::Net(c)),
@@ -909,6 +991,24 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         }
     }
     let has = state.machine.session().is_some();
+    if state.machine.phase() != Phase::Creating {
+        state.starting = None;
+        // What it was said about is over.
+        if state.copied == Some(Copied::SlowStart) {
+            state.copied = None;
+        }
+    } else {
+        state.starting.get_or_insert(Outage {
+            first: true,
+            ..Outage::default()
+        });
+    }
+    if has && !had {
+        state.lost = Some(Outage {
+            first: true,
+            ..Outage::default()
+        });
+    }
     if let Some(what) = failure.filter(|what| is_failure(state, *what)) {
         emit(state, AppEvent::Failed(what), fx);
     }
@@ -924,6 +1024,9 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
             state.recap = None;
             state.histories = counts(state).iter().map(|_| RateHistory::new()).collect();
             state.setup = SetupDraft::default();
+            if state.celebrate && state.overlay_retry {
+                fx.push(AppEffect::Overlay(OverlayCmd::Show));
+            }
             if state.route == Route::Setup {
                 state.route = Route::Session;
             }
@@ -974,7 +1077,7 @@ fn is_failure(state: &mut State, what: Failure) -> bool {
                 && !std::mem::replace(&mut state.usage.outage_counted, true)
         }
         // A session the server no longer knows has ended all the same (B11).
-        Failure::End { .. } => state.machine.session().is_some(),
+        Failure::End { status } => !matches!(status, Some(401 | 403 | 404)),
         _ => true,
     }
 }
@@ -1086,6 +1189,10 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
                 .map(|o| RateHistory::starting_at(state.clock, o.count))
                 .collect();
         }
+    }
+    if let Some(lost) = r.session_lost {
+        let gone = lost == crate::persist::Lost::Gone;
+        run_machine(state, Event::ResumeFailed { gone }, fx);
     }
     state.tour_seen = r.tour_seen;
     // Only for someone new, and never over a session that is running.

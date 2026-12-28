@@ -188,10 +188,9 @@ fn app_happy_path() {
     assert_eq!(counts, [3, 0]);
     assert_eq!(s.histories[0].rate(), 3);
     // end
+    // The recap at once: nothing waits for the server.
     let fx = apply(&mut s, Intent::EndSession { now: NOW });
-    assert_eq!(fx, vec![AppEffect::Net(NetCmd::EndSession)]);
-    assert_eq!(s.route, Route::Session);
-    let fx = apply(&mut s, Intent::Session(Event::EndOk));
+    assert_eq!(fx[0], AppEffect::Net(NetCmd::EndSession));
     assert!(fx.contains(&AppEffect::SaveSession));
     assert_eq!(s.route, Route::Setup);
     assert!(s.histories.is_empty());
@@ -378,11 +377,11 @@ fn app_vote_spawns_only_when_celebrating() {
         }),
     );
     assert!(fx.is_empty());
-    // overlay unavailable: celebrate on gives no Show, off still hides
+    // overlay unsupported: celebrate on gives no Show, off still hides
     apply(
         &mut s,
         Intent::OverlayReported(OverlayReport {
-            placement: Capability::Failed,
+            placement: Capability::Unsupported,
             ..OverlayReport::ALL_SUPPORTED
         }),
     );
@@ -452,6 +451,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -492,6 +492,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -519,6 +520,7 @@ fn app_restore_at_start() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -593,6 +595,7 @@ fn app_layout_and_glow_are_set_applied_to_the_overlay_and_saved() {
 fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_does_not() {
     let restored = |glow| {
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -633,6 +636,7 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
     let fx = apply(
         &mut s,
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -696,6 +700,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::Sample { t: f64::NAN },
         Intent::Sample { t: f64::INFINITY },
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -719,6 +724,7 @@ fn all_intents() -> Vec<Intent> {
             t: f64::NAN,
         }),
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -781,7 +787,7 @@ fn all_intents() -> Vec<Intent> {
             name: "audienceJoined".into(),
         },
         Event::UserEnd { now: NOW },
-        Event::EndOk,
+        Event::StreamProved,
         Event::EndFailed { status: None },
         Event::EndFailed { status: Some(404) },
         Event::DismissNotice,
@@ -846,6 +852,7 @@ fn stay_on_top_is_saved_and_restored() {
     apply(
         &mut restored,
         Intent::Restore(Restored {
+            session_lost: None,
             tour_seen: true,
             share: Share::No,
             install: None,
@@ -900,7 +907,6 @@ fn an_ended_talk_leaves_a_recap_until_it_is_dismissed() {
     assert_eq!(s.timeline.elapsed, 75);
     assert!(s.recap.is_none());
     apply(&mut s, Intent::EndSession { now: NOW });
-    apply(&mut s, Intent::Session(Event::EndOk));
     let recap = s.recap.clone().expect("a recap");
     assert_eq!(recap.options[0].1, 3);
     assert_eq!(
@@ -921,7 +927,6 @@ fn an_ended_talk_leaves_a_recap_until_it_is_dismissed() {
 fn a_talk_without_reactions_leaves_no_recap() {
     let mut s = running();
     apply(&mut s, Intent::EndSession { now: NOW });
-    apply(&mut s, Intent::Session(Event::EndOk));
     assert!(s.recap.is_none());
 }
 
@@ -942,6 +947,7 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
         apply(
             &mut s,
             Intent::Restore(Restored {
+                session_lost: None,
                 tour_seen: true,
                 share: Share::No,
                 install: None,
@@ -1001,6 +1007,7 @@ fn a_steady_room_is_neither_more_nor_less_than_the_minute_before() {
 
 fn restored(new_installation: bool, tour_seen: bool) -> Restored {
     Restored {
+        session_lost: None,
         celebrate: true,
         pinned: false,
         layout: Layout::default(),
@@ -1224,8 +1231,6 @@ fn a_whole_talk() -> Vec<Intent> {
         stream_ended(),
         Intent::EndSession { now: NOW },
         Intent::Session(Event::EndFailed { status: Some(500) }),
-        Intent::EndSession { now: NOW },
-        Intent::Session(Event::EndOk),
         Intent::CopyRecap,
         Intent::Clock { now: NOW + DAY },
         Intent::ShowTour,
@@ -1812,7 +1817,6 @@ fn a_stream_that_never_opens_fails_once() {
     // The next session counts for itself.
     let next = [
         Intent::EndSession { now: NOW },
-        Intent::Session(Event::EndOk),
         Intent::ChooseEmoji { slot: 0, id: id(0) },
         Intent::Start,
         create_ok(),
@@ -1982,7 +1986,6 @@ fn event_recap_copied() {
     let end = [
         Intent::Session(Event::Vote { emoji: id(0) }),
         Intent::EndSession { now: NOW },
-        Intent::Session(Event::EndOk),
     ];
     assert_eq!(events(&mut s, end), []);
     assert_eq!(
@@ -2030,10 +2033,7 @@ fn event_failed() {
         wire(&events(&mut s, end(None))),
         failed(serde_json::json!({"what": "end"}))
     );
-    assert_eq!(
-        wire(&events(&mut s, [stream_ended()])),
-        failed(serde_json::json!({"what": "stream"}))
-    );
+    assert!(s.session().is_none(), "over, whatever became of the DELETE");
     // The server has forgotten the session: it is over, which is what was asked for.
     assert_eq!(events(&mut s, end(Some(404))), []);
     assert!(s.session().is_none());
@@ -2111,16 +2111,161 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
     apply(&mut s, Intent::Session(ok));
     apply(&mut s, Intent::Session(Event::StreamOpened));
     let lost = Intent::Session(Event::StreamEnded { jitter: 0.5 });
+    let mut t = 0.0;
+    let mut wait = |s: &mut State, seconds: f64| {
+        let end = t + seconds;
+        while t < end {
+            t += 0.5;
+            apply(s, Intent::Sample { t });
+        }
+    };
+    // Back within a few seconds: nothing is said at all.
     apply(&mut s, lost.clone());
+    wait(&mut s, 3.0);
+    assert_eq!(s.alert(), None);
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    apply(&mut s, Intent::Session(Event::StreamProved));
+    assert_eq!((s.alert(), s.copied()), (None, None));
+
+    apply(&mut s, lost.clone());
+    wait(&mut s, 6.0);
     assert_eq!(s.alert(), Some("Connection lost"));
     apply(&mut s, Intent::DismissNotice);
     assert_eq!(s.alert(), None);
     apply(&mut s, Intent::Session(Event::StreamOpened));
     assert_eq!(s.copied().map(|c| c.0), Some(Copied::ConnectedAgain));
+    apply(&mut s, Intent::CopyExpired);
+    // Opened and dropped at once: the same outage, so neither the alert that was put away nor the news again.
+    apply(&mut s, lost.clone());
+    wait(&mut s, 6.0);
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    assert_eq!((s.alert(), s.copied()), (None, None));
+    apply(&mut s, Intent::Session(Event::StreamProved));
     apply(&mut s, lost);
+    wait(&mut s, 6.0);
     assert_eq!(s.alert(), Some("Connection lost"), "the next loss");
     apply(&mut s, Intent::Session(Event::StreamOpened));
     assert_eq!(s.alert(), None);
+}
+
+#[test]
+fn a_first_stream_and_a_start_that_are_slow_are_said_so() {
+    let mut s = State::new();
+    apply(
+        &mut s,
+        Intent::ChooseEmoji {
+            slot: 0,
+            id: crate::emoji::PALETTE[0].id.to_string(),
+        },
+    );
+    apply(&mut s, Intent::Start);
+    let mut t = 0.0;
+    let mut wait = |s: &mut State, seconds: f64| {
+        let end = t + seconds;
+        while t < end {
+            t += 0.5;
+            apply(s, Intent::Sample { t });
+        }
+    };
+    wait(&mut s, 7.0);
+    assert_eq!(s.copied(), None);
+    wait(&mut s, 3.0);
+    assert_eq!(s.copied(), Some((Copied::SlowStart, 1)));
+    let mut answered = s.clone();
+    let failed = Event::CreateFailed {
+        title: None,
+        status: Some(503),
+    };
+    apply(&mut answered, Intent::Session(failed));
+    assert_eq!(answered.copied(), None, "the wait is over");
+    wait(&mut s, 30.0);
+    assert_eq!(s.copied().map(|c| c.1), Some(1), "once");
+    let ok = Event::CreateOk {
+        session_id: "ABC-DEF".into(),
+        token: "t".into(),
+    };
+    apply(&mut s, Intent::Session(ok));
+    wait(&mut s, 7.0);
+    assert_eq!(s.alert(), None);
+    wait(&mut s, 3.0);
+    assert_eq!(s.alert(), Some(strings::NOT_CONNECTED_YET));
+    apply(&mut s, Intent::CopyExpired);
+    apply(&mut s, Intent::Session(Event::StreamOpened));
+    assert_eq!((s.alert(), s.copied()), (None, None));
+}
+
+#[test]
+fn a_saved_session_that_cannot_be_resumed_is_said_so() {
+    let mut s = State::new();
+    let lost = Restored {
+        session_lost: Some(crate::persist::Lost::Gone),
+        new_installation: false,
+        ..Restored::default()
+    };
+    apply(&mut s, Intent::Restore(lost));
+    assert_eq!(s.alert(), Some(strings::NOT_RESUMED));
+}
+
+#[test]
+fn a_sleep_does_not_count_towards_the_alert() {
+    let mut s = State::new();
+    apply(
+        &mut s,
+        Intent::ChooseEmoji {
+            slot: 0,
+            id: crate::emoji::PALETTE[0].id.to_string(),
+        },
+    );
+    apply(&mut s, Intent::Start);
+    let ok = Event::CreateOk {
+        session_id: "ABC-DEF".into(),
+        token: "t".into(),
+    };
+    for e in [ok, Event::StreamOpened, Event::StreamEnded { jitter: 0.5 }] {
+        apply(&mut s, Intent::Session(e));
+    }
+    apply(&mut s, Intent::Sample { t: 1.0 });
+    apply(&mut s, Intent::Sample { t: 3600.0 });
+    assert_eq!(s.alert(), None);
+}
+
+#[test]
+fn a_failed_overlay_is_tried_again_and_an_unsupported_one_is_not() {
+    use super::overlay::{Capability, OverlayReport};
+    let shows = |fx: &[AppEffect]| fx.contains(&AppEffect::Overlay(OverlayCmd::Show));
+    for (cap, again) in [(Capability::Failed, true), (Capability::Unsupported, false)] {
+        let mut s = State::new();
+        let report = OverlayReport {
+            placement: cap,
+            ..OverlayReport::ALL_SUPPORTED
+        };
+        apply(&mut s, Intent::OverlayReported(report));
+        apply(&mut s, Intent::SetCelebrate(false));
+        assert_eq!(
+            shows(&apply(&mut s, Intent::SetCelebrate(true))),
+            again,
+            "{cap:?}"
+        );
+        apply(
+            &mut s,
+            Intent::ChooseEmoji {
+                slot: 0,
+                id: crate::emoji::PALETTE[0].id.to_string(),
+            },
+        );
+        apply(&mut s, Intent::Start);
+        let ok = Event::CreateOk {
+            session_id: "ABC-DEF".into(),
+            token: "t".into(),
+        };
+        assert_eq!(shows(&apply(&mut s, Intent::Session(ok))), again, "{cap:?}");
+        // It worked this time: nothing more to try.
+        apply(
+            &mut s,
+            Intent::OverlayReported(OverlayReport::ALL_SUPPORTED),
+        );
+        assert_eq!(s.overlay_status, OverlayStatus::Ok);
+    }
 }
 
 #[test]
@@ -2145,4 +2290,11 @@ fn the_number_of_reactions_is_kept_and_handed_to_the_overlay() {
         }),
     );
     assert_eq!(again.density, Density::Lively);
+}
+
+#[test]
+fn without_a_net_thread_the_pill_is_not_green() {
+    let mut s = State::new();
+    apply(&mut s, Intent::Session(Event::NetUnavailable));
+    assert_eq!(s.pill(), Pill::Offline);
 }

@@ -1,10 +1,10 @@
 import { reactive } from "vue";
 import { ApiError } from "../api/client";
 
-export const DEFAULT_ERROR = "Something went wrong. Please try again.";
+export const DEFAULT_ERROR = "That didn't work. Give it another go.";
 const HIDE_AFTER_MS = 4000;
 
-const state = reactive({ message: "", visible: false });
+const state = reactive({ message: "", mark: "", visible: false });
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 export function useToast() {
@@ -12,9 +12,10 @@ export function useToast() {
     clearTimeout(timer);
     state.visible = false;
   }
-  function show(message: string) {
+  function show(message: string, mark = "🙈") {
     clearTimeout(timer);
     state.message = message;
+    state.mark = mark;
     state.visible = true;
     timer = setTimeout(hide, HIDE_AFTER_MS);
   }

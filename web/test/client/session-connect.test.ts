@@ -4,6 +4,7 @@ import { vi } from "vitest";
 import SessionConnect from "../../src/client/components/SessionConnect.vue";
 import { formatCode } from "../../src/client/lib/code";
 import { useSessionStore } from "../../src/client/stores/session";
+import { useToast } from "../../src/client/composables/toast";
 import { mockFetch, setup, flush } from "./helpers";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -126,5 +127,52 @@ describe("changing the code while a join is being tried again", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a typed code when the server is away for long", () => {
+  it("keeps trying at a calm pace and gets in when it is back, with no error shown", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let fail = true;
+      const calls = mockFetch(() => (fail ? { status: 500 } : { json: JOINED }));
+      const { pinia, router } = setup();
+      await router.push("/start");
+      const w = mount(SessionConnect, { global: { plugins: [pinia, router] } });
+      await w.get("input").setValue("ABC-123");
+      await w.get("button").trigger("click");
+      for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(15_000);
+      expect(calls.length).toBeGreaterThan(6);
+      expect(calls.length).toBeLessThan(20);
+      expect(w.find(".say").exists()).toBe(true);
+      expect(w.get("button").text()).toBe("Still trying…");
+      expect(w.get("[role=status]").text()).toContain("Something's up on our end. We'll keep trying.");
+      expect(useToast().state.visible).toBe(false);
+      const before = calls.length;
+      await w.get(".try-now").trigger("click");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(calls.length).toBe(before + 1);
+      fail = false;
+      window.dispatchEvent(new Event("online"));
+      await vi.advanceTimersByTimeAsync(6_000);
+      await flushPromises();
+      expect(useSessionStore().session?.id).toBe("ABC-123");
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a typed code that names no session", () => {
+  it("says so in plodo's words", async () => {
+    mockFetch(() => ({ status: 404 }));
+    const { pinia, router } = setup();
+    await router.push("/start");
+    const w = mount(SessionConnect, { global: { plugins: [pinia, router] } });
+    await w.get("input").setValue("ABC-123");
+    await w.get("button").trigger("click");
+    await flushPromises();
+    expect(useToast().state.message).toBe("We can't find that session. Check the code with your presenter.");
   });
 });

@@ -270,6 +270,7 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
         Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
         Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
         Copied::ConnectedAgain => (strings::CONNECTED_AGAIN_EMOJI, strings::CONNECTED_AGAIN),
+        Copied::SlowStart => (strings::SLOW_START_EMOJI, strings::SLOW_START),
     }
 }
 

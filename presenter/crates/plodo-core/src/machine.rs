@@ -9,35 +9,32 @@
 //! | CreateFailed           | Creating                   | NoSession + notice                              |                                  |
 //! | AppStart (live token)  | NoSession                  | Active / Connecting                             | Net(Connect)                     |
 //! | AppStart (expired)     | NoSession                  | NoSession + notice (M3)                         | Persist                          |
-//! | StreamOpened           | Active, Ending             | stream Connected, backoff reset                 | CancelRetryTimer if retrying     |
-//! | StreamEnded            | Active, Ending             | stream Retrying, gap flag set (B19)             | StartRetryTimer                  |
-//! | StreamIdleTimeout      | Active, Ending             | stream Connecting, gap flag set, no backoff step | CancelRetryTimer, Net(Connect)   |
-//! | StreamRefused (live token) | Active, Ending         | as StreamEnded (D2)                             | StartRetryTimer                  |
-//! | StreamRefused (expired) | Active, Ending            | NoSession + notice (M3, D2)                     | CancelRetryTimer, Disconnect, Persist |
-//! | Tick                   | Active, Ending             | Retrying in_secs - 1                            |                                  |
-//! | RetryTimerFired        | Active, Ending (Retrying)  | stream Connecting                               | Net(Connect)                     |
-//! | Reconnect              | Active, Ending (any stream state) | stream Connecting                         | CancelRetryTimer, Net(Connect)   |
-//! | Vote (counted)         | Active, Ending             | count + 1                                       | Persist, Spawn                   |
+//! | StreamOpened           | Active                     | stream Connected                                | CancelRetryTimer if retrying     |
+//! | StreamProved           | Active                     | backoff reset                                   |                                  |
+//! | StreamEnded            | Active                     | stream Retrying, gap flag set (B19)             | StartRetryTimer                  |
+//! | StreamIdleTimeout      | Active                     | stream Connecting, gap flag set, no backoff step | CancelRetryTimer, Net(Connect)   |
+//! | StreamRefused (live token) | Active                 | as StreamEnded (D2)                             | StartRetryTimer                  |
+//! | StreamRefused (expired) | Active                    | NoSession + notice (M3, D2)                     | CancelRetryTimer, Disconnect, Persist |
+//! | Tick                   | Active                     | Retrying in_secs - 1                            |                                  |
+//! | RetryTimerFired        | Active         (Retrying)  | stream Connecting                               | Net(Connect)                     |
+//! | Reconnect              | Active         (any stream state) | stream Connecting                         | CancelRetryTimer, Net(Connect)   |
+//! | Vote (counted)         | Active                     | count + 1                                       | Persist, Spawn                   |
 //! | Terminate              | Active                     | NoSession + notice "Session was closed" (B14)   | CancelRetryTimer, Disconnect, Persist |
-//! | Terminate              | Ending                     | NoSession, silent (B14)                         | CancelRetryTimer, Disconnect, Persist |
-//! | UserEnd (live token)   | Active                     | Ending                                          | Net(EndSession)                  |
+//! | UserEnd (live token)   | Active                     | NoSession, silent: the DELETE runs behind       | Net(EndSession), CancelRetryTimer, Disconnect, Persist |
 //! | UserEnd (expired)      | Active                     | NoSession + notice (M3), no DELETE              | CancelRetryTimer, Disconnect, Persist |
-//! | EndOk, EndFailed 401/403/404 | Ending               | NoSession, silent (B11)                         | CancelRetryTimer, Disconnect, Persist |
-//! | EndFailed other        | Ending                     | Active + notice, session kept (B11)             |                                  |
+//! | EndFailed              | any                        | unchanged: the DELETE was given up (B11)        |                                  |
 //! | Other (stream event)   | any                        | unchanged (F10)                                 |                                  |
 
+use crate::app::strings;
 use crate::backoff::Backoff;
 use crate::jwt;
 use crate::session::{Session, VoteOption};
 
-/// Notice shown after `terminate` outside an End (B14).
+/// Notice shown after `terminate` (B14).
 pub const NOTICE_TERMINATED: &str = "Session was closed";
-// OPEN: the plan fixes no text for these three notices; the wording is mine.
+// OPEN: the plan fixes no text for these two notices; the wording is mine.
 /// Notice when create fails without a ProblemDetails title.
 pub const NOTICE_CREATE_FAILED: &str = "Could not create the session";
-/// Notice when ending fails and the session stays active.
-pub const NOTICE_END_FAILED: &str =
-    "Could not end the session. Check your connection and try again.";
 /// Notice when the host token has expired (M3).
 pub const NOTICE_TOKEN_EXPIRED: &str = "Session expired";
 
@@ -50,8 +47,6 @@ pub enum Phase {
     Creating,
     /// Session exists.
     Active,
-    /// End request in flight.
-    Ending,
 }
 
 /// State of the event stream.
@@ -176,6 +171,8 @@ pub enum Event {
     },
     /// The stream opened.
     StreamOpened,
+    /// The open stream delivered something or lasted a while: the connection is good again.
+    StreamProved,
     /// The stream failed or closed.
     StreamEnded {
         /// Jitter number in [0, 1).
@@ -215,13 +212,16 @@ pub enum Event {
         /// Unix seconds.
         now: i64,
     },
-    /// End succeeded.
-    EndOk,
-    /// End failed.
+    /// The DELETE of an ended session was given up. The session stays ended.
     EndFailed {
         /// HTTP status, none for a transport error.
         status: Option<u16>,
     },
+    /// The net thread is not there to take a request: only a restart helps.
+    NetUnavailable,
+    /// A session was saved, but it cannot be taken up again. `gone`: never, so it is forgotten; otherwise it stays saved
+    /// for another launch.
+    ResumeFailed { gone: bool },
     /// The user dismisses the notice.
     DismissNotice,
 }
@@ -314,9 +314,9 @@ impl SessionMachine {
         self.votes_may_be_missing
     }
 
-    /// True while a create or end request is in flight (B12).
+    /// True while a create request is in flight (B12). Ending does not wait for the server.
     pub fn is_busy(&self) -> bool {
-        matches!(self.phase, Phase::Creating | Phase::Ending)
+        self.phase == Phase::Creating
     }
 
     /// True whenever a session exists (B9).
@@ -345,7 +345,7 @@ impl SessionMachine {
     }
 
     fn has_session(&self) -> bool {
-        matches!(self.phase, Phase::Active | Phase::Ending)
+        self.phase == Phase::Active
     }
 
     /// Back to NoSession; the effects close the stream and save the absence.
@@ -413,9 +413,14 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             }
             m.phase = Phase::NoSession;
             m.pending_options.clear();
-            let text = title
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| NOTICE_CREATE_FAILED.to_string());
+            // No status and no title: the request never went out, and there is nothing to say about why.
+            let text = match status {
+                None if title.is_some() => strings::START_OFFLINE.to_string(),
+                Some(500..) => strings::START_SERVER_TROUBLE.to_string(),
+                _ => title
+                    .filter(|t| !t.trim().is_empty())
+                    .unwrap_or_else(|| NOTICE_CREATE_FAILED.to_string()),
+            };
             m.notice = Some(Notice::new(text));
             // No answer at all: the footer says so, until the server can be reached again.
             if status.is_none() {
@@ -455,12 +460,18 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             m.stream = StreamState::Connected;
             m.unreachable = false;
             m.free_try = false;
-            m.backoff.reset();
             if was_retrying {
                 vec![Effect::CancelRetryTimer]
             } else {
                 vec![]
             }
+        }
+        Event::StreamProved => {
+            // Not on open: a server that answers and closes at once would otherwise be asked again every second.
+            if m.has_session() {
+                m.backoff.reset();
+            }
+            vec![]
         }
         Event::StreamEnded { jitter } => {
             if !m.has_session() {
@@ -545,11 +556,13 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
                 vec![]
             }
         }
-        Event::Terminate => match m.phase {
-            Phase::Ending => m.drop_session(None),
-            Phase::Active => m.drop_session(Some(Notice::new(NOTICE_TERMINATED))),
-            Phase::NoSession | Phase::Creating => vec![],
-        },
+        Event::Terminate => {
+            if m.has_session() {
+                m.drop_session(Some(Notice::new(NOTICE_TERMINATED)))
+            } else {
+                vec![]
+            }
+        }
         Event::Other { name: _ } => vec![],
         Event::UserEnd { now } => {
             if m.phase != Phase::Active {
@@ -559,29 +572,28 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             if expired {
                 m.drop_session(Some(Notice::new(NOTICE_TOKEN_EXPIRED)))
             } else {
-                m.phase = Phase::Ending;
-                m.notice = None;
-                vec![Effect::Net(NetCmd::EndSession)]
+                // Optimistic: over for the presenter at once. The DELETE comes first, while the net thread has the token.
+                let mut fx = vec![Effect::Net(NetCmd::EndSession)];
+                fx.extend(m.drop_session(None));
+                fx
             }
         }
-        Event::EndOk => {
-            if m.phase == Phase::Ending {
-                m.drop_session(None)
-            } else {
-                vec![]
+        Event::EndFailed { status: _ } => vec![],
+        Event::NetUnavailable => {
+            if m.phase == Phase::Creating {
+                m.phase = Phase::NoSession;
+                m.pending_options.clear();
             }
+            m.unreachable = true;
+            m.notice = Some(Notice::new(strings::NEEDS_RESTART));
+            vec![]
         }
-        Event::EndFailed { status } => {
-            if m.phase != Phase::Ending {
+        Event::ResumeFailed { gone } => {
+            if m.phase != Phase::NoSession {
                 return vec![];
             }
-            if matches!(status, Some(401 | 403 | 404)) {
-                m.drop_session(None)
-            } else {
-                m.phase = Phase::Active;
-                m.notice = Some(Notice::new(NOTICE_END_FAILED));
-                vec![]
-            }
+            m.notice = Some(Notice::new(strings::NOT_RESUMED));
+            if gone { vec![Effect::Persist] } else { vec![] }
         }
         Event::DismissNotice => {
             m.notice = None;
@@ -641,7 +653,7 @@ mod tests {
         m
     }
 
-    fn ending() -> SessionMachine {
+    fn ended() -> SessionMachine {
         let mut m = connected();
         step(&mut m, Event::UserEnd { now: NOW });
         m
@@ -726,45 +738,34 @@ mod tests {
     }
 
     #[test]
-    fn b11_end_session_outcomes() {
-        // End ok: silent.
-        let mut m = ending();
-        assert_eq!(m.phase(), Phase::Ending);
-        step(&mut m, Event::EndOk);
+    fn b11_ending_does_not_wait_and_a_failure_never_brings_the_session_back() {
+        let mut m = connected();
+        let fx = step(&mut m, Event::UserEnd { now: NOW });
+        assert_eq!(
+            fx,
+            [
+                Effect::Net(NetCmd::EndSession),
+                Effect::CancelRetryTimer,
+                Effect::Net(NetCmd::Disconnect),
+                Effect::Persist
+            ]
+        );
         assert_eq!(m.phase(), Phase::NoSession);
-        assert!(m.notice().is_none());
-        assert!(m.session().is_none());
-
-        // 401, 403, 404: silent.
-        for status in [401, 403, 404] {
-            let mut m = ending();
-            let fx = step(
-                &mut m,
-                Event::EndFailed {
-                    status: Some(status),
-                },
-            );
-            assert_eq!(m.phase(), Phase::NoSession, "status {status}");
-            assert!(m.notice().is_none());
-            assert!(fx.contains(&Effect::Persist));
-        }
-
-        // Other status and transport error: back to Active with a notice, counts kept.
+        assert!(m.notice().is_none() && m.session().is_none() && !m.is_busy());
         for status in [Some(500), Some(400), None] {
-            let mut m = connected();
-            step(
-                &mut m,
-                Event::Vote {
-                    emoji: "\u{1F44D}".into(),
-                },
-            );
-            step(&mut m, Event::UserEnd { now: NOW });
-            step(&mut m, Event::EndFailed { status });
-            assert_eq!(m.phase(), Phase::Active, "status {status:?}");
-            assert_eq!(m.notice().unwrap().text, NOTICE_END_FAILED);
-            assert_eq!(m.session().unwrap().id, "s1");
-            assert_eq!(count(&m, 0), 1);
+            let before = m.clone();
+            assert!(step(&mut m, Event::EndFailed { status }).is_empty());
+            assert_eq!(m, before);
         }
+        // Nor does a late answer disturb the next session.
+        step(
+            &mut m,
+            Event::UserCreate {
+                emoji_ids: emojis(),
+            },
+        );
+        step(&mut m, Event::EndFailed { status: None });
+        assert_eq!(m.phase(), Phase::Creating);
     }
 
     #[test]
@@ -819,15 +820,28 @@ mod tests {
     }
 
     #[test]
-    fn b14_terminate_during_end_is_silent() {
-        let mut m = ending();
-        let fx = step(&mut m, Event::Terminate);
+    fn a_failed_start_says_what_the_presenter_can_do() {
+        let fail = |title: Option<&str>, status| {
+            let mut m = creating();
+            let title = title.map(str::to_string);
+            step(&mut m, Event::CreateFailed { title, status });
+            m.notice().expect("a notice").text.clone()
+        };
+        assert_eq!(fail(Some("x"), None), strings::START_OFFLINE);
+        assert_eq!(fail(Some("x"), Some(503)), strings::START_SERVER_TROUBLE);
+        assert_eq!(fail(Some("Busy"), Some(429)), "Busy");
+        assert_eq!(fail(None, None), NOTICE_CREATE_FAILED);
+        let mut m = creating();
+        step(&mut m, Event::NetUnavailable);
         assert_eq!(m.phase(), Phase::NoSession);
-        assert!(m.notice().is_none());
-        assert!(fx.contains(&Effect::Persist));
-        // The DELETE answer that follows changes nothing.
+        assert_eq!(m.notice().unwrap().text, strings::NEEDS_RESTART);
+    }
+
+    #[test]
+    fn b14_terminate_after_end_is_silent() {
+        let mut m = ended();
         let before = m.clone();
-        assert!(step(&mut m, Event::EndOk).is_empty());
+        assert!(step(&mut m, Event::Terminate).is_empty());
         assert_eq!(m, before);
     }
 
@@ -862,7 +876,6 @@ mod tests {
         assert!(m.votes_may_be_missing(), "stays set after reconnect");
         assert_eq!(count(&m, 0), 1, "counts kept across reconnects");
         step(&mut m, Event::UserEnd { now: NOW });
-        step(&mut m, Event::EndOk);
         assert!(!m.votes_may_be_missing());
     }
 
@@ -899,6 +912,7 @@ mod tests {
             let fx = step(&mut m, Event::StreamIdleTimeout);
             assert!(fx.contains(&Effect::Net(NetCmd::Connect)));
             step(&mut m, Event::StreamOpened);
+            step(&mut m, Event::StreamProved);
             assert!(m.votes_may_be_missing());
         }
         match step(&mut m, Event::StreamEnded { jitter: 0.5 })[..] {
@@ -958,13 +972,7 @@ mod tests {
 
     #[test]
     fn f10_audience_joined_ignored() {
-        for mut m in [
-            SessionMachine::new(),
-            creating(),
-            active(),
-            connected(),
-            ending(),
-        ] {
+        for mut m in [SessionMachine::new(), creating(), active(), connected()] {
             let before = m.clone();
             let fx = step(
                 &mut m,
@@ -1021,11 +1029,9 @@ mod tests {
         assert_eq!(count(&m, 0), 3);
 
         let fx = step(&mut m, Event::UserEnd { now: NOW });
-        assert_eq!(fx, vec![Effect::Net(NetCmd::EndSession)]);
-        assert_eq!(m.phase(), Phase::Ending);
-        step(&mut m, Event::Terminate);
+        assert_eq!(fx[0], Effect::Net(NetCmd::EndSession));
         assert_eq!(m.phase(), Phase::NoSession);
-        step(&mut m, Event::EndOk);
+        step(&mut m, Event::Terminate);
         assert_eq!(m.phase(), Phase::NoSession);
         assert!(m.notice().is_none());
         assert_eq!(m.pill(), Pill::Ready);
@@ -1053,7 +1059,15 @@ mod tests {
             step(&mut m, Event::RetryTimerFired);
         }
         assert_eq!(secs, [1, 2, 4, 8, 16, 16, 16, 16]);
+        // Opening alone proves nothing.
         step(&mut m, Event::StreamOpened);
+        assert_eq!(
+            step(&mut m, Event::StreamEnded { jitter: 0.5 }),
+            [Effect::StartRetryTimer { secs: 16 }]
+        );
+        step(&mut m, Event::RetryTimerFired);
+        step(&mut m, Event::StreamOpened);
+        step(&mut m, Event::StreamProved);
         match step(&mut m, Event::StreamEnded { jitter: 0.5 })[..] {
             [Effect::StartRetryTimer { secs }] => assert_eq!(secs, 1),
             ref other => panic!("unexpected effects {other:?}"),
@@ -1156,6 +1170,7 @@ mod tests {
                 now: NOW,
             },
             Event::StreamOpened,
+            Event::StreamProved,
             Event::StreamEnded { jitter: 0.3 },
             Event::StreamEnded { jitter: f64::NAN },
             Event::StreamIdleTimeout,
@@ -1174,9 +1189,10 @@ mod tests {
             Event::UserEnd {
                 now: NOW + 1_000_000,
             },
-            Event::EndOk,
             Event::EndFailed { status: None },
             Event::EndFailed { status: Some(404) },
+            Event::NetUnavailable,
+            Event::ResumeFailed { gone: true },
             Event::DismissNotice,
         ]
     }
@@ -1191,7 +1207,7 @@ mod tests {
             active(),
             connected(),
             retrying,
-            ending(),
+            ended(),
         ];
         for start in &starts {
             for e in all_events() {
@@ -1216,7 +1232,7 @@ mod tests {
             (SessionMachine::new(), Event::Terminate),
             (SessionMachine::new(), Event::StreamOpened),
             (SessionMachine::new(), Event::Reconnect),
-            (SessionMachine::new(), Event::EndOk),
+            (SessionMachine::new(), Event::EndFailed { status: None }),
             (
                 creating(),
                 Event::Vote {

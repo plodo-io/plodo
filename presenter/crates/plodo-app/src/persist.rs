@@ -10,6 +10,7 @@
 //! * Every write happens on a worker thread ([`Saver`]): the newest state wins, and a session
 //!   write happens at most once a second. [`flush`] writes what is pending (the app calls it at quit).
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -338,8 +339,7 @@ pub struct Saver {
 impl Saver {
     /// Starts the worker. `min_interval` is the least time between two writes of a session.
     ///
-    /// # Panics
-    /// If the OS gives no thread.
+    /// Without a thread from the OS nothing is saved; the app runs all the same.
     #[must_use]
     pub fn new(
         files: Files,
@@ -352,12 +352,10 @@ impl Saver {
             std::thread::Builder::new()
                 .name("plodo-persist".into())
                 .spawn(move || worker_loop(&shared, &files, store.as_ref(), min_interval))
-                .expect("a thread for saving")
+                .map_err(|e| log::warn(&format!("nothing will be saved: no thread: {e}")))
+                .ok()
         };
-        Self {
-            shared,
-            worker: Some(worker),
-        }
+        Self { shared, worker }
     }
 
     /// Takes what an effect needs from the state, at once, and hands it to the worker.
@@ -413,6 +411,9 @@ impl Saver {
 
     /// Writes what is pending now and returns when it is on disk (at most `FLUSH_TIMEOUT`).
     pub fn flush(&self) {
+        if self.worker.is_none() {
+            return;
+        }
         let (m, cv) = &*self.shared;
         let mut g = lock(m);
         g.flushing += 1;
@@ -483,7 +484,12 @@ fn worker_loop(
         g.urgent = false;
         g.busy = true;
         drop(g);
-        write_job(files, store, job);
+        // A panic while writing must not end the saving: once more, then on to what comes next.
+        for _ in 0..2 {
+            if catch_unwind(AssertUnwindSafe(|| write_job(files, store, &job))).is_ok() {
+                break;
+            }
+        }
         g = lock(m);
         g.busy = false;
         g.writes += 1;
@@ -492,14 +498,14 @@ fn worker_loop(
     }
 }
 
-fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
+fn write_job(files: &Files, store: &dyn CredentialStore, job: &Pending) {
     let mut rp = files.open();
     let (old, parsed) = read_prefs(&rp);
     let mut new = old.clone();
-    if let Some(p) = job.prefs {
+    if let Some(p) = &job.prefs {
         new.celebrate = p.celebrate;
         new.pinned = p.pinned;
-        new.display = p.display;
+        new.display = p.display.clone();
         new.layout = p.layout;
         new.glow = p.glow;
         new.density = p.density;
@@ -507,7 +513,7 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
         // An answer is never taken back: "not answered" only means that it was not known yet.
         if !p.share.is_unasked() {
             new.share = p.share;
-            new.install = p.install;
+            new.install = p.install.clone();
         }
     }
     // Without a yes no ID stays on disk, whatever was there.
@@ -517,9 +523,9 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
     if let Some(j) = &job.session {
         new.talk = j.talk.clone();
     }
-    match job.session.map(|j| j.session) {
+    match job.session.as_ref().map(|j| &j.session) {
         Some(Some((session, token))) => {
-            if let Err(e) = save_session(&mut new, store, &session, &token) {
+            if let Err(e) = save_session(&mut new, store, session, token) {
                 log::warn(&format!("session not saved: {e}"));
             }
         }
@@ -570,7 +576,10 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
     });
     let new_installation = missing && !aside;
     let (mut prefs, parsed) = read_prefs(&rp);
-    let session = restore_session(&mut prefs, store);
+    let (session, session_lost) = match restore_session(&mut prefs, store) {
+        Ok(session) => (session, None),
+        Err(lost) => (None, Some(lost)),
+    };
     Restored {
         celebrate: prefs.celebrate,
         pinned: prefs.pinned,
@@ -580,6 +589,7 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         display: prefs.display,
         session,
         talk: prefs.talk,
+        session_lost,
         now,
         // Not a finite number: the clock of the app model is left as it is.
         t: f64::NAN,
@@ -592,6 +602,20 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         new_installation,
         unreadable: !parsed || (missing && aside),
     }
+}
+
+/// [`read_restored`], or what lets the app open when that panics: the defaults, and the files left as they are (nothing
+/// is asked or saved on their account).
+fn read_or_default(files: &Files, store: &dyn CredentialStore, now: i64) -> Restored {
+    catch_unwind(AssertUnwindSafe(|| read_restored(files, store, now))).unwrap_or_else(|_| {
+        log::warn("what was saved could not be read; starting with the defaults");
+        Restored {
+            now,
+            new_installation: false,
+            unreadable: true,
+            ..Restored::default()
+        }
+    })
 }
 
 /// Starts saving. A headless tooling run reads and writes nothing.
@@ -627,7 +651,7 @@ pub fn restore(ctx: &Install) {
     let app = ctx.app.clone();
     let started = rune::task::spawn("plodo-restore", move || {
         // Reading blocks (file, credential store): not on the UI thread.
-        let restored = read_restored(&files, store.as_ref(), unix_now());
+        let restored = read_or_default(&files, store.as_ref(), unix_now());
         app.update(move |s, tx| crate::effects::dispatch(s, Intent::Restore(restored), tx));
     });
     if let Err(e) = started {
@@ -911,6 +935,26 @@ mod tests {
     }
 
     #[test]
+    fn a_session_whose_token_is_gone_is_told_once() {
+        let dir = TempDir::new("gone");
+        let creds = TempDir::new("gonec");
+        let store = FileStoreFake::new(&creds.0);
+        let s = saver(&dir, Arc::new(FileStoreFake::new(&creds.0)), Duration::ZERO);
+        s.submit_session(Some((session(3), jwt(2_000_000_000))));
+        s.flush();
+        store.delete("sess-1").unwrap();
+        let r = read_restored(&dir.files(), &store, 0);
+        assert_eq!(r.session_lost, Some(plodo_core::persist::Lost::Gone));
+
+        let mut state = State::new();
+        for effect in plodo_core::app::apply(&mut state, Intent::Restore(r)) {
+            s.on_effect(&effect, &state);
+        }
+        s.flush();
+        assert_eq!(read_restored(&dir.files(), &store, 0).session_lost, None);
+    }
+
+    #[test]
     fn b13_token_is_not_in_the_preferences_file() {
         let dir = TempDir::new("b13");
         let creds = TempDir::new("b13c");
@@ -937,6 +981,55 @@ mod tests {
             "{text}"
         );
         assert!(!text.to_lowercase().contains("token"), "{text}");
+    }
+
+    /// Panics on the first call, then works as a store that keeps nothing.
+    #[derive(Default)]
+    struct Crashing(AtomicBool);
+    impl Crashing {
+        fn crash_once(&self) {
+            assert!(self.0.swap(true, Ordering::SeqCst), "boom in the store");
+        }
+    }
+    impl CredentialStore for Crashing {
+        fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+            self.crash_once();
+            Ok(None)
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+            self.crash_once();
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> Result<(), StoreError> {
+            self.crash_once();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn persist_a_panic_while_writing_does_not_end_the_saving() {
+        let dir = TempDir::new("crash");
+        let saver = Saver::new(dir.files(), Arc::new(Crashing::default()), Duration::ZERO);
+        saver.submit_session(Some((session(1), jwt(i64::MAX / 2))));
+        saver.flush();
+        saver.submit_session(Some((session(2), jwt(i64::MAX / 2))));
+        saver.flush();
+        assert_eq!(saver.writes(), 2, "both rounds ended");
+    }
+
+    #[test]
+    fn persist_a_panic_while_reading_still_lets_the_app_open() {
+        let dir = TempDir::new("crash-read");
+        let saver = Saver::new(
+            dir.files(),
+            Arc::new(MemoryStore::default()),
+            Duration::ZERO,
+        );
+        saver.submit_session(Some((session(1), jwt(i64::MAX / 2))));
+        saver.flush();
+        let got = read_or_default(&dir.files(), &Crashing::default(), 7);
+        assert!(got.unreadable && !got.new_installation && got.session.is_none());
+        assert_eq!(got.now, 7);
     }
 
     #[test]

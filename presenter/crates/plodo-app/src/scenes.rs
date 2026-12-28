@@ -20,6 +20,13 @@ pub const SCENES: &[Scene] = &[
     ("session-waiting", session_waiting),
     ("session-live", session_live),
     ("session-reconnecting", session_reconnecting),
+    ("session-lost", session_lost),
+    ("session-not-connected", session_not_connected),
+    ("start-slow", start_slow),
+    ("start-offline", start_offline),
+    ("start-server-trouble", start_server_trouble),
+    ("start-needs-restart", start_needs_restart),
+    ("start-not-resumed", start_not_resumed),
     ("recap", recap),
     ("settings", settings),
     ("overlay-burst", overlay_burst),
@@ -234,12 +241,86 @@ fn session_live(s: &mut State) {
 fn recap(s: &mut State) {
     session_live(s);
     apply(s, Intent::EndSession { now: 0 });
-    apply(s, Intent::Session(Event::EndOk));
 }
 
 fn session_reconnecting(s: &mut State) {
     session_live(s);
     apply(s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+}
+
+/// Sample ticks for `seconds`, from the clock's time `from`.
+fn wait(s: &mut State, from: f64, seconds: u32) {
+    for half_second in 0..=seconds * 2 {
+        apply(
+            s,
+            Intent::Sample {
+                t: from + f64::from(half_second) / 2.0,
+            },
+        );
+    }
+}
+
+/// The stream has been away long enough for the alert.
+fn session_lost(s: &mut State) {
+    session_reconnecting(s);
+    wait(s, 600.0, 6);
+}
+
+fn session_not_connected(s: &mut State) {
+    reset(s);
+    choose(s, &SHOT_EMOJI);
+    apply(s, Intent::Start);
+    apply(
+        s,
+        Intent::Session(Event::CreateOk {
+            session_id: "ZIT-JH7".into(),
+            token: TOKEN.into(),
+        }),
+    );
+    one_display(s);
+    wait(s, 1.0, 9);
+}
+
+fn start_slow(s: &mut State) {
+    setup_3(s);
+    apply(s, Intent::Start);
+    wait(s, 1.0, 9);
+}
+
+fn start_failed(s: &mut State, event: Event) {
+    setup_3(s);
+    apply(s, Intent::Start);
+    apply(s, Intent::Session(event));
+}
+
+fn start_offline(s: &mut State) {
+    let title = Some("unused".into());
+    start_failed(
+        s,
+        Event::CreateFailed {
+            title,
+            status: None,
+        },
+    );
+}
+
+fn start_server_trouble(s: &mut State) {
+    start_failed(
+        s,
+        Event::CreateFailed {
+            title: None,
+            status: Some(503),
+        },
+    );
+}
+
+fn start_needs_restart(s: &mut State) {
+    start_failed(s, Event::NetUnavailable);
+}
+
+fn start_not_resumed(s: &mut State) {
+    reset(s);
+    apply(s, Intent::Session(Event::ResumeFailed { gone: true }));
 }
 
 fn settings(s: &mut State) {

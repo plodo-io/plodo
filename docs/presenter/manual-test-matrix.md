@@ -23,7 +23,7 @@ Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS buil
 ## Session
 
 - **M-06 Create session:** pick up to three of the eight reactions and press *Start session* (debug builds use QA, release builds production). Pass: a fourth cannot be picked, the numbers show the order, and the invitation with code and QR appears.
-- **M-07 End session:** end a session with reactions, and one without. Pass: the first shows the recap, the second the start screen.
+- **M-07 End session:** end a session with reactions, and one without. Pass: the first shows the recap, the second the start screen, at once, also with the network off; a new session can be started straight away.
 - **M-08 Votes:** join from two phones (one by scanning the QR code) and send 50 votes. Pass: the invitation gives way to the live view at the first one, and all 50 are counted.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |
@@ -74,8 +74,8 @@ Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS buil
 
 ## Network and restart
 
-- **M-23 Sleep and wake:** put the machine to sleep during a session and wake it. Pass: the app reconnects to the session.
-- **M-24 Network drop:** drop the network for 30 s, then restore it. Pass: the status says it is reconnecting, then recovers; "votes may be missing" is shown.
+- **M-23 Sleep and wake:** put the machine to sleep during a session and wake it. Pass: within a few seconds of waking the app reconnects to the session.
+- **M-24 Network drop:** drop the network for 30 s, then restore it. Pass: the status says it is reconnecting and after about five seconds the "Connection lost" alert comes, then it recovers with "Connected again"; "votes may be missing" is shown. A drop of a second or two raises no alert.
 - **M-25 Restart:** quit and restart the app during an active session. Pass: the session resumes with its counts and timeline.
 - **M-26 Silent period:** stay silent for 10 minutes mid-session, then send a vote. Pass: the vote arrives.
 

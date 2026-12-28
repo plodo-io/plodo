@@ -30,7 +30,6 @@ struct Shared {
     machine: SessionMachine,
     /// A token-free line per event, for the failure message.
     log: Vec<String>,
-    terminates: usize,
 }
 
 struct MachineSink {
@@ -51,9 +50,6 @@ impl EventSink for MachineSink {
     fn send(&mut self, event: Event) {
         let mut g = self.state.lock().unwrap();
         g.log.push(describe(&event));
-        if matches!(event, Event::Terminate) {
-            g.terminates += 1;
-        }
         for i in step(&mut g.machine, event)
             .into_iter()
             .filter_map(DriverInput::from_effect)
@@ -69,6 +65,7 @@ pub struct Host {
     tx: UnboundedSender<DriverInput>,
     task: tokio::task::JoinHandle<()>,
     step_deadline: Duration,
+    endpoints: Endpoints,
 }
 
 impl Host {
@@ -79,7 +76,6 @@ impl Host {
         let state = Arc::new(Mutex::new(Shared {
             machine: SessionMachine::new(),
             log: vec![],
-            terminates: 0,
         }));
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         let sink = MachineSink {
@@ -92,6 +88,7 @@ impl Host {
             tx,
             task,
             step_deadline,
+            endpoints: endpoints.clone(),
         })
     }
 
@@ -115,10 +112,6 @@ impl Host {
             m.session()
                 .map_or(vec![], |s| s.options.iter().map(|o| o.count).collect())
         })
-    }
-
-    pub fn terminates(&self) -> usize {
-        self.state.lock().unwrap().terminates
     }
 
     /// What happened so far, for a failure message.
@@ -187,27 +180,28 @@ impl Host {
         .map_err(|e| format!("{e} Counts seen: {:?}.", self.counts()))
     }
 
-    /// Step 4: end the session; `terminate` must have been seen and the machine ends silently in NoSession.
+    /// Step 4: end the session. The machine is silent in NoSession at once; the DELETE that follows closes the session, so
+    /// that nobody can join it any more.
     pub async fn end(&self) -> Result<(), String> {
+        let id = self
+            .with(|m| m.session().map(|s| s.id.clone()))
+            .unwrap_or_default();
         self.user(Event::UserEnd { now: unix_now() });
-        self.until(
-            "end session",
-            "DELETE /v1/sessions/{id} (host token) and the `terminate` event on the stream",
-            || self.with(|m| m.phase() == Phase::NoSession),
-        )
-        .await?;
-        if self.terminates() != 1 {
-            return Err(format!(
-                "step `end session`: expected one `terminate` event, saw {}. Look at: the stream host after the DELETE. {}",
-                self.terminates(),
-                self.history()
-            ));
-        }
         if let Some(n) = self.with(|m| m.notice().map(|n| n.text.clone())) {
             return Err(format!(
                 "step `end session`: unexpected notice {n:?}. {}",
                 self.history()
             ));
+        }
+        let deadline = Instant::now() + self.step_deadline;
+        while Audience::join(&self.endpoints, &id).await.is_ok() {
+            if Instant::now() >= deadline {
+                return Err(format!(
+                    "step `end session` timed out: the session can still be joined. Look at: DELETE /v1/sessions/{{id}}. {}",
+                    self.history()
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
         }
         Ok(())
     }

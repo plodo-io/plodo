@@ -47,7 +47,6 @@ pub const SESSION_CELEBRATE_TOOLTIP: &str = "Toggle celebration on screen";
 /// Text of the end button.
 pub const SESSION_END: &str = "End session";
 /// The End button while the server is being told.
-pub const SESSION_ENDING: &str = "Ending…";
 /// Placeholder of the display select (components/ScreenSelectionDropdown.vue).
 pub const SCREEN_PLACEHOLDER: &str = "Select screen";
 /// Tooltip of the reconnect button (components/SessionHealth.vue).
@@ -143,6 +142,19 @@ pub const THANKS_EMOJI: &str = "\u{1F64C}";
 pub const CONNECTION_LOST: &str = "Connection lost";
 pub const CONNECTED_AGAIN: &str = "Connected again";
 pub const CONNECTED_AGAIN_EMOJI: &str = "\u{1F64C}";
+/// Alert: a new session's stream has not opened yet, so no reaction can arrive.
+pub const NOT_CONNECTED_YET: &str = "Reactions can't reach you just yet";
+/// Toast: the server is slow to answer Start.
+pub const SLOW_START: &str = "Still warming up, hang on";
+pub const SLOW_START_EMOJI: &str = "\u{1F914}";
+/// Alert: Start got no answer.
+pub const START_OFFLINE: &str = "Can't reach plodo. Are you online?";
+/// Alert: Start was answered with a server error.
+pub const START_SERVER_TROUBLE: &str = "plodo is catching its breath. Try again shortly";
+/// Alert: the part that talks to the server is gone.
+pub const NEEDS_RESTART: &str = "plodo tripped. Restart it to carry on";
+/// Alert at launch: a session was saved, but its key is gone.
+pub const NOT_RESUMED: &str = "Couldn't bring back your last session";
 /// The warning about a gap can be put away: its accessible name and tooltip.
 pub const DISMISS_MISSING: &str = "Dismiss the warning";
 /// The emoji beside a message that something went wrong.

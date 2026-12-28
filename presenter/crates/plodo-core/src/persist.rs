@@ -238,21 +238,32 @@ pub fn clear_session(prefs: &mut Prefs, store: &dyn CredentialStore) -> Result<(
     }
 }
 
-/// The saved session with its token, or nothing. If the prefs have a session but the store has
-/// no token for it (or is unavailable), the saved session is cleared. Expiry is not checked
+/// Why a saved session cannot be taken up again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// The store has no token for it: it is gone for good.
+    Gone,
+    /// The store could not be read; another launch may manage.
+    Unreadable,
+}
+
+/// The saved session with its token, or `Ok(None)` when none is saved. If the prefs have a session but the store has
+/// no token for it (or is unavailable), it is taken out of `prefs` and the reason returned. Expiry is not checked
 /// here: the state machine does that at `Event::AppStart`.
 pub fn restore_session(
     prefs: &mut Prefs,
     store: &dyn CredentialStore,
-) -> Option<(Session, String)> {
-    let session = prefs.session.clone()?;
-    match store.get(&session.id) {
-        Ok(Some(token)) => Some((session, token)),
-        _ => {
-            prefs.session = None;
-            None
-        }
-    }
+) -> Result<Option<(Session, String)>, Lost> {
+    let Some(session) = prefs.session.clone() else {
+        return Ok(None);
+    };
+    let lost = match store.get(&session.id) {
+        Ok(Some(token)) => return Ok(Some((session, token))),
+        Ok(None) => Lost::Gone,
+        Err(_) => Lost::Unreadable,
+    };
+    prefs.session = None;
+    Err(lost)
 }
 
 #[cfg(test)]
@@ -445,7 +456,9 @@ mod persist_tests {
         let mut prefs = Prefs::default();
         save_session(&mut prefs, &FileStoreFake::new(&dir.0), &session(), &token).unwrap();
         let (mut prefs, _) = parse_prefs(&write_prefs(&prefs));
-        let (s, t) = restore_session(&mut prefs, &FileStoreFake::new(&dir.0)).unwrap();
+        let (s, t) = restore_session(&mut prefs, &FileStoreFake::new(&dir.0))
+            .unwrap()
+            .unwrap();
         assert_eq!(s, session());
         assert_eq!(s.options[0].count, 3);
         assert_eq!(t, token);
@@ -454,7 +467,7 @@ mod persist_tests {
         clear_session(&mut prefs, &store).unwrap();
         assert!(prefs.session.is_none());
         assert_eq!(store.get("sess-1").unwrap(), None);
-        assert!(restore_session(&mut prefs, &store).is_none());
+        assert_eq!(restore_session(&mut prefs, &store), Ok(None));
     }
 
     #[test]
@@ -464,7 +477,7 @@ mod persist_tests {
         let store = FileStoreFake::new(&dir.0);
         let mut prefs = Prefs::default();
         save_session(&mut prefs, &store, &session(), &jwt(now - 1)).unwrap();
-        let (session, token) = restore_session(&mut prefs, &store).unwrap();
+        let (session, token) = restore_session(&mut prefs, &store).unwrap().unwrap();
         let mut m = SessionMachine::new();
         step(
             &mut m,
@@ -490,7 +503,8 @@ mod persist_tests {
         .unwrap();
         let (mut prefs, _) = parse_prefs(&write_prefs(&prefs));
         assert!(prefs.session.is_some());
-        assert!(restore_session(&mut prefs, &MemoryStore::new()).is_none());
+        let gone = restore_session(&mut prefs, &MemoryStore::new());
+        assert_eq!(gone, Err(Lost::Gone));
         assert!(prefs.session.is_none(), "stale saved session is cleared");
     }
 
@@ -501,9 +515,10 @@ mod persist_tests {
         assert_eq!(r, Err(StoreError::Unavailable));
         assert!(prefs.session.is_none());
         prefs.session = Some(session());
-        assert!(restore_session(&mut prefs, &Unavailable).is_none());
+        let lost = restore_session(&mut prefs, &Unavailable);
+        assert_eq!(lost, Err(Lost::Unreadable));
         assert!(prefs.session.is_none());
         let none = restore_session(&mut Prefs::default(), &MemoryStore::new());
-        assert!(none.is_none());
+        assert_eq!(none, Ok(None));
     }
 }

@@ -108,14 +108,11 @@ function vote(opt: string) {
   burst(opt);
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => (pressed.value = null), PRESS_MS);
-  void send(opt);
-}
-
-async function send(opt: string) {
-  if (!(await store.castVote(opt))) return;
+  // Counted as sent at once; sending, and trying again, happen behind the screen.
   sent.value++;
   // The number keeps a repeat of the same emoji from being silent to a screen reader.
   announcement.value = `${labelFor(opt)} sent (${sent.value})`;
+  void store.castVote(opt);
 }
 
 // The session is over for this person: the screen of the code says why.

@@ -354,9 +354,12 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
             }
         }
         (UpdateState::Downloading { .. }, Event::DownloadFailed(reason)) => {
-            acts.push(error(format!(
-                "The update did not download\n\nPlease try again. ({reason})"
-            )));
+            // Never a dialog over a talk: the tray item says it failed and takes another try.
+            if !session {
+                acts.push(error(format!(
+                    "The update did not download\n\nPlease try again. ({reason})"
+                )));
+            }
             next.state = UpdateState::Failed(reason);
         }
         (UpdateState::ReadyToRestart(_), Event::CheckRequested { silent: false })
@@ -690,10 +693,21 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 
 /// Shows a dialog with a pinned window out of its way. Blocks until it is answered.
 fn over_the_window<T>(flow: &Flow, dialog: impl FnOnce() -> T) -> T {
+    /// Lets the window back up, also when the dialog panics.
+    struct Held<'a>(&'a AppHandle<State>);
+    impl Drop for Held<'_> {
+        fn drop(&mut self) {
+            self.0.update(|_, _| crate::pin::hold(false));
+        }
+    }
     flow.app.update(|_, _| crate::pin::hold(true));
-    let answer = dialog();
-    flow.app.update(|_, _| crate::pin::hold(false));
-    answer
+    let _held = Held(&flow.app);
+    dialog()
+}
+
+/// What a worker reports: that of `work`, or `failed` when it panicked, so that the state never waits for ever.
+fn answer_of(work: impl FnOnce() -> Event, failed: Event) -> Event {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(failed)
 }
 
 fn kept_platform(flow: &Flow) -> Option<Arc<dyn Platform>> {
@@ -720,7 +734,7 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
     let flow = flow.clone();
     match action {
         Action::StartCheck { silent } => spawn("plodo-update-check", move || {
-            let event = match run_check(&flow) {
+            let check = || match run_check(&flow) {
                 Ok(Found::Nothing) => Event::NothingNew { silent },
                 Ok(Found::Newer {
                     version,
@@ -735,7 +749,12 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
                     Event::CheckFailed { reason, silent }
                 }
             };
-            send(&flow, event);
+            // A crash is nothing to put a dialog up for.
+            let failed = Event::CheckFailed {
+                reason: "the check stopped".into(),
+                silent: true,
+            };
+            send(&flow, answer_of(check, failed));
         }),
         Action::AskInstall(version) => spawn("plodo-update-ask", move || {
             let accept = over_the_window(&flow, || {
@@ -751,23 +770,25 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             send(&flow, Event::InstallAnswer { accept });
         }),
         Action::StartDownload => spawn("plodo-update-download", move || {
-            let Some(platform) = kept_platform(&flow) else {
-                send(&flow, Event::DownloadFailed("no update to download".into()));
-                return;
-            };
-            let last = std::cell::Cell::new(u64::MAX);
-            let result = platform.stage(&|_, done, total| {
-                let pct = done.saturating_mul(100).checked_div(total).unwrap_or(0);
-                if pct != last.get() {
-                    last.set(pct);
-                    send(&flow, Event::Progress { done, total });
+            let download = || {
+                let Some(platform) = kept_platform(&flow) else {
+                    return Event::DownloadFailed("no update to download".into());
+                };
+                let last = std::cell::Cell::new(u64::MAX);
+                let result = platform.stage(&|_, done, total| {
+                    let pct = done.saturating_mul(100).checked_div(total).unwrap_or(0);
+                    if pct != last.get() {
+                        last.set(pct);
+                        send(&flow, Event::Progress { done, total });
+                    }
+                });
+                match result {
+                    Ok(()) => Event::Staged,
+                    Err(why) => Event::DownloadFailed(why),
                 }
-            });
-            let event = match result {
-                Ok(()) => Event::Staged,
-                Err(why) => Event::DownloadFailed(why),
             };
-            send(&flow, event);
+            let failed = Event::DownloadFailed("the download stopped".into());
+            send(&flow, answer_of(download, failed));
         }),
         Action::AskRestart(version) => spawn("plodo-update-ask", move || {
             let accept = over_the_window(&flow, || {
@@ -889,6 +910,20 @@ mod tests {
     }
 
     // ---- the transitions ------------------------------------------------------------------
+
+    #[test]
+    fn update_a_failed_download_during_a_session_shows_no_dialog() {
+        let failed = || Event::DownloadFailed("x".into());
+        let (m, a) = step(&model(downloading()), failed(), true);
+        assert_eq!((m.state, a), (UpdateState::Failed("x".into()), vec![]));
+        assert_eq!(step(&model(downloading()), failed(), false).1.len(), 1);
+    }
+
+    #[test]
+    fn update_a_worker_that_panics_still_answers() {
+        let got = answer_of(|| panic!("boom in a worker"), Event::Staged);
+        assert_eq!(got, Event::Staged);
+    }
 
     #[test]
     fn update_idle_check_starts_a_check() {

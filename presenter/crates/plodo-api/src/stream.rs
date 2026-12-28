@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::pin::Pin;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use bytes::Bytes;
 use eventsource_stream::{EventStreamError, Eventsource};
@@ -24,7 +24,10 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The server sends a keep-alive every 20 s (`web/src/worker/session-object.ts`), so this much silence means the connection is
 /// dead: Wi-Fi gone, the computer back from sleep. Without it the app kept saying "Connected" while nothing arrived.
-pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(50);
+pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often silence is measured, so that a computer that wakes from sleep notices a dead stream within seconds.
+const SILENCE_SLICE: Duration = Duration::from_secs(1);
 
 /// At most this much of an error body is read on a failed connect.
 const ERROR_BODY_LIMIT: usize = 64 * 1024;
@@ -163,7 +166,10 @@ impl StreamClient {
         settings: StreamSettings,
     ) -> Result<Self, ApiError> {
         // TLS certificate verification stays at its default (on) in every build. No whole-request timeout.
+        // No idle connections are kept: after a sleep or a change of network, a new stream must not go over the old,
+        // dead HTTP/2 connection.
         let http = reqwest::Client::builder()
+            .pool_max_idle_per_host(0)
             .connect_timeout(settings.connect_timeout)
             .build()
             .map_err(ApiError::from_reqwest)?;
@@ -290,7 +296,7 @@ impl EventStream {
             Box::pin(bytes.map(|r| r.map_err(|e| ByteError::Broken(e.to_string()))));
         let bytes: ByteStream = match read_timeout {
             None => mapped,
-            Some(d) => Box::pin(with_read_timeout(mapped, d)),
+            Some(d) => Box::pin(with_read_timeout(mapped, d, SystemTime::now)),
         };
         Self {
             events: Box::pin(bytes.eventsource()),
@@ -342,17 +348,34 @@ impl EventStream {
 }
 
 /// Wraps a byte stream: after `limit` without a chunk, yields one `Timeout` error and stops.
+///
+/// Silence is the longer of two clocks: the monotonic one, which stands still while a computer sleeps, and the wall clock,
+/// which does not (but can be set back).
 fn with_read_timeout(
     inner: ByteStream,
     limit: Duration,
+    wall: impl Fn() -> SystemTime + Send + Clone + 'static,
 ) -> impl Stream<Item = Result<Bytes, ByteError>> + Send {
-    stream::unfold(Some(inner), move |state| async move {
-        let mut inner = state?;
-        match tokio::time::timeout(limit, inner.next()).await {
-            Ok(Some(Ok(b))) => Some((Ok(b), Some(inner))),
-            Ok(Some(Err(e))) => Some((Err(e), None)),
-            Ok(None) => None,
-            Err(_) => Some((Err(ByteError::Timeout), None)),
+    stream::unfold(Some(inner), move |state| {
+        let wall = wall.clone();
+        async move {
+            let mut inner = state?;
+            let (started, started_wall) = (tokio::time::Instant::now(), wall());
+            loop {
+                let asleep = wall().duration_since(started_wall).unwrap_or_default();
+                let silent = started.elapsed().max(asleep);
+                if silent >= limit {
+                    return Some((Err(ByteError::Timeout), None));
+                }
+                let slice = (limit - silent).min(SILENCE_SLICE);
+                // Dropping an unfinished `next` loses nothing.
+                return match tokio::time::timeout(slice, inner.next()).await {
+                    Err(_) => continue,
+                    Ok(Some(Ok(b))) => Some((Ok(b), Some(inner))),
+                    Ok(Some(Err(e))) => Some((Err(e), None)),
+                    Ok(None) => None,
+                };
+            }
         }
     })
 }
@@ -360,6 +383,27 @@ fn with_read_timeout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The computer sleeps: the wall clock jumps, the monotonic one does not.
+    #[tokio::test(start_paused = true)]
+    async fn silence_across_a_sleep_ends_the_stream_within_seconds() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let slept = Arc::new(AtomicU64::new(0));
+        let clock = slept.clone();
+        let wall =
+            move || SystemTime::UNIX_EPOCH + Duration::from_secs(clock.load(Ordering::Relaxed));
+        let inner: ByteStream = Box::pin(stream::pending());
+        let mut bytes = Box::pin(with_read_timeout(inner, DEFAULT_READ_TIMEOUT, wall));
+        let t0 = tokio::time::Instant::now();
+        let wake = async {
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            slept.store(3600, Ordering::Relaxed);
+        };
+        let (end, ()) = tokio::join!(bytes.next(), wake);
+        assert!(matches!(end, Some(Err(ByteError::Timeout))));
+        assert!(t0.elapsed() <= Duration::from_secs(4), "{:?}", t0.elapsed());
+    }
 
     async fn replay(chunks: &[&[u8]]) -> (Vec<StreamEvent>, StreamEnd) {
         EventStream::replay(chunks.iter().map(|c| c.to_vec()).collect::<Vec<_>>()).await
