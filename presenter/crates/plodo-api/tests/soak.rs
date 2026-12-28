@@ -247,6 +247,14 @@ impl Transport for Fed {
         Box::pin(async { Ok(EndOutcome::Ended) })
     }
 
+    fn unlink(
+        &self,
+        _session_id: String,
+        _token: Token,
+    ) -> BoxFuture<'static, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn connect(
         &self,
         _token: Token,

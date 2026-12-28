@@ -15,7 +15,7 @@ pub const UNHANDLED_CAP: usize = 64;
 /// The groups of effects that go to a handler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
-    /// `Net`, `StartRetryTimer`, `CancelRetryTimer`.
+    /// `Net`, `StartRetryTimer`, `CancelRetryTimer`, `UnlinkInstall`.
     Network,
     /// `Overlay`.
     Overlay,
@@ -60,9 +60,10 @@ pub fn register(group: Group, handler: Handler) {
 /// The group an effect goes to; `None` for those the dispatcher carries out itself.
 pub fn group_of(effect: &AppEffect) -> Option<Group> {
     match effect {
-        AppEffect::Net(_) | AppEffect::StartRetryTimer { .. } | AppEffect::CancelRetryTimer => {
-            Some(Group::Network)
-        }
+        AppEffect::Net(_)
+        | AppEffect::StartRetryTimer { .. }
+        | AppEffect::CancelRetryTimer
+        | AppEffect::UnlinkInstall => Some(Group::Network),
         AppEffect::Overlay(_) => Some(Group::Overlay),
         AppEffect::SavePrefs | AppEffect::SaveSession => Some(Group::Saving),
         AppEffect::CopyText(_)

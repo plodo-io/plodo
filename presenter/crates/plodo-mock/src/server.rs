@@ -94,6 +94,10 @@ pub async fn start(config: Config) -> std::io::Result<MockHandle> {
     let mut rest = Router::new()
         .route("/v1/sessions", post(handlers::create_session))
         .route("/v1/sessions/{id}", delete(handlers::delete_session))
+        .route(
+            "/v1/sessions/{id}/install",
+            delete(handlers::unlink_install),
+        )
         .route("/v1/sessions/{id}/audience", post(handlers::join_session))
         .route("/v1/sessions/{id}/votes", post(handlers::cast_vote))
         .route("/v1/app/latest", get(handlers::app_latest))

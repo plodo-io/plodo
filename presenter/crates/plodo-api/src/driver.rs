@@ -14,6 +14,7 @@ use std::collections::hash_map::RandomState;
 use std::future::Future;
 use std::hash::{BuildHasher, Hasher};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::BoxFuture;
@@ -42,6 +43,14 @@ pub enum DriverInput {
     CancelRetryTimer,
     /// Hand over the id and token of a session restored at app start (`NetCmd::Connect` carries none).
     Restore {
+        /// Server session id.
+        session_id: String,
+        /// Host token.
+        token: Token,
+    },
+    /// Have the server take the installation ID off this session. Tried again until it is done, refused, or the session is
+    /// over; no event tells how it went.
+    UnlinkInstall {
         /// Server session id.
         session_id: String,
         /// Host token.
@@ -132,6 +141,8 @@ pub trait Transport: Send + Sync + 'static {
         session_id: String,
         token: Token,
     ) -> BoxFuture<'static, Result<EndOutcome, ApiError>>;
+    /// `DELETE /v1/sessions/{id}/install`.
+    fn unlink(&self, session_id: String, token: Token) -> BoxFuture<'static, Result<(), ApiError>>;
     /// One stream connection attempt.
     fn connect(&self, token: Token)
     -> BoxFuture<'static, Result<Box<dyn NetStream>, ConnectError>>;
@@ -182,6 +193,11 @@ impl Transport for ApiTransport {
         Box::pin(async move { rest.end_session(&session_id, &token).await })
     }
 
+    fn unlink(&self, session_id: String, token: Token) -> BoxFuture<'static, Result<(), ApiError>> {
+        let rest = self.rest.clone();
+        Box::pin(async move { rest.unlink_install(&session_id, &token).await })
+    }
+
     fn connect(
         &self,
         token: Token,
@@ -222,9 +238,26 @@ type Requests = FuturesUnordered<BoxFuture<'static, Done>>;
 type Connecting =
     Pin<Box<dyn Future<Output = Result<Box<dyn NetStream>, ConnectError>> + Send + 'static>>;
 
+/// The wait after the first failed try to unlink; it doubles up to [`UNLINK_MAX_WAIT`].
+const UNLINK_FIRST_WAIT: Duration = Duration::from_secs(2);
+const UNLINK_MAX_WAIT: Duration = Duration::from_secs(300);
+
+/// Tries until the server has done it or refuses. No answer, a fault of the server's and "too many" may pass; anything else
+/// (401: the token is no longer good) will not.
+async fn unlink<T: Transport>(transport: Arc<T>, session_id: String, token: Token) {
+    let mut wait = UNLINK_FIRST_WAIT;
+    while let Err(e) = transport.unlink(session_id.clone(), token.clone()).await {
+        if e.status().is_some_and(|s| s < 500 && s != 429) {
+            return;
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(UNLINK_MAX_WAIT);
+    }
+}
+
 /// The driver. Build it, then [`run`](Driver::run) it or [`spawn`](Driver::spawn) it.
 pub struct Driver<T, S, E> {
-    transport: T,
+    transport: Arc<T>,
     sink: S,
     env: E,
 }
@@ -233,7 +266,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
     /// A driver over this transport, event sink and clock/jitter source.
     pub fn new(transport: T, sink: S, env: E) -> Self {
         Self {
-            transport,
+            transport: Arc::new(transport),
             sink,
             env,
         }
@@ -257,6 +290,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
         let mut stream: Option<Box<dyn NetStream>> = None;
         let mut connecting: Option<Connecting> = None;
         let mut requests: Requests = FuturesUnordered::new();
+        let mut unlinking: Option<BoxFuture<'static, ()>> = None;
 
         loop {
             // `biased` keeps the order of events reproducible: commands first.
@@ -297,6 +331,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                             // The machine sends it only after it dropped the session: nothing is expected back.
                             stream = None;
                             connecting = None;
+                            unlinking = None;
                         }
                         DriverInput::StartRetryTimer { secs } => {
                             timer = Some(Timer { start: Instant::now(), secs, ticks_sent: 0 });
@@ -304,6 +339,9 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         DriverInput::CancelRetryTimer => timer = None,
                         DriverInput::Restore { session_id, token } => {
                             creds = Some((session_id, token));
+                        }
+                        DriverInput::UnlinkInstall { session_id, token } => {
+                            unlinking = Some(Box::pin(unlink(self.transport.clone(), session_id, token)));
                         }
                     }
                 }
@@ -339,6 +377,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                     }
                     Done::Ended(Err(e)) => self.sink.send(Event::EndFailed { status: e.status() }),
                 },
+                () = async { unlinking.as_mut().expect("guarded").await }, if unlinking.is_some() => unlinking = None,
                 result = async { connecting.as_mut().expect("guarded").await }, if connecting.is_some() => {
                     connecting = None;
                     match result {
@@ -414,7 +453,7 @@ mod tests {
     use super::*;
     use plodo_core::machine::{Phase, SessionMachine, StreamState, step};
     use std::collections::VecDeque;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     // ---- fake transport -------------------------------------------------------------------------------
 
@@ -454,6 +493,9 @@ mod tests {
         /// How long an end request takes.
         end_delay: Duration,
         ends: Arc<Mutex<u32>>,
+        /// Offsets of every unlink call, and the statuses they answer (0: no answer at all; none left: done).
+        unlinks: Arc<Mutex<Vec<Duration>>>,
+        unlink_answers: Arc<Mutex<VecDeque<u16>>>,
     }
 
     impl Fake {
@@ -464,6 +506,8 @@ mod tests {
                 script: Default::default(),
                 end_delay: Duration::ZERO,
                 ends: Default::default(),
+                unlinks: Default::default(),
+                unlink_answers: Default::default(),
             }
         }
         fn push(&self, c: Connect) {
@@ -496,6 +540,21 @@ mod tests {
                 tokio::time::sleep(d).await;
                 *ends.lock().unwrap() += 1;
                 Ok(EndOutcome::Ended)
+            })
+        }
+        fn unlink(&self, id: String, token: Token) -> BoxFuture<'static, Result<(), ApiError>> {
+            assert_eq!((id.as_str(), token.expose()), ("s1", "T"));
+            self.unlinks.lock().unwrap().push(self.t0.elapsed());
+            let answer = self.unlink_answers.lock().unwrap().pop_front();
+            Box::pin(async move {
+                match answer {
+                    None => Ok(()),
+                    Some(0) => Err(ApiError::Transport("fake: offline".into())),
+                    Some(status) => Err(ApiError::Status {
+                        status,
+                        problem: None,
+                    }),
+                }
             })
         }
         fn connect(
@@ -829,6 +888,88 @@ mod tests {
         h.shutdown().await;
     }
 
+    fn unlink() -> DriverInput {
+        DriverInput::UnlinkInstall {
+            session_id: "s1".into(),
+            token: Token::new("T"),
+        }
+    }
+
+    /// A connected session with these answers to the unlinking, which has just been asked for.
+    async fn unlinking(answers: impl IntoIterator<Item = u16>) -> (Fake, Harness) {
+        let fake = Fake::new();
+        fake.push(Connect::Open(vec![], None));
+        fake.unlink_answers.lock().unwrap().extend(answers);
+        let h = harness(fake.clone());
+        h.create();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        h.tx.send(unlink()).unwrap();
+        (fake, h)
+    }
+
+    fn unlinks(fake: &Fake) -> Vec<Duration> {
+        fake.unlinks.lock().unwrap().clone()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlinking_is_tried_again_and_the_session_hears_nothing() {
+        let (fake, h) = unlinking([500, 0, 429, 503, 0, 0, 0, 0, 0, 0]).await;
+        let before = h.events().len();
+        tokio::time::sleep(s(24 * 3600)).await;
+        let at = unlinks(&fake);
+        let gaps: Vec<u64> = at.windows(2).map(|w| (w[1] - w[0]).as_secs()).collect();
+        assert_eq!(gaps, [2, 4, 8, 16, 32, 64, 128, 256, 300, 300]);
+        assert_eq!(h.events().len(), before);
+        assert_eq!(h.phase(), Phase::Active);
+        assert_eq!(h.stream_state(), StreamState::Connected);
+        // Done, so a later no is a new request.
+        h.tx.send(unlink()).unwrap();
+        tokio::time::sleep(s(1)).await;
+        assert_eq!(unlinks(&fake).len(), at.len() + 1);
+        h.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlinking_stops_when_refused() {
+        for status in [401, 403, 404, 405] {
+            let (fake, h) = unlinking([status]).await;
+            tokio::time::sleep(s(3600)).await;
+            assert_eq!(unlinks(&fake).len(), 1, "{status}");
+            h.shutdown().await;
+        }
+    }
+
+    /// Asked again while it waits: at once, and one series of tries, not two.
+    #[tokio::test(start_paused = true)]
+    async fn a_second_no_replaces_the_first() {
+        let (fake, h) = unlinking([0, 0, 0]).await;
+        tokio::time::sleep(s(3)).await;
+        assert_eq!(unlinks(&fake).len(), 2);
+        h.tx.send(unlink()).unwrap();
+        tokio::time::sleep(s(3600)).await;
+        assert_eq!(unlinks(&fake).len(), 4);
+        h.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlinking_ends_with_the_session_and_holds_up_nothing() {
+        let (fake, h) = unlinking([0; 100]).await;
+        tokio::time::sleep(s(3)).await;
+        h.user(Event::UserEnd { now: NOW });
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(h.phase(), Phase::NoSession);
+        let tries = unlinks(&fake).len();
+        tokio::time::sleep(s(3600)).await;
+        assert_eq!(unlinks(&fake).len(), tries);
+        h.shutdown().await;
+
+        let (_, h) = unlinking([0; 100]).await;
+        tokio::time::sleep(s(3)).await;
+        let begun = Instant::now();
+        h.shutdown().await;
+        assert_eq!(begun.elapsed(), Duration::ZERO);
+    }
+
     #[test]
     fn effects_convert_and_tokens_stay_out_of_debug() {
         assert_eq!(DriverInput::from_effect(Effect::Persist), None);
@@ -842,6 +983,11 @@ mod tests {
             Some(DriverInput::Cmd(NetCmd::Connect))
         );
         let r = DriverInput::Restore {
+            session_id: "s".into(),
+            token: Token::new("SECRET-TOKEN"),
+        };
+        assert!(!format!("{r:?}").contains("SECRET"));
+        let r = DriverInput::UnlinkInstall {
             session_id: "s".into(),
             token: Token::new("SECRET-TOKEN"),
         };

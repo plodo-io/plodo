@@ -104,10 +104,16 @@ fn flush_once(done: &AtomicBool, flush: fn(), stop_net: fn()) {
     }
 }
 
-/// What quitting writes and sends: the settings first, they matter more.
+/// What quitting writes and sends, in this order: the settings matter more, and the sending can take a while.
+const QUIT_STEPS: &[(&str, fn())] = &[
+    ("settings", crate::persist::flush),
+    ("usage", crate::net::flush_usage),
+];
+
 fn flush() {
-    crate::persist::flush();
-    crate::net::flush_usage();
+    for (_, step) in QUIT_STEPS {
+        step();
+    }
 }
 
 /// Rune's quit hook: every quit that does not start in the tray (OS quit, Cmd+Q, logout).
@@ -614,6 +620,13 @@ mod tests {
     fn only_the_mac_store_build_leaves_out_the_support_link() {
         let mac_store = cfg!(target_os = "macos") && !cfg!(feature = "self-update");
         assert_eq!(new_state().support_link, !mac_store);
+    }
+
+    /// The settings matter more than the last usage events, which can take the time there is.
+    #[test]
+    fn app_quit_saves_before_it_sends() {
+        let names: Vec<_> = QUIT_STEPS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, ["settings", "usage"]);
     }
 
     fn args(list: &[&str]) -> Vec<String> {

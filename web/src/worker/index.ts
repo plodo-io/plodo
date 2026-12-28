@@ -112,7 +112,7 @@ async function createSession(request: Request, env: Env, ctx: ExecutionContext):
     appVersion: appVersion(request),
     country: requestContext(request).country,
     // Sent only by an app whose user shares usage data.
-    install: installId(request.headers.get("x-install-id")),
+    install: installId(request.headers.get("x-install-token")),
   };
   for (let attempt = 0; attempt < 6; attempt++) {
     const sessionId = generateSessionId();

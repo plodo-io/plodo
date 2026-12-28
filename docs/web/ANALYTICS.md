@@ -40,16 +40,19 @@ get a new random id each time, so "unique users" on them means nothing. The nigh
 ## App events (only after a yes)
 `POST /v1/app/events` passes on the events of the catalogue (`../superpowers/specs/2026-12-28-usage-events.md`, "App"). The distinct
 id is the install ID, no person profile is made, and `app_version`, `os`, `os_version`, `channel` and `$geoip_country_code` (from
-Cloudflare) go with each. The IP address and browser string are not passed on. With a yes, `session_created`, `session_started` and
-`session_ended` carry the same ID as `install`. When sharing is switched off during a session, the app has the ID removed from it
-(`DELETE /v1/sessions/{code}/install`): events recorded after that carry none; those recorded before keep it. Anyone can post to the address, so the figures can hold made-up events
+Cloudflare) go with each. The IP address and browser string are not passed on. With a yes, `session_created`, `session_started` and,
+when the host ends it, `session_ended` carry the same ID as `install`. A session that expires sends it without: the presenter's token
+is gone by then, and with it the way to take the ID back. The ID stays stored with such a session until it expires (30 days). When sharing is switched off during a session, the app has the ID removed from it
+(`DELETE /v1/sessions/{code}/install`): events recorded after that carry none; those recorded before keep it.
+The app repeats this while the session runs, and once more when it starts again with a saved session. Anyone can post to the address, so the figures can hold made-up events
 (`SECURITY.md`).
 
 ## Never sent
 A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). No field asks for a name; the one free text is what a campaign tag in a
 link says (`utm_*`: up to 40 letters, digits, `_`, `.` or `-`), so put no names in campaign links. The IP address and
 the browser string only on the three visitor events (`$pageview`, `download_click`, `video_played`), never on another. This is about events: Cloudflare's own request logs (7 days) and HTTP analytics (about a
-month) can hold the IP address, the browser string, addresses with session codes and request headers such as the app's install ID. A campaign tag (`utm_*`) shaped like a session code is dropped, which includes real names such as `may-day`.
+month) can hold the IP address, the browser string and addresses with session codes. The app's install ID should not be in them: it travels in the body of its events, which is not logged, and in the header `X-Install-Token`, whose value
+Cloudflare's documentation says is redacted. A campaign tag (`utm_*`) shaped like a session code is dropped, which includes real names such as `may-day`.
 
 ## Counting visitors
 No cookie, nothing stored in the browser. For the visitor events the Worker passes the IP address and the browser string to PostHog

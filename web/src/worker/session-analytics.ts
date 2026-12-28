@@ -64,11 +64,10 @@ export class SessionAnalytics {
 
   /** The presenter switched sharing off: no later event carries the ID. A failed write throws, so that nobody is told it is gone. */
   forgetInstall(): void {
-    const row = this.live();
-    // Without one there is nothing stored (and, in an old table, no column).
-    if (!row?.install) return;
-    this.sql.exec("UPDATE analytics SET install = NULL");
-    row.install = undefined;
+    // Asked of storage and not of live(), which takes a failed read, or an end that got halfway, for "nothing there".
+    const column = [...this.sql.exec("SELECT 1 FROM pragma_table_info('analytics') WHERE name = 'install'")];
+    if (column.length) this.sql.exec("UPDATE analytics SET install = NULL");
+    if (this.row) this.row.install = undefined;
   }
 
   /** The presenter's stream is open. */
@@ -123,7 +122,8 @@ export class SessionAnalytics {
           duration_seconds: secondsSince(row.startedAt),
           votes_refused: this.votesRefused,
           reactions_dropped: this.reactionsDropped,
-          install: row.install,
+          // Not on an expiry: the presenter's token is gone long before it, and with it the way to take the ID back.
+          install: reason === "host" ? row.install : undefined,
         });
       }
     });

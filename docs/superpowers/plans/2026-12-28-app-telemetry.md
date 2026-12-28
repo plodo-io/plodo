@@ -12,7 +12,7 @@
 
 ## Global Constraints
 - **Never do, and never stop to ask for, a step marked (owner):** skip it, carry on, and list it in the final report. No push, no deploy, no account change, no remote binding, nothing sent to PostHog.
-- Without a yes: no request to `/v1/app/events`, no install ID created or stored, no `X-Install-Id` header. Only "the question was asked" is stored.
+- Without a yes: no request to `/v1/app/events`, no install ID created or stored, no `X-Install-Token` header. Only "the question was asked" is stored.
 - Yes and No are equal buttons with nothing preselected. The page names PostHog and the purpose and links to the privacy policy.
 - Switching off in Settings stops sending at once and deletes the install ID and anything queued.
 - Events and properties exactly as in the catalogue; every value from a fixed set or a number. No free text, paths, codes, names or log text.
@@ -65,7 +65,7 @@
 
 **Files:** Create `presenter/crates/plodo-api/src/telemetry.rs`; modify `plodo-api/src/{lib,rest,driver}.rs`, `plodo-app/src/{effects,net,persist,update,app}.rs`; modify `presenter/crates/plodo-core/src/app/{mod,strings,tests}.rs`, `presenter/crates/plodo-ui/src/screens/{settings,tests}.rs`.
 
-**Produces:** `POST {api}/v1/app/events` with `{ "install": uuid, "app_version", "os": "macos|windows|linux", "os_version": "major.minor", "channel": "direct|store", "events": [{ "name", "props", "at" }] }`, `X-App-Version`; `X-Install-Id` on session creation while sharing.
+**Produces:** `POST {api}/v1/app/events` with `{ "install": uuid, "app_version", "os": "macos|windows|linux", "os_version": "major.minor", "channel": "direct|store", "events": [{ "name", "props", "at" }] }`, `X-App-Version`; `X-Install-Token` on session creation while sharing.
 
 **Rules:**
 - Install ID: a random UUID made at the yes, kept in preferences with the answer (`persist.rs` `KEYS`/`OWNED`), removed on a no.
@@ -85,7 +85,7 @@
 
 **Rules:**
 - `POST /v1/app/events`: JSON, at most 16 KB and 50 events, rate limited per address; unknown names, properties or values are dropped, a malformed envelope is 400, otherwise 204. The install ID must be a UUID. Forwarded with the server plan's client; distinct id = install ID, `$process_person_profile: false`, `$geoip_country_code` from Cloudflare. `at` older than a day or in the future is replaced by now.
-- Create with a UUID in `X-Install-Id` adds `install` to `session_created`, `session_started` and `session_ended` only. The session object's `analytics` table gets an `install` column; rows stored before this deploy have none and must still work.
+- Create with a UUID in `X-Install-Token` adds `install` to `session_created`, `session_started` and `session_ended` only. The session object's `analytics` table gets an `install` column; rows stored before this deploy have none and must still work.
 - Forged events can only add noise within the listed values; say so in `docs/web/SECURITY.md`.
 
 - [ ] **Step 1: Failing tests:** `only_listed_values_pass` (free text in every field), `limits`, `install_id_only_on_presenter_events`, `posthog_down_answers_204`.

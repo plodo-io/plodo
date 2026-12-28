@@ -474,6 +474,7 @@ fn app_restore_at_start() {
             AppEffect::Overlay(OverlayCmd::MoveTo(b.clone())),
             AppEffect::Overlay(OverlayCmd::Show),
             AppEffect::Net(NetCmd::Connect),
+            AppEffect::UnlinkInstall,
         ]
     );
     assert!(s.celebrate);
@@ -1013,8 +1014,8 @@ fn restored(new_installation: bool, tour_seen: bool) -> Restored {
 const INSTALL: &str = "0b8f6d5e-6a1c-4c55-9d2f-3f1f0c9b7a10";
 
 /// The saved ID that goes with the saved answer `share`.
-fn install_of(share: Share) -> Option<String> {
-    (share == Share::Yes).then(|| INSTALL.to_string())
+fn install_of(share: Share) -> Option<SavedInstallId> {
+    (share == Share::Yes).then(|| INSTALL.into())
 }
 
 #[test]
@@ -1482,6 +1483,209 @@ fn switching_off_forgets() {
     assert_eq!(events(&mut s, a_whole_talk()), []);
 }
 
+fn unlinks(fx: &[AppEffect]) -> usize {
+    fx.iter()
+        .filter(|e| **e == AppEffect::UnlinkInstall)
+        .count()
+}
+
+/// The server holds the ID with the session: a no takes it off there too, also one that follows no yes of this run.
+#[test]
+fn a_no_during_a_session_unlinks_it() {
+    let mut s = sharing_session();
+    let fx = apply(&mut s, Intent::SetShare(false));
+    assert_eq!(unlinks(&fx), 1);
+    assert_eq!(s.machine.phase(), Phase::Active);
+    assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(false))), 0);
+    assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(true))), 0);
+
+    let mut s = running();
+    apply(&mut s, saved(Share::Unasked));
+    assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(false))), 1);
+}
+
+#[test]
+fn a_no_while_a_session_is_being_created_unlinks_it_once_it_is_there() {
+    // A new yes meanwhile makes no difference: the session was asked for under the old ID.
+    for answers in [&[false][..], &[false, true]] {
+        let mut s = started(Share::Yes);
+        choose(&mut s, 0, 0);
+        apply(&mut s, Intent::Start);
+        for on in answers {
+            assert_eq!(unlinks(&apply(&mut s, Intent::SetShare(*on))), 0);
+        }
+        assert_eq!(unlinks(&apply(&mut s, create_ok())), 1, "{answers:?}");
+        assert_eq!(unlinks(&apply(&mut s, stream_ended())), 0, "once");
+    }
+    // The creation fails: nothing to unlink, and nothing left over for the next session.
+    let mut s = started(Share::Yes);
+    choose(&mut s, 0, 0);
+    apply(&mut s, Intent::Start);
+    apply(&mut s, Intent::SetShare(false));
+    let failed = Event::CreateFailed {
+        title: None,
+        status: None,
+    };
+    assert_eq!(unlinks(&apply(&mut s, Intent::Session(failed))), 0);
+    apply(&mut s, Intent::Start);
+    assert_eq!(unlinks(&apply(&mut s, create_ok())), 0);
+    assert!(s.session().is_some());
+}
+
+/// Whether the last run got it through is not known: a no is told again.
+#[test]
+fn a_restored_session_is_unlinked_after_a_no() {
+    let session = || Session {
+        id: "ZIT-JH7".into(),
+        options: vec![],
+    };
+    let expired = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode("{\"exp\":5}"));
+    for (share, install, token, want) in [
+        (Share::No, None, live_token(), 1),
+        (Share::Yes, None, live_token(), 1), // half an answer: a no
+        (Share::Yes, Some(INSTALL.into()), live_token(), 0),
+        (Share::Unasked, None, live_token(), 0),
+        (Share::No, None, expired, 0),
+    ] {
+        let mut s = State::new();
+        let r = Restored {
+            share,
+            install,
+            session: Some((session(), token)),
+            now: NOW,
+            ..restored(false, true)
+        };
+        assert_eq!(
+            unlinks(&apply(&mut s, Intent::Restore(r))),
+            want,
+            "{share:?}"
+        );
+    }
+}
+
+#[test]
+fn the_install_id_stays_out_of_debug() {
+    let mut s = started(Share::Yes);
+    assert_eq!(s.install_id(), Some(INSTALL));
+    let intent = Intent::InstallId(Some(INSTALL.into()));
+    let restored = saved(Share::Yes);
+    let shown = format!("{s:?} {intent:?} {restored:?}");
+    assert!(!shown.contains(INSTALL), "{shown}");
+    apply(&mut s, intent);
+    assert_eq!(s.install_id(), Some(INSTALL));
+}
+
+/// Every variant of an enum without data. A new one does not compile until it is listed.
+macro_rules! every {
+    ($t:ident: $($v:ident),+) => {{
+        let _ = |x: $t| match x { $($t::$v => ()),+ };
+        [$($t::$v),+]
+    }};
+}
+
+/// Every event with every value the app can send. The matches are there to fail when a kind is added: list it below then.
+fn every_event() -> Vec<AppEvent> {
+    let _ = |e: AppEvent| match e {
+        AppEvent::AppOpened { .. }
+        | AppEvent::TourDone { .. }
+        | AppEvent::OverlayChecked { .. }
+        | AppEvent::SettingChanged(
+            Setting::Layout(_)
+            | Setting::Glow(_)
+            | Setting::Celebrate(_)
+            | Setting::Pinned(_)
+            | Setting::Display(DisplayChange::Changed),
+        )
+        | AppEvent::InviteUsed { .. }
+        | AppEvent::RecapCopied {}
+        | AppEvent::Failed(
+            Failure::Create { .. }
+            | Failure::Stream
+            | Failure::End { .. }
+            | Failure::UpdateCheck
+            | Failure::UpdateDownload
+            | Failure::UpdateRestart,
+        )
+        | AppEvent::UpdateAnswered { .. }
+        | AppEvent::LinkOpened { .. } => (),
+    };
+    let mut all = vec![AppEvent::AppOpened {
+        first_run: true,
+        displays: 2,
+    }];
+    for left in every!(TourLeft: Finished, Skipped) {
+        // The guide is never left on the question.
+        let pages = every!(Page: What, How, Where, Support, Question);
+        all.extend(
+            pages
+                .into_iter()
+                .filter(|page| *page != Page::Question)
+                .map(|page| AppEvent::TourDone { left, page }),
+        );
+    }
+    all.extend(every!(Capability: Supported, Unsupported, Failed).map(|c| {
+        AppEvent::OverlayChecked {
+            click_through: c,
+            on_top: c,
+            placement: c,
+        }
+    }));
+    let layouts = every!(Layout: BottomRight, BottomLeft, FullWidth, AllSides);
+    all.extend(layouts.map(|l| AppEvent::SettingChanged(Setting::Layout(l))));
+    all.extend(
+        [
+            Setting::Glow(false),
+            Setting::Celebrate(false),
+            Setting::Pinned(false),
+            Setting::Display(DisplayChange::Changed),
+        ]
+        .map(AppEvent::SettingChanged),
+    );
+    all.extend(every!(Invite: Code, Qr, Page).map(|how| AppEvent::InviteUsed { how }));
+    all.push(AppEvent::RecapCopied {});
+    all.extend(
+        [
+            Failure::Create { status: Some(429) },
+            Failure::Create { status: None },
+            Failure::End { status: Some(500) },
+            Failure::End { status: None },
+            Failure::Stream,
+            Failure::UpdateCheck,
+            Failure::UpdateDownload,
+            Failure::UpdateRestart,
+        ]
+        .map(AppEvent::Failed),
+    );
+    all.extend(
+        every!(UpdateStep: Install, Restart)
+            .map(|step| AppEvent::UpdateAnswered { step, accept: true }),
+    );
+    let links = every!(Link: Support, Issue, Source, Licences, Site, Terms, Privacy);
+    all.extend(links.map(|link| AppEvent::LinkOpened { link }));
+    all
+}
+
+/// The server drops what it does not know, without a word. So the web tests send it this file, which is what the app can send:
+/// a new event fails here first, and there until the server lists it.
+#[test]
+fn the_server_is_tested_with_every_event() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../web/test/fixtures/app-events.json"
+    );
+    let want = serde_json::to_value(every_event()).unwrap();
+    if std::env::var_os("PLODO_WRITE_FIXTURES").is_some() {
+        let text = serde_json::to_string_pretty(&want).unwrap();
+        std::fs::write(path, text + "\n").unwrap();
+    }
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let have: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    assert!(
+        have == want,
+        "{path} is out of date: run this test with PLODO_WRITE_FIXTURES=1, then the web tests"
+    );
+}
+
 fn saved(share: Share) -> Intent {
     Intent::Restore(Restored {
         share,
@@ -1610,7 +1814,7 @@ fn an_answer_and_an_id_that_do_not_match_are_a_no() {
             let mut s = State::new();
             let r = Restored {
                 share,
-                install: install.map(str::to_string),
+                install: install.map(SavedInstallId::from),
                 unreadable,
                 tour_seen: true,
                 ..restored(false, true)

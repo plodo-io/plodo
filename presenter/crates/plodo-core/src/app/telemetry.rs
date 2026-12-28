@@ -8,12 +8,15 @@
 //! The events serialize as `{"name": ..., "props": {...}}`. Their values are numbers, switches and names from fixed sets: no
 //! type here can carry text of the presenter's.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use super::overlay::Capability;
 use super::tour::{Page, Tour};
 use super::{AppEffect, State, strings};
 use crate::layout::Layout;
+use crate::machine::Phase;
 
 /// The answer to "Help improve plodo?".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -33,6 +36,32 @@ impl Share {
     #[must_use]
     pub fn is_unasked(&self) -> bool {
         *self == Share::Unasked
+    }
+}
+
+/// The random ID of an installation as text, to show, copy and save. Its `Debug` output is redacted so that it cannot leak into
+/// logs. Whether it is one is checked where it is read and sent.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SavedInstallId(String);
+
+impl SavedInstallId {
+    /// The text, for the screen, the clipboard, the settings file and the sender only.
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for SavedInstallId {
+    fn from(id: &str) -> Self {
+        Self(id.to_owned())
+    }
+}
+
+impl fmt::Debug for SavedInstallId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SavedInstallId(<redacted>)")
     }
 }
 
@@ -250,6 +279,8 @@ pub(super) struct Usage {
     tour_done: Option<AppEvent>,
     /// The present outage of the stream has been counted.
     pub(super) outage_counted: bool,
+    /// A no came while a session was being created, perhaps with the ID: take it off once the session is there.
+    pub(super) unlink_created: bool,
 }
 
 impl Usage {
@@ -368,5 +399,10 @@ pub(super) fn answer(state: &mut State, yes: bool, fx: &mut Vec<AppEffect>) {
             fx.push(AppEffect::ForgetInstall);
         }
         fx.push(AppEffect::SavePrefs);
+        match state.machine.phase() {
+            Phase::NoSession => {}
+            Phase::Creating => state.usage.unlink_created = true,
+            Phase::Active | Phase::Ending => fx.push(AppEffect::UnlinkInstall),
+        }
     }
 }

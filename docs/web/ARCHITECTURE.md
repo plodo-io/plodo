@@ -67,8 +67,10 @@ nothing is sent. Sending runs after the response and never changes it.
 
 - **`plodo-web`** builds the events (`src/worker/{analytics,request-context,site-events,session-analytics,app-events}.ts`). Site events are sent
   one by one after the response. A session object keeps one `posthog-node` client, which sends a batch every 10 seconds or 200 events. The app's events (`POST /v1/app/events`)
-  are passed on as one batch after the response. The app sends its install ID with `POST /v1/sessions` (`X-Install-Id`)
-  and takes it back with `DELETE /v1/sessions/{code}/install`.
+  are passed on as one batch after the response. The app sends its install ID with `POST /v1/sessions` (`X-Install-Token`)
+  and takes it back with `DELETE /v1/sessions/{code}/install`, which it repeats until it is done, refused, or the session is over.
+  `web/test/fixtures/app-events.json` holds every event the app can send: a test in `plodo-core` compares it with the app's types
+  (`PLODO_WRITE_FIXTURES=1` writes it) and the Worker's tests send it, so that no new event is dropped unnoticed.
 - **`plodo-collector`** (`collector/wrangler.json`, `src/collector`) has a cron trigger (00:10 and 00:40 UTC) and no route. It sends
   GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding, which reads the whole account.
 

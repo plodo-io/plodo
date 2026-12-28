@@ -375,3 +375,31 @@ async fn emoji_with_variation_selector_survives() {
     assert!(got.windows(3).any(|w| w == [0xEF, 0xB8, 0x8F]));
     m.shutdown().await;
 }
+
+#[tokio::test]
+async fn unlinking_the_install_id_takes_the_host_token_of_the_session() {
+    let m = mock().await;
+    let c = Client::new();
+    let s = create(&c, &m, &[THUMB]).await;
+    let other = create(&c, &m, &[THUMB]).await;
+    let (audience, _) = join(&c, &m, &s.id).await;
+    let unlink = async |token: Option<&str>| {
+        let mut r = c.delete(url(&m, &format!("/sessions/{}/install", s.id)));
+        if let Some(t) = token {
+            r = r.bearer_auth(t);
+        }
+        r.send().await.unwrap()
+    };
+    let r = unlink(None).await;
+    assert_eq!(r.status(), 401);
+    assert_eq!(r.headers()["www-authenticate"], "Bearer");
+    assert_eq!(unlink(Some(&other.token)).await.status(), 401);
+    assert_eq!(unlink(Some(&audience)).await.status(), 403);
+    // Also when there is nothing left to remove; the session goes on.
+    for _ in 0..2 {
+        let r = unlink(Some(&s.token)).await;
+        assert_eq!(r.status(), 204);
+        assert!(r.bytes().await.unwrap().is_empty());
+    }
+    join(&c, &m, &s.id).await;
+}

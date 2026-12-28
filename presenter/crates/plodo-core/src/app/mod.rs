@@ -22,7 +22,7 @@ use crate::stats::RateHistory;
 use crate::timeline::Timeline;
 pub use display::{DisplayInfo, DisplayKey};
 pub use overlay::{Capability, OverlayReport, OverlayStatus};
-pub use telemetry::{AppEvent, Link, Share, UpdateOutcome, UpdateStep};
+pub use telemetry::{AppEvent, Link, SavedInstallId, Share, UpdateOutcome, UpdateStep};
 use telemetry::{DisplayChange, Failure, Invite, Setting, TourLeft, Usage, emit};
 pub use tour::Tour;
 
@@ -135,7 +135,7 @@ pub struct State {
     /// Whether the question about it has been on the screen: from then on, no answer is a no ([`State::share_to_save`]).
     pub share_asked: bool,
     /// The random ID of this installation, while usage data is shared: to show, to copy and to save.
-    install: Option<String>,
+    install: Option<SavedInstallId>,
     /// What the usage events need to remember.
     usage: Usage,
     /// The sample clock's time at which the talk began; `None` until the first sample of a new session.
@@ -314,7 +314,10 @@ impl State {
 
     /// The random ID of this installation; `None` unless usage data is shared.
     pub fn install_id(&self) -> Option<&str> {
-        self.install.as_deref().filter(|_| self.share == Share::Yes)
+        self.install
+            .as_ref()
+            .filter(|_| self.share == Share::Yes)
+            .map(SavedInstallId::expose)
     }
 
     fn overlay_ok(&self) -> bool {
@@ -407,7 +410,7 @@ pub enum Intent {
     /// The switch in the settings: an answer too.
     SetShare(bool),
     /// The ID the app layer made for this installation, after a yes. Not taken without one.
-    InstallId(Option<String>),
+    InstallId(Option<SavedInstallId>),
     /// Copy that ID.
     CopyInstallId,
     /// Time passed; it comes about once an hour, with or without a window or a session.
@@ -447,7 +450,7 @@ pub struct Restored {
     /// The saved answer about usage data.
     pub share: Share,
     /// The saved ID that goes with a yes.
-    pub install: Option<String>,
+    pub install: Option<SavedInstallId>,
     /// Nothing at all has been saved yet.
     pub new_installation: bool,
     /// There is a settings file, but it could not be read: the rest are defaults (except an answer that could be read).
@@ -529,6 +532,9 @@ pub enum AppEffect {
     /// The presenter stopped sharing: drop whatever is waiting to be sent. The [`AppEffect::SavePrefs`] after it removes the
     /// installation's ID from the disk.
     ForgetInstall,
+    /// The presenter shares nothing, and the server may hold the installation's ID with the session there is now: have it removed.
+    /// The session does not hear how that goes.
+    UnlinkInstall,
 }
 
 /// Applies one intent and returns the effects. Total: never panics.
@@ -835,6 +841,13 @@ fn run_machine(state: &mut State, event: Event, fx: &mut Vec<AppEffect>) {
         }
     }
     let has = state.machine.session().is_some();
+    if phase == Phase::Creating && state.machine.phase() != Phase::Creating {
+        // A no came while it was being created. If that failed, there is nothing to take the ID off.
+        let unlink = std::mem::take(&mut state.usage.unlink_created);
+        if unlink && has {
+            fx.push(AppEffect::UnlinkInstall);
+        }
+    }
     if let Some(what) = failure.filter(|what| is_failure(state, *what)) {
         emit(state, AppEvent::Failed(what), fx);
     }
@@ -992,6 +1005,10 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
             now: r.now,
         };
         run_machine(state, event, fx);
+        // Whether the last run got a no through to the server is not known. It does no harm to say it twice.
+        if state.share == Share::No && state.machine.session().is_some() {
+            fx.push(AppEffect::UnlinkInstall);
+        }
         // The talk goes on from where it was saved, the time in between included.
         if let (Some(talk), Some(s)) = (r.talk, state.machine.session())
             && talk.session_id == s.id

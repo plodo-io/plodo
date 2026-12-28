@@ -29,7 +29,7 @@ fn with_sender(f: impl FnOnce(&Usage)) {
 /// answer, in time for a session's creation.
 pub(crate) fn follow(s: &mut State) {
     if s.share == Share::Yes && s.install_id().is_none() {
-        let id = InstallId::random().expose().to_owned();
+        let id = InstallId::random().expose().into();
         apply(s, Intent::InstallId(Some(id)));
     }
     with_sender(|u| u.share_as(s.install_id().and_then(InstallId::parse)));

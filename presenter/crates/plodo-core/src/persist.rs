@@ -6,7 +6,7 @@
 //! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
 
 use crate::app::display::DisplayKey;
-use crate::app::telemetry::Share;
+use crate::app::telemetry::{SavedInstallId, Share};
 use crate::layout::Layout;
 use crate::session::Session;
 use crate::timeline::Timeline;
@@ -61,7 +61,7 @@ pub struct Prefs {
     pub share: Share,
     /// The random ID of this installation, only beside a yes.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub install: Option<String>,
+    pub install: Option<SavedInstallId>,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,

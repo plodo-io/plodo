@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import worker from "../../src/worker/index";
 import type { Env } from "../../src/worker/env";
+import appEventsJson from "../fixtures/app-events.json?raw";
 import wranglerConfig from "../../wrangler.jsonc?raw";
 import { SseReader, call, endSession, joinSession, openStream, postJson, sessionStub, vote, type Created } from "./helpers";
 import { fakeContext, fakePostHog, type FakePostHog, type SentEvent } from "./fake-posthog";
@@ -77,35 +78,10 @@ const own = (e: SentEvent) =>
 
 const COMMON = { app_version: "2.0.0", os: "macos", os_version: "15.3", channel: "direct", $geoip_country_code: "DK" };
 
-/** Every name and value the app can send (presenter/crates/plodo-core/src/app/telemetry.rs). */
-const LISTED: [string, Record<string, unknown>][] = [
-  ["app_opened", { first_run: true, displays: 2 }],
-  ...["finished", "skipped"].map((left): [string, Record<string, unknown>] => ["tour_done", { left, page: "what" }]),
-  ...["how", "where", "support"].map((page): [string, Record<string, unknown>] => ["tour_done", { left: "skipped", page }]),
-  ...["supported", "unsupported", "failed"].map((v): [string, Record<string, unknown>] => [
-    "overlay_checked",
-    { click_through: v, on_top: v, placement: v },
-  ]),
-  ...["bottom-right", "bottom-left", "full-width", "all-sides"].map((value): [string, Record<string, unknown>] => [
-    "setting_changed",
-    { name: "layout", value },
-  ]),
-  ...["glow", "celebrate", "pinned"].map((name): [string, Record<string, unknown>] => ["setting_changed", { name, value: false }]),
-  ["setting_changed", { name: "display", value: "changed" }],
-  ...["code", "qr", "page"].map((how): [string, Record<string, unknown>] => ["invite_used", { how }]),
-  ["recap_copied", {}],
-  ["failed", { what: "create", status: 429 }],
-  ["failed", { what: "end", status: 500 }],
-  ...["create", "stream", "end", "update_check", "update_download", "update_restart"].map((what): [string, Record<string, unknown>] => [
-    "failed",
-    { what },
-  ]),
-  ...["install", "restart"].map((step): [string, Record<string, unknown>] => ["update_answered", { step, accept: true }]),
-  ...["support", "issue", "source", "licences", "site", "terms", "privacy"].map((link): [string, Record<string, unknown>] => [
-    "link_opened",
-    { link },
-  ]),
-];
+/** Every name and value the app can send. A Rust test keeps the file equal to the app's own types (plodo-core, src/app/tests.rs). */
+const LISTED = (JSON.parse(appEventsJson) as { name: string; props: Record<string, unknown> }[]).map(
+  ({ name, props }): [string, Record<string, unknown>] => [name, props],
+);
 
 it("a_batch_is_forwarded_in_one_request", async () => {
   const posthog = fakePostHog();
@@ -382,7 +358,7 @@ const WITH_INSTALL = [
 
 it("install_id_only_on_presenter_events", async () => {
   const posthog = fakePostHog();
-  const s = await create({ "X-Install-Id": INSTALL.toUpperCase() });
+  const s = await create({ "X-Install-Token": INSTALL.toUpperCase() });
   const id = await analyticsId(s.sessionId);
   await talk(s);
   const events = await sessionEvents(posthog, id);
@@ -390,9 +366,9 @@ it("install_id_only_on_presenter_events", async () => {
   for (const e of events.filter((e) => !e.properties.install)) expect(e.properties).not.toHaveProperty("install");
 });
 
-it.each(["", TEXT, `${INSTALL}x`, `${INSTALL}, ${INSTALL}`])("an X-Install-Id that is no UUID is ignored: %s", async (value) => {
+it.each(["", TEXT, `${INSTALL}x`, `${INSTALL}, ${INSTALL}`])("an X-Install-Token that is no UUID is ignored: %s", async (value) => {
   const posthog = fakePostHog();
-  const s = await create({ "X-Install-Id": value });
+  const s = await create({ "X-Install-Token": value });
   const id = await analyticsId(s.sessionId);
   await present(s);
   await endSession(s.sessionId, s.token);
@@ -402,7 +378,7 @@ it.each(["", TEXT, `${INSTALL}x`, `${INSTALL}, ${INSTALL}`])("an X-Install-Id th
 
 it("the install ID survives a restart of the session object", async () => {
   const posthog = fakePostHog();
-  const s = await create({ "X-Install-Id": INSTALL });
+  const s = await create({ "X-Install-Token": INSTALL });
   const id = await analyticsId(s.sessionId);
   await inside(s.sessionId, (o) => o.analytics.client.flush());
   await evictDurableObject(sessionStub(s.sessionId));
@@ -440,7 +416,7 @@ const forget = (sessionId: string, token?: string) => call(`/v1/sessions/${sessi
 
 it.each(["before the stream", "after the start"])("the install ID can be removed: %s", async (when) => {
   const posthog = fakePostHog();
-  const s = await create({ "X-Install-Id": INSTALL });
+  const s = await create({ "X-Install-Token": INSTALL });
   const id = await analyticsId(s.sessionId);
   if (when === "after the start") await present(s);
   const res = await forget(s.sessionId, s.token);
@@ -462,7 +438,7 @@ it.each(["before the stream", "after the start"])("the install ID can be removed
 
 it("a removed install ID stays removed after a restart", async () => {
   const posthog = fakePostHog();
-  const s = await create({ "X-Install-Id": INSTALL });
+  const s = await create({ "X-Install-Token": INSTALL });
   const id = await analyticsId(s.sessionId);
   expect((await forget(s.sessionId, s.token)).status).toBe(204);
   await inside(s.sessionId, (o) => o.analytics.client.flush());
@@ -476,7 +452,7 @@ it("a removed install ID stays removed after a restart", async () => {
 });
 
 it("only the session's presenter removes its install ID", async () => {
-  const s = await create({ "X-Install-Id": INSTALL });
+  const s = await create({ "X-Install-Token": INSTALL });
   const other = await create({});
   const a = await joinSession(s.sessionId);
   expect((await forget(s.sessionId)).status).toBe(401);
@@ -503,6 +479,46 @@ it("removing is fine with nothing to remove: no ID, an old row, an ended session
   expect((await forget(s.sessionId, s.token)).status).toBe(204);
   const tables = await inside(s.sessionId, (_, sql) => [...sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'")].map((r) => r.name));
   expect(tables).not.toContain("analytics");
+});
+
+it.each(["restarted", "ended halfway"])("a removal that storage refuses is not reported as done: %s", async (state) => {
+  const s = await create({ "X-Install-Token": INSTALL });
+  // Reads fail too, so the ID cannot be seen to be there.
+  await inside(s.sessionId, (o) => {
+    o.analytics.row = undefined;
+    if (state === "ended halfway") o.analytics.isEnded = true;
+    o.analytics.realSql = o.analytics.sql;
+    o.analytics.sql = {
+      exec() {
+        throw new Error("storage");
+      },
+    };
+  });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  expect((await forget(s.sessionId, s.token)).status).toBe(500);
+  await inside(s.sessionId, (o) => (o.analytics.sql = o.analytics.realSql));
+  expect((await forget(s.sessionId, s.token)).status).toBe(204);
+  expect(await inside(s.sessionId, (_, sql) => sql.exec("SELECT install FROM analytics").one().install)).toBeNull();
+});
+
+it("a session that expires sends no install ID: its presenter may have said no when the token was gone", async () => {
+  const posthog = fakePostHog();
+  const s = await create({ "X-Install-Token": INSTALL });
+  const id = await analyticsId(s.sessionId);
+  await present(s);
+  await inside(s.sessionId, async (o, sql) => {
+    sql.exec("UPDATE session SET expires_at = ?", Date.now() - 1);
+    o.cached = undefined;
+    await o.alarm();
+  });
+  const events = await sessionEvents(posthog, id);
+  expect(events.at(-1)!.properties.reason).toBe("expired");
+  expect(installs(events.filter((e) => e.event.startsWith("session_")))).toEqual([
+    ["session_created", INSTALL],
+    ["session_started", INSTALL],
+    ["session_ended", undefined],
+  ]);
+  expect(events.at(-1)!.properties).not.toHaveProperty("install");
 });
 
 it("an old host token does not touch a later session with the same code", async () => {

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use plodo_api::telemetry::InstallId;
 use plodo_core::app::display::DisplayKey;
-use plodo_core::app::{AppEffect, Intent, Restored, Share, State};
+use plodo_core::app::{AppEffect, Intent, Restored, SavedInstallId, Share, State};
 use plodo_core::layout::Layout;
 use plodo_core::persist::{
     CredentialStore, MemoryStore, Prefs, SavedTalk, StoreError, clear_session, parse_prefs,
@@ -285,7 +285,7 @@ struct PrefsJob {
     glow: bool,
     tour_seen: bool,
     share: Share,
-    install: Option<String>,
+    install: Option<SavedInstallId>,
 }
 
 /// A session with its token, or none.
@@ -369,7 +369,7 @@ impl Saver {
                     tour_seen: state.tour_seen,
                     // Quitting on the question is a no: that is what is on disk while it is up.
                     share: state.share_to_save(),
-                    install: state.install_id().map(str::to_owned),
+                    install: state.install_id().map(SavedInstallId::from),
                 });
             }
             AppEffect::SaveSession => {
@@ -579,7 +579,9 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         tour_seen: prefs.tour_seen,
         share: prefs.share,
         // Anything else than an ID counts as none.
-        install: prefs.install.filter(|id| InstallId::parse(id).is_some()),
+        install: prefs
+            .install
+            .filter(|id| InstallId::parse(id.expose()).is_some()),
         new_installation,
         unreadable: !parsed || (missing && aside),
     }
