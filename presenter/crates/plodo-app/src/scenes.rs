@@ -36,6 +36,7 @@ pub const SCENES: &[Scene] = &[
     ("tour-2", tour_2),
     ("tour-3", tour_3),
     ("tour-4", tour_4),
+    ("tour-5", tour_5),
     ("question", question),
     ("question-thanks", question_thanks),
     ("session-copied", session_copied),
@@ -90,6 +91,10 @@ fn tour_3(s: &mut State) {
 
 fn tour_4(s: &mut State) {
     tour_at(s, 3);
+}
+
+fn tour_5(s: &mut State) {
+    tour_at(s, 4);
 }
 
 /// "Help make plodo better?", as a new installation gets it after the guide.

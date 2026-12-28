@@ -13,7 +13,7 @@ use rune::{Color, El, Spring, SpringPair, Transition, col, el, row, text};
 use super::{Dispatch, Seg, flow, go};
 use crate::components::button::{PillVariant, pill_button};
 use crate::components::emoji::{decoration, emoji};
-use crate::components::icon::{Icons, icon, tray_mark};
+use crate::components::icon::{Icons, icon, logo, tray_mark};
 use crate::components::list::grouped;
 use crate::components::tabs;
 use crate::fonts::{self, Role};
@@ -25,7 +25,9 @@ const STEP_S: f32 = 0.1;
 /// How far a page slides in from, and a part rises.
 const PAGE_SLIDE: f32 = 28.0;
 const RISE: f32 = 14.0;
-/// The picture of the first page.
+/// Width of the logo on the first page.
+const WELCOME_LOGO_W: f32 = 250.0;
+/// The picture of the second page.
 const SLIDE_W: f32 = 290.0;
 const SLIDE_H: f32 = 176.0;
 /// The reactions on it: palette index, left, top, size. The order is the order they float up in.
@@ -135,7 +137,7 @@ fn slide() -> El {
     p
 }
 
-/// One numbered step of the second page.
+/// One numbered step of the third page.
 fn step(n: usize, (head, body): (&str, &str)) -> El {
     row()
         .w_full()
@@ -433,6 +435,26 @@ fn question(dispatch: Dispatch) -> El {
 fn page(which: Page, dispatch: Dispatch) -> El {
     let c = col().w_full().items_center().gap(rem(1.5));
     match which {
+        Page::Welcome => c
+            .gap(rem(2.0))
+            .child(
+                // The title says the name.
+                el().key("tour-logo")
+                    .a11y_hidden()
+                    .child(logo(WELCOME_LOGO_W))
+                    .transition(
+                        Transition::scale(0.8)
+                            .combined(Transition::opacity())
+                            .springs(spring(0.7, 0.25)),
+                    ),
+            )
+            .child(
+                col()
+                    .w_full()
+                    .gap(rem(0.8))
+                    .child(title(st::TOUR_WELCOME_TITLE, FIRST_S + STEP_S))
+                    .child(words(st::TOUR_WELCOME_TEXT, FIRST_S + 2.0 * STEP_S)),
+            ),
         Page::What => c
             .child(rise(slide(), 0.0))
             .child(title(st::TOUR_WHAT_TITLE, FIRST_S))

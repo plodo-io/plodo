@@ -166,8 +166,12 @@ pub const TOUR_BACK: &str = "Back";
 pub const TOUR_DONE: &str = "Get started";
 /// The row of the settings screen that brings the tour back.
 pub const SETTINGS_TOUR_ROW: &str = "Show the tour";
+pub const TOUR_WELCOME_TITLE: &str = "Welcome to plodo";
+pub const TOUR_WELCOME_TEXT: &str =
+    "Live emoji reactions from your audience, floating over your slides.";
 pub const TOUR_WHAT_TITLE: &str = "See how your\naudience reacts";
-pub const TOUR_WHAT_TEXT: &str = "In the room or remote, they tap an emoji on their phone or laptop and it floats over your slides.";
+pub const TOUR_WHAT_TEXT: &str =
+    "In the room or remote, they tap an emoji on their phone or laptop.";
 pub const TOUR_HOW_TITLE: &str = "How it works";
 /// The three steps: heading and words.
 pub const TOUR_HOW_STEPS: [(&str, &str); 3] = [

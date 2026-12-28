@@ -620,8 +620,8 @@ fn screens_links_take_focus_and_open() {
         (State::new(), "setup-link-support", Link::Support),
         (State::new(), "setup-link-site", Link::Site),
         (State::new(), "setup-link-terms", Link::Terms),
-        (tour(3), "tour-support", Link::Support),
-        (tour(4), "question-privacy", Link::Privacy),
+        (tour(4), "tour-support", Link::Support),
+        (tour(5), "question-privacy", Link::Privacy),
     ];
     for (state, key, link) in cases {
         let url = link.url();
@@ -764,8 +764,8 @@ fn settings_groups_are_in_order_and_hold_their_rows() {
 #[test]
 fn every_control_has_a_tooltip() {
     let mut states = poses();
-    states.push(("tour-2", tour(1)));
-    states.push(("question", tour(4)));
+    states.push(("tour-3", tour(2)));
+    states.push(("question", tour(5)));
     states.push(("settings, sharing", sharing_settings()));
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
@@ -908,7 +908,7 @@ fn answered_tour(index: usize) -> State {
 #[test]
 fn tour_every_page_fits_both_window_sizes() {
     for size in SIZES {
-        for index in 0..4 {
+        for index in 0..5 {
             let rt = runtime(tour(index), size);
             assert!(!has(&rt, "tabs") && !has(&rt, "footer"), "the whole window");
             for key in ["tour-title", "tour-next", "tour-dots"] {
@@ -927,11 +927,11 @@ fn tour_every_page_fits_both_window_sizes() {
                 page[1] >= top[1] + top[3] && page[1] + page[3] <= foot[1],
                 "page {index} {page:?} runs into the bars at {size:?}"
             );
-            assert_eq!(has(&rt, "tour-skip"), index < 3);
+            assert_eq!(has(&rt, "tour-skip"), index < 4);
             assert!(!shows(&rt, st::TOUR_DONE), "the question comes next");
             assert_eq!(
                 shows(&runtime(answered_tour(index), size), st::TOUR_DONE),
-                index == 3
+                index == 4
             );
             assert_eq!(has(&rt, "tour-back"), index > 0);
         }
@@ -942,7 +942,7 @@ fn tour_every_page_fits_both_window_sizes() {
 fn tour_by_keyboard_goes_to_the_new_session() {
     let mut rt = runtime(answered_tour(0), (382.0, 674.0));
     tab_to(&mut rt, "tour-next");
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut rt, Key::Enter);
     }
     assert_eq!(rt.state.tour, None);
@@ -964,7 +964,7 @@ fn the_question_is_answered_only_on_purpose() {
 /// The words are what people agree to: a change here needs a new look at the privacy policy.
 #[test]
 fn the_question_has_the_agreed_words() {
-    let rt = runtime(tour(4), SIZES[0]);
+    let rt = runtime(tour(5), SIZES[0]);
     for words in [
         "Help make plodo better?",
         "Tell us which features help in a talk, and what breaks. That's how we pick what to fix next.",
@@ -989,10 +989,10 @@ fn the_question_has_the_agreed_words() {
 #[test]
 fn the_question_fits_both_window_sizes() {
     for size in SIZES {
-        let rt = runtime(tour(4), size);
+        let rt = runtime(tour(5), size);
         let title = info(&rt, "tour-title").unwrap().rect;
         assert!(title[3] < 40.0, "the title on one line: {title:?}");
-        let page = info(&rt, "tour-page4").unwrap().rect;
+        let page = info(&rt, "tour-page5").unwrap().rect;
         let top = info(&rt, "tour-top").unwrap().rect;
         let foot = info(&rt, "tour-foot").unwrap().rect;
         assert!(
@@ -1007,7 +1007,7 @@ fn the_question_fits_both_window_sizes() {
 fn the_question_has_two_equal_answers_that_both_work() {
     for size in SIZES {
         for (key, share) in [("question-no", Share::No), ("question-yes", Share::Yes)] {
-            let mut rt = runtime(tour(4), size);
+            let mut rt = runtime(tour(5), size);
             assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_LEAD));
             for gone in ["tour-next", "tour-skip", "tour-back", "tour-dots"] {
                 assert!(!has(&rt, gone), "{gone}");
@@ -1054,7 +1054,7 @@ fn the_question_has_two_equal_answers_that_both_work() {
 fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
     for size in SIZES {
         // The Mac App Store build has a page less.
-        for (support, last) in [(true, 3), (false, 2)] {
+        for (support, last) in [(true, 4), (false, 3)] {
             for (key, from) in [
                 ("tour-next", last),
                 ("tour-skip", 0),
@@ -1096,10 +1096,10 @@ fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
 #[test]
 fn the_question_by_keyboard() {
     // Arrived at with the keyboard, or with the pointer: nothing has focus either way.
-    let mut by_key = runtime(tour(3), SIZES[0]);
+    let mut by_key = runtime(tour(4), SIZES[0]);
     tab_to(&mut by_key, "tour-next");
     press(&mut by_key, Key::Enter);
-    let mut by_click = runtime(tour(3), SIZES[0]);
+    let mut by_click = runtime(tour(4), SIZES[0]);
     click(&mut by_click, "tour-next");
     for mut rt in [by_key, by_click] {
         assert!(rt.state.asking());
@@ -1138,27 +1138,45 @@ fn tour_skip_and_the_settings_row_that_brings_it_back() {
 fn tour_of_the_mac_store_build_has_no_support_page() {
     let mut s = answered_tour(0);
     s.support_link = false;
-    apply(&mut s, Intent::TourNext);
-    apply(&mut s, Intent::TourNext);
+    for _ in 0..3 {
+        apply(&mut s, Intent::TourNext);
+    }
     let rt = runtime(s, (382.0, 674.0));
     assert!(shows(&rt, st::TOUR_DONE) && !has(&rt, "tour-support") && !has(&rt, "tour-skip"));
 }
 
-/// The first page of a new installation comes in after the window's first frame, which plays no entrance: its reactions
-/// must still rise, and come to rest.
+/// The first page of a new installation comes in after the window's first frame, which plays no entrance.
 #[test]
-fn tour_reactions_rise_after_the_reveal() {
+fn tour_opens_with_the_logo_and_who_this_is() {
     let mut s = tour(0);
     s.tour = s.tour.map(|t| plodo_core::app::Tour {
         revealed: false,
         ..t
     });
-    forget();
-    let mut rt = Runtime::new(s, view, (382.0, 674.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    assert!(!has(&rt, "tour-float0"), "hidden until revealed");
+    let mut rt = moving(s, SIZES[0]);
+    assert!(!has(&rt, "tour-logo"), "hidden until revealed");
     apply(&mut rt.state, Intent::RevealTour);
     rt.invalidate();
+    rt.frame(0.1);
+    rt.frame(0.2);
+    assert!(info(&rt, "tour-logo").unwrap().opacity < 1.0, "it comes in");
+    rt.settle_all();
+    rt.frame(5.0);
+    let logo = info(&rt, "tour-logo").unwrap();
+    assert_eq!(logo.opacity, 1.0);
+    assert!(logo.rect[2] >= 0.6 * SIZES[0].0, "large: {:?}", logo.rect);
+    assert!(shows(&rt, "Welcome to plodo"));
+    assert!(shows(
+        &rt,
+        "Live emoji reactions from your audience, floating over your slides."
+    ));
+}
+
+/// The reactions of the next page rise when it comes, and come to rest.
+#[test]
+fn tour_reactions_rise_with_their_page() {
+    let mut rt = moving(tour(0), SIZES[0]);
+    rt.click("tour-next");
     rt.frame(0.1);
     rt.frame(0.2);
     let early = info(&rt, "tour-float0").unwrap();
