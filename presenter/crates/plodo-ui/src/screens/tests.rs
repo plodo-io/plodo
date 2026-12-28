@@ -367,7 +367,7 @@ fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
     );
     rt.invalidate();
     rt.frame(2.5);
-    assert!(shows(&rt, st::CONNECTION_LOST));
+    assert!(shows(&rt, st::CONNECTION_LOST) && has(&rt, "notice-dismiss"));
     click(&mut rt, "pill-reconnect");
     assert_eq!(recorded().last(), Some(&Intent::Reconnect));
     apply(&mut rt.state, Intent::CopyExpired);
@@ -444,8 +444,11 @@ fn footer_words_are_readable_in_the_glow() {
         0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
     };
     let rgb = |c: Rgba| [c.r, c.g, c.b].map(f32::from);
-    for what in [Copied::Code, Copied::Thanks, Copied::ConnectionLost] {
-        let band = super::glow_band(super::toast_rgb(what), crate::overlay::glow::Side::Bottom);
+    for what in [Copied::Code, Copied::Thanks] {
+        let band = super::glow_band(
+            super::glow_rgb(super::toast_says(what).0),
+            crate::overlay::glow::Side::Bottom,
+        );
         let (width, height) = band.size();
         for dark in [false, true] {
             set_dark(dark);

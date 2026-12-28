@@ -196,7 +196,7 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
         .key("notice")
         .w_full()
         .live_region(LiveRegion::Assertive);
-    if let Some(n) = s.notice() {
+    if let Some(alert) = s.alert() {
         // Room under it, so that the screen's first card does not crowd the words. The glow goes by the line, not by this.
         live = live.pb(rem(1.0)).child(
             row()
@@ -212,7 +212,7 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
                         .map(|e| pop_in(e, "notice-emoji")),
                 )
                 .child(
-                    text(n.text.clone())
+                    text(alert.to_string())
                         .key("notice-text")
                         .font(fonts::style(Role::Body))
                         .color(T.colors.text.color())
@@ -269,7 +269,6 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
         Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
         Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
         Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
-        Copied::ConnectionLost => (strings::NOTICE_EMOJI, strings::CONNECTION_LOST),
         Copied::ConnectedAgain => (strings::CONNECTED_AGAIN_EMOJI, strings::CONNECTED_AGAIN),
     }
 }
@@ -278,14 +277,6 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
 fn wrong_rgb() -> (u8, u8, u8) {
     let c = T.colors.danger.resolved();
     (c.r, c.g, c.b)
-}
-
-/// The colour of a toast's glow: its emoji's, unless it says something went wrong.
-fn toast_rgb(what: Copied) -> (u8, u8, u8) {
-    match what {
-        Copied::ConnectionLost => wrong_rgb(),
-        _ => glow_rgb(toast_says(what).0),
-    }
 }
 
 /// Bands made so far, by colour.
@@ -310,7 +301,7 @@ fn glow_band(rgb: (u8, u8, u8), side: Side) -> Pixels {
 /// The light at the window's bottom edge while a toast is up, behind the footer: a reaction glows where it comes in, here as
 /// over the slides. It is only light: nothing to press, and it moves nothing.
 fn toast_glow(what: Copied) -> El {
-    light("toast-glow", toast_rgb(what), Side::Bottom)
+    light("toast-glow", glow_rgb(toast_says(what).0), Side::Bottom)
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .w_full()
         .h(GLOW_DEPTH)
@@ -558,7 +549,7 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     }
     // Before the bars and the content: it shines from behind them.
     window = window.children(glowing.map(toast_glow));
-    if s.notice().is_some()
+    if s.alert().is_some()
         && !reduced
         && !cx.is_reduced_motion()
         && let Some(rect) = cx.window_layout("notice-line")

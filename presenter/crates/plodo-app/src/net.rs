@@ -164,12 +164,12 @@ pub fn flush_usage() {
     }
 }
 
-/// One event of the driver, on the UI thread. No input caused it, so Rune would show a toast it brings without its
-/// transition unless asked to animate.
+/// One event of the driver, on the UI thread. No input caused it, so Rune would show a toast or an alert it brings without
+/// its transition unless asked to animate.
 fn deliver_event(s: &mut State, event: Event, tx: &mut Tx) {
-    let toast = s.copied();
+    let shown = (s.copied(), s.alert().is_some());
     dispatch(s, Intent::Session(event), tx);
-    if s.copied() != toast {
+    if (s.copied(), s.alert().is_some()) != shown {
         tx.animated();
     }
 }
@@ -301,7 +301,7 @@ mod tests {
         assert!(!tx.requested().animated(), "no toast, nothing to animate");
         let mut tx = Tx::default();
         deliver_event(&mut s, Event::StreamEnded { jitter: 0.5 }, &mut tx);
-        assert!(s.copied().is_some());
+        assert_eq!(s.alert(), Some("Connection lost"));
         assert!(tx.requested().animated());
     }
 }
