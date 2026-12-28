@@ -11,7 +11,7 @@
 //! | AppStart (expired)     | NoSession                  | NoSession + notice (M3)                         | Persist                          |
 //! | StreamOpened           | Active, Ending             | stream Connected, backoff reset                 | CancelRetryTimer if retrying     |
 //! | StreamEnded            | Active, Ending             | stream Retrying, gap flag set (B19)             | StartRetryTimer                  |
-//! | StreamIdleTimeout      | Active, Ending             | stream Connecting, NO gap flag, no backoff step | CancelRetryTimer, Net(Connect)   |
+//! | StreamIdleTimeout      | Active, Ending             | stream Connecting, gap flag set, no backoff step | CancelRetryTimer, Net(Connect)   |
 //! | StreamRefused (live token) | Active, Ending         | as StreamEnded (D2)                             | StartRetryTimer                  |
 //! | StreamRefused (expired) | Active, Ending            | NoSession + notice (M3, D2)                     | CancelRetryTimer, Disconnect, Persist |
 //! | Tick                   | Active, Ending             | Retrying in_secs - 1                            |                                  |
@@ -435,7 +435,9 @@ pub fn step(m: &mut SessionMachine, e: Event) -> Vec<Effect> {
             if !m.has_session() {
                 return vec![];
             }
+            // Silence past the server's keep-alives: the connection was dead for a while, so votes may be lost.
             m.free_try = true;
+            m.votes_may_be_missing = true;
             m.stream = StreamState::Connecting;
             vec![Effect::CancelRetryTimer, Effect::Net(NetCmd::Connect)]
         }
@@ -847,13 +849,13 @@ mod tests {
     }
 
     #[test]
-    fn b19_idle_timeouts_in_a_row_never_mark_or_grow_delay() {
+    fn b19_idle_timeouts_in_a_row_mark_but_never_grow_delay() {
         let mut m = connected();
         for _ in 0..20 {
             let fx = step(&mut m, Event::StreamIdleTimeout);
             assert!(fx.contains(&Effect::Net(NetCmd::Connect)));
             step(&mut m, Event::StreamOpened);
-            assert!(!m.votes_may_be_missing());
+            assert!(m.votes_may_be_missing());
         }
         match step(&mut m, Event::StreamEnded { jitter: 0.5 })[..] {
             [Effect::StartRetryTimer { secs }] => assert_eq!(secs, 1),

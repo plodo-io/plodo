@@ -362,7 +362,7 @@ impl<T: Transport, S: EventSink, E: Environment> Driver<T, S, E> {
                         Ok(StreamEvent::Terminate) => self.sink.send(Event::Terminate),
                         Ok(StreamEvent::Other(name)) => self.sink.send(Event::Other { name }),
                         Err(StreamEnd::ReadTimeout) => {
-                            // The client's own read timeout: reconnect at once, no marker (D22).
+                            // The client's own read timeout (no keep-alive either): reconnect at once, and say that votes may be lost.
                             stream = None;
                             self.sink.send(Event::StreamIdleTimeout);
                         }
@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn read_timeout_reconnects_at_once_without_marker_or_backoff() {
+    async fn read_timeout_reconnects_at_once_with_the_marker_and_no_backoff() {
         let fake = Fake::new();
         let t0 = fake.t0;
         fake.push(Connect::Open(vec![], Some(StreamEnd::ReadTimeout)));
@@ -732,7 +732,7 @@ mod tests {
         assert_eq!(h.count(|e| *e == Event::StreamIdleTimeout), 1);
         assert_eq!(h.count(|e| matches!(e, Event::StreamEnded { .. })), 0);
         assert_eq!(h.stream_state(), StreamState::Connected);
-        assert!(!h.state.lock().unwrap().0.votes_may_be_missing());
+        assert!(h.state.lock().unwrap().0.votes_may_be_missing());
         h.shutdown().await;
     }
 

@@ -37,8 +37,8 @@ pub struct Config {
     pub stream_port: Option<u16>,
     /// Random `vote` events per second per live session, from the session's own options.
     pub demo_votes: Option<f64>,
-    /// Interval of keep-alive comments on new streams. `None` (default): none (the real server
-    /// sends one every 20 s).
+    /// Interval of keep-alive comments on new streams. Default 20 s, as the real server: the app ends a stream that stays
+    /// silent. `None`: none.
     pub keepalive: Option<Duration>,
     /// Text of the keep-alive comment (a comment line `: <text>`).
     pub keepalive_text: String,
@@ -56,7 +56,7 @@ impl Default for Config {
             app_info: AppInfo::default(),
             stream_port: None,
             demo_votes: None,
-            keepalive: None,
+            keepalive: Some(Duration::from_secs(20)),
             keepalive_text: DEFAULT_KEEPALIVE_TEXT.into(),
         }
     }
