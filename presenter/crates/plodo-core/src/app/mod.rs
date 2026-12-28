@@ -680,6 +680,7 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             state.density = density;
             fx.push(AppEffect::Overlay(OverlayCmd::Density(density)));
             fx.push(AppEffect::SavePrefs);
+            setting(state, true, Setting::Density(density), &mut fx);
         }
         Intent::ChooseDisplay(key) => {
             if display::resolve(&key, &state.displays).is_some() {

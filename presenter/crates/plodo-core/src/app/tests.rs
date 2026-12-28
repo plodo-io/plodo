@@ -1521,6 +1521,7 @@ fn every_event() -> Vec<AppEvent> {
         | AppEvent::SettingChanged(
             Setting::Layout(_)
             | Setting::Glow(_)
+            | Setting::Density(_)
             | Setting::Celebrate(_)
             | Setting::Pinned(_)
             | Setting::Display(DisplayChange::Changed),
@@ -1561,6 +1562,8 @@ fn every_event() -> Vec<AppEvent> {
     }));
     let layouts = every!(Layout: BottomRight, BottomLeft, FullWidth, AllSides);
     all.extend(layouts.map(|l| AppEvent::SettingChanged(Setting::Layout(l))));
+    let steps = every!(Density: Less, Medium, More);
+    all.extend(steps.map(|d| AppEvent::SettingChanged(Setting::Density(d))));
     all.extend(
         [
             Setting::Glow(false),
@@ -1931,6 +1934,11 @@ fn event_setting_changed() {
             serde_json::json!("bottom-right"),
         ),
         (Intent::SetGlow(false), "glow", serde_json::json!(false)),
+        (
+            Intent::SetDensity(crate::throttle::Density::Less),
+            "density",
+            serde_json::json!("less"),
+        ),
         (
             Intent::SetCelebrate(false),
             "celebrate",

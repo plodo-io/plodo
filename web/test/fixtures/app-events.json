@@ -131,6 +131,27 @@
   {
     "name": "setting_changed",
     "props": {
+      "name": "density",
+      "value": "less"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "density",
+      "value": "medium"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
+      "name": "density",
+      "value": "more"
+    }
+  },
+  {
+    "name": "setting_changed",
+    "props": {
       "name": "glow",
       "value": false
     }

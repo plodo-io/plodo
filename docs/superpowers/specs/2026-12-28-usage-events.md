@@ -54,7 +54,7 @@ country our server reads from the request.
 | `app_opened` | **Retention and active installs** | start (once the displays are known), and once per UTC day while running; held until the answer | `first_run`, `displays` (count) |
 | `tour_done` | Where do people leave the guide? | `end_tour` (held until the answer) | `left` (`finished`, `skipped`), `page` (`welcome`, `what`, `how`, `where`, `support`) |
 | `overlay_checked` | Where does the overlay not work? | `OverlayReported` | `click_through`, `on_top`, `placement` |
-| `setting_changed` | Which layouts and options are used? | `SetLayout`, `SetGlow`, `SetCelebrate`, `SetPinned`, `ChooseDisplay` | `name`, `value` (display: `changed`, no name) |
+| `setting_changed` | Which layouts and options are used? | `SetLayout`, `SetGlow`, `SetDensity`, `SetCelebrate`, `SetPinned`, `ChooseDisplay` | `name`, `value` (display: `changed`, no name) |
 | `invite_used` | How do presenters invite? | `CopySessionId`, `CopyJoinQr`, `OpenJoinPage` | `how` (`code`, `qr`, `page`) |
 | `recap_copied` | Is the recap worth it? | `CopyRecap` | |
 | `failed` | What breaks for people? | `CreateFailed`, `StreamEnded`, `EndFailed`, update failures | `what` (`create`, `stream`, `end`, `update_check`, `update_download`, `update_restart`), `status` (create and end only); `stream` once if it never opens, then once per lost connection, not per retry |

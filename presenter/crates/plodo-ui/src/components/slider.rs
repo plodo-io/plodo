@@ -8,7 +8,7 @@ use super::glass::ink;
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
 
-const TRACK_W: f32 = 96.0;
+const TRACK_W: f32 = 72.0;
 const LINE_H: f32 = 4.0;
 const THUMB: f32 = 18.0;
 

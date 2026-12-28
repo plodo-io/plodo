@@ -1,7 +1,7 @@
 # plodo presenter (Rust): pick-up notes for Claude
 
 You have no memory of earlier sessions. Everything you need is in the repo. Read this file, then `docs/web/ARCHITECTURE.md` and
-`docs/web/SECURITY.md` for the backend and `docs/presenter/RELEASING.md` for how the app ships and updates itself. What is open,
+`docs/web/SECURITY.md` for the backend, `docs/presenter/REACTIONS.md` for how reactions reach the screen and `docs/presenter/RELEASING.md` for how the app ships and updates itself. What is open,
 unverified or waiting for the owner is in the GitHub issues (`gh issue list`).
 
 ## What this is
