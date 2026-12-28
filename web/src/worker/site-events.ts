@@ -1,4 +1,4 @@
-// The events of the site (docs/superpowers/specs/2026-12-28-usage-events.md). Nothing here throws or is waited for, and a
+// The events of the site (docs/web/ANALYTICS.md). Nothing here throws or is waited for, and a
 // request is only looked at when there is a POSTHOG_TOKEN.
 import { sendNow } from "./analytics";
 import { appLatest } from "./app";

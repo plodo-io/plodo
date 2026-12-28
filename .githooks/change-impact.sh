@@ -39,8 +39,8 @@ out="$(
     "preferences changed in the core only: the app's saver and its key lists (plodo-app/src/persist.rs)"
   remind "$app/plodo-core/src/app/telemetry\.rs$" '^web/src/worker/app-events\.ts$' \
     "the app's events changed: the server drops what web/src/worker/app-events.ts does not list"
-  remind '(telemetry\.rs|app-events\.ts|site-events\.ts|session-analytics\.ts|request-context\.ts)$' '^docs/(web/ANALYTICS|superpowers/specs/.*usage-events)\.md$' \
-    "what is recorded may have changed: docs/web/ANALYTICS.md, the usage-events spec, the privacy policy, App Privacy answers"
+  remind '(telemetry\.rs|app-events\.ts|site-events\.ts|session-analytics\.ts|request-context\.ts)$' '^docs/web/ANALYTICS\.md$' \
+    "what is recorded may have changed: docs/web/ANALYTICS.md, the privacy policy, App Privacy answers"
   remind "$worker" "$app/(plodo-api|plodo-mock)/" \
     "the Worker's behaviour changed: the app's client (plodo-api), the stub (plodo-mock) and released app versions"
   remind "$worker" '^docs/web/(ARCHITECTURE|SECURITY)\.md$' \

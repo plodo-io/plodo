@@ -15,7 +15,7 @@ variable or an environment are the owner's actions:** give them the step and the
 | Two runs, an old approval, a version that is taken | same file, "Several runs" |
 | Which version comes next | `presenter/ci/next-version.sh`; `version` in `presenter/Cargo.toml` sets the line |
 | Microsoft Store: first submission, trying it, publishing from CI | same file, "Microsoft Store" |
-| Mac App Store: the owner's part, each release, the first upload | same file, "Mac App Store" |
+| Mac App Store: the owner's part, each release, uploading by hand | same file, "Mac App Store" |
 | Apple certificates, notarization | same file, "Apple signing, once" and "macOS: Developer ID and notarization" |
 | Windows signing | same file, "Signing the Windows downloads" |
 | The update signing key | same file, "One-time setup" under "Several runs" |

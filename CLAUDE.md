@@ -14,13 +14,12 @@ what you need is in these files, the documents they name, the code and the GitHu
 Reference under `docs/`, read when the task touches it: `DESIGN.md` (everything a person sees, and the wording),
 `presenter/REACTIONS.md` (the overlay under load), `presenter/RELEASING.md` (releases, signing, the updater, the stores),
 `presenter/STORE-LISTING.md` (the owner's listing text), `presenter/manual-test-matrix.md`, `web/ARCHITECTURE.md`,
-`web/SECURITY.md`, `web/ANALYTICS.md`. `docs/superpowers/specs/` holds the design specs for usage analytics; where a spec and
-the code differ, the code and `docs/web/ANALYTICS.md` are right. `docs/legal/` holds drafts that are not in effect.
+`web/SECURITY.md`, `web/ANALYTICS.md`. `docs/legal/` holds drafts that are not in effect.
 
 Rules for particular files are in `.claude/rules/` and load when you open such a file; procedures done now and then are
 skills in `.claude/skills/`. When you write a new rule, give it that kind of home, not this file.
 
-## Status lives in GitHub issues only (owner rule, 2026-12-28)
+## Status lives in GitHub issues only (owner rule)
 - What is open, unverified, chosen without the owner or waiting is an issue (`gh issue list`). Do not add status files or status
   sections to the markdown files.
 - An issue is a piece of work someone can finish and close: group what is done in one go, add to an open issue before creating
@@ -42,7 +41,7 @@ personal data and local paths. Keep those privately (`.strategy/`, git-ignored) 
   during a talk: both can cut open streams.
 - **No history rewrite and no force-push** unless the owner says so. Stack new commits.
 - **No AI attribution** in commit messages or pull request descriptions: no co-author line, session link or "generated with"
-  footer (owner, 2026-12-28). This overrides the tool's default.
+  footer (owner). This overrides the tool's default.
 
 ## How to work (owner rules)
 - **A new feature starts with a suggestion, not code:** show a mockup or a sketch of the screens and the flow, and build after
@@ -57,17 +56,17 @@ personal data and local paths. Keep those privately (`.strategy/`, git-ignored) 
 - You may cancel stale, superseded or stuck GitHub Actions runs without asking; say which and why. Cancelling only.
 - A native GitHub stack of pull requests needs a special merge: skill `release-guide`. Merge only when asked.
 - Keep these instruction files and the issues current. One home for each rule: link to it, do not copy it.
-- The repository `plodo-io/plodo` was archived and unarchived by the owner on 2026-12-20; ask before changing that.
+- Ask before archiving or unarchiving the repository `plodo-io/plodo`.
 
 ## Visual identity (CVI)
 The site and the app look like one product, in light and dark. Read **`docs/DESIGN.md`** before changing anything seen.
 
-## A change is done when everything it reaches is current (owner rule, 2026-12-28)
+## A change is done when everything it reaches is current (owner rule)
 Before calling a feature or behaviour change done, run the skill `change-impact` (in code, tests, texts, pictures, documents
 and issues, what else does this reach?), and state the result under **Impact** in the pull request. Where a test can catch a
 forgotten place, add it.
 
-## The local inner loop is sacred (firm owner rule, 2026-12-27)
+## The local inner loop is sacred (firm owner rule)
 Edit, check, repeat must stay as short and fast as possible. **CI is allowed to be slower; your machine is not.**
 - Run only what covers the change, incrementally: `cargo test -p <crate>`, `cargo clippy -p <crate>`, one web test file.
 - Never require a release build, a second architecture, packaging, signing or a full-suite run locally before a commit or a push.
@@ -78,7 +77,7 @@ Edit, check, repeat must stay as short and fast as possible. **CI is allowed to 
   generated file that must stay current goes there. `pre-push` builds the app on a Mac, incrementally and in debug, when a
   push changes it, and prints what `.githooks/change-impact.sh` finds untouched. Do not add tests or a release build to either.
 
-## Quality controls: shift left (owner rule, 2026-12-27)
+## Quality controls: shift left (owner rule)
 Find a problem at the earliest point that can find it: while thinking, then in the seconds-long local checks, then on the pull
 request, and only last on `master`. This is about how you work and what you tell the owner, as much as about CI.
 
@@ -95,7 +94,7 @@ workflows and scripts in `.claude/rules/release-pipeline.md`. A tool that is not
 **After something was found late** (on `master`, by the owner, or by a review that a test could have replaced): fix it, then add the
 check that would have caught it earlier: a test, a lint, a CI job, or a rule here.
 
-## Licensing (owner decision, 2026-12-23)
+## Licensing (owner decision)
 Code is AGPL-3.0-or-later (a major, well-known licence, on purpose), with contributions under `CLA.md` so it can be dual
 licensed later. Name, logos and artwork are not under the AGPL (`BRAND.md`). The legal party is thinkability ApS. The terms in
 force are `web/src/client/views/Terms.vue`, not the drafts in `docs/legal/`.

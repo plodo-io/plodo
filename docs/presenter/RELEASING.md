@@ -40,9 +40,10 @@ appearance the same drawing with the word in white and the ".io" in white at 60 
   page for the newer installer. It never installs anything unsigned. That list is not signed, so it is asked **only** then: a signed check
   that fails (network, missing manifest, bad signature, older sequence) is shown as a failure and offers nothing. Download pages are opened
   only under this project's GitHub releases.
-- **Release builds use no Actions cache** (the app, the `rune` CLI and the signer are built from source each time), so they take longer.
-- **Channels**: a build whose version has a pre-release part (`2.1.0-beta.1`) reads the beta feed (`plodo-beta`, which does not exist
-  yet); a stable build only accepts `stable` manifests.
+- **Release builds use no Actions cache** (the app, the `rune` CLI and the signer are built from source each time), so that nothing
+  from another run can get into a signed build. They take longer for it.
+- **Channels**: a build whose version has a pre-release part (`2.1.0-beta.1`) reads the beta feed (`plodo-beta`; there is no such repository,
+  so there is no beta channel); a stable build only accepts `stable` manifests.
 
 ## Shipping a release
 
@@ -122,7 +123,7 @@ repository variables:
 | `Identity/Name` | `thinkabilityApS.plodo` |
 | `Identity/Publisher` | `CN=5E388DCB-74D9-4FB1-AECC-D03E344D0121` |
 | `PublisherDisplayName` | `thinkability ApS` |
-| `Application/@Id` | `thinkabilityApS.plodo` (as in the old Electron package) |
+| `Application/@Id` | `thinkabilityApS.plodo` (as in the listing's earlier packages) |
 | Store ID (in the workflow) | `9NFRDGCV70TZ` |
 
 The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packaging/msix/make-assets.py`).
@@ -131,15 +132,15 @@ The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packa
 
 Site first: `presenter/ci/check-site.sh` must pass before you upload anything by hand.
 
-The listing is retired, and Partner Center's submission API can only update an app that has a completed submission with its age
-ratings. Do the first one in the browser. The order matters:
+Partner Center's submission API can only update an app that has a completed submission with its age
+ratings, so the first one is done in the browser. The order matters:
 
 1. Get the package: open the latest successful run of *presenter* (a dry run will do) and download `store-msix`.
    `gh run download <run id> --repo plodo-io/plodo -n store-msix` gives you the `.msix`; the browser gives a zip, so unpack it
    first. Dry runs keep the number of the next release until that release is made. If Partner Center refuses a rebuilt package
    with a number it has already had, make a GitHub release to move the number on.
-2. Partner Center, *Apps and games*, plodo, start a new submission. Do **not** make the product available yet: that would offer the
-   old Electron app to new people.
+2. Partner Center, *Apps and games*, plodo, start a new submission. Do **not** make the product available yet: the listing's earlier packages
+   are the previous app, and new people would be offered it.
 3. *Packages*: upload the `.msix` and remove every old package.
 4. *Properties*: the privacy policy is `https://www.plodo.io/privacy`. *Age ratings*: answer the questionnaire.
    *Store listings*: the text is in [`STORE-LISTING.md`](STORE-LISTING.md); take new screenshots.
@@ -147,7 +148,7 @@ ratings. Do the first one in the browser. The order matters:
 6. When it has passed, try it (below).
 7. *App overview*, *Store presence*, **Make product available**. Microsoft documents that a product made unavailable can be
    offered again this way ([removing an app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/remove-an-app-and-add-on)).
-   It does not say what happens to a name or identity over a long retirement. That you can still see *Product identity* suggests
+   It does not say what happens to a name or identity of a product that has long been unavailable. That you can still see *Product identity* suggests
    both are kept; before you start, check that `plodo` is listed under *Manage app name reservations*. If there is no such button
    or the name is gone, stop: a new identity would not upgrade existing installs, and the manifest would have to change.
 
@@ -158,7 +159,7 @@ Best, because the Store signs the package and Smart App Control accepts it:
 - **After certification, while the product is still unavailable**: order a promotional code (Partner Center, *Attract, Promo
   codes*) and redeem it on the PC. Microsoft documents that a code works for an app set to *Stop acquisition* once the
   submission has been published ([promotional codes](https://learn.microsoft.com/windows/apps/publish/generate-promotional-codes)),
-  and that *Make product unavailable* has the same effect as that setting. Redeeming one for this product has not been tried.
+  and that *Make product unavailable* has the same effect as that setting.
 - **A package flight** (*App overview, Package flights*): the packages go only to the Microsoft accounts in your flight group.
   Flights need an app that has a published submission, and they go through certification too. Whether a flight reaches a person
   who does not have the app while the product is unavailable is not documented.
@@ -208,22 +209,21 @@ With the variable set and a secret missing, the job says so and submits nothing.
 
 ## Mac App Store
 
-The store build (`--no-default-features`), sandboxed, for Apple silicon and Intel, macOS 13 or later, bundle id `io.plodo.presenter`
-as the old listing had. It has no "Support plodo" link (App Review guideline 3.1.1).
+The store build (`--no-default-features`), sandboxed, for Apple silicon and Intel, macOS 13 or later, bundle id `io.plodo.presenter`,
+the listing's own. It has no "Support plodo" link (App Review guideline 3.1.1).
 
 The macOS build of `presenter` makes it on every run, dry runs included: artifact `store-mac`, holding the app
 (`plodo.app.tar.gz`, ad hoc signed) and an unsigned package to look at. It cannot hold back the GitHub release. `cargo xtask macapp`
 joins the two architectures and refuses a binary with the updater or a private Apple API in it; `ci/sign-mac-store.sh` signs with
-`packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. This adds macOS time to each run
-(the store build compiles twice more, for Apple silicon and for Intel), and about 3 minutes for the upload job on a release.
+`packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. The store
+build compiles twice more, for Apple silicon and for Intel, which adds macOS time to each run.
 
 ### The owner's part, once
 
 Site first: `presenter/ci/check-site.sh` must pass before you upload a package by hand.
 
-1. **App Store Connect**: check that the old record is still there, under the company's team, with the bundle id
-   `io.plodo.presenter`, and whether its platform is macOS. Check that it still accepts a new version: if the record was deleted
-   rather than removed from sale, find out first whether its bundle id can be used again. Note the record's numeric *Apple ID* (*App Information*).
+1. **App Store Connect**: the app's record is under the company's team, with the bundle id
+   `io.plodo.presenter`. Note the record's numeric *Apple ID* (*App Information*).
 2. **Certificates, profile, API key and secrets**: [Apple signing, once](#apple-signing-once). It fills the environment
    `mac-app-store` (limited to `master`, with you as the reviewer).
 3. **Export compliance.** App Store Connect asks for each build, and the answer is yours. Info.plist leaves
@@ -239,7 +239,7 @@ is the release's version, so a version can be uploaded once. Submitting for revi
 build, check the listing ([`STORE-LISTING.md`](STORE-LISTING.md)) and submit. Try it through TestFlight first: it is the first
 place the app runs with Apple's signature and profile.
 
-**The first upload**, without waiting for a release: sign on your own Mac. Download `store-mac` from a run (dry runs will do),
+**Uploading by hand**, without waiting for a release: sign on your own Mac. Download `store-mac` from a run (dry runs will do),
 then
 
 ```sh
@@ -248,8 +248,8 @@ MAC_APP_IDENTITY="Apple Distribution: …" MAC_INSTALLER_IDENTITY="3rd Party Mac
   MAC_PROFILE=plodo.provisionprofile presenter/ci/sign-mac-store.sh plodo.app plodo.pkg
 ```
 
-and upload `plodo.pkg` with Apple's Transporter app. Its number is the next release's: set `MAC_STORE_PUBLISH` after that release
-is out, so that CI's first upload is a later one.
+and upload `plodo.pkg` with Apple's Transporter app. Its number is the next release's: set `MAC_STORE_PUBLISH` only after that
+release is out, so that CI uploads a later number.
 
 ## Try an update on one machine
 
@@ -315,13 +315,13 @@ Keep the folder somewhere safe (a password manager, an encrypted disk), not in t
 
 What is left to do is tracked in [issue #102](https://github.com/plodo-io/plodo/issues/102).
 
-With [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) (formerly Trusted Signing),
+With [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview),
 `presenter` signs `plodo.exe` before it goes into the zip and the setup, then signs the setup. The uninstaller is the
 installed `plodo.exe`, so it is signed too, and the update manifest's hashes are taken from the signed files. The Store package
 needs none of this.
 
-**What it buys, and what it does not.** Smart App Control lets code signed with a certificate from a trusted authority run, which
-is what blocks the setup today. SmartScreen is separate: a new publisher's download may still show *Windows protected your PC*,
+**What it buys, and what it does not.** Smart App Control lets code signed with a certificate from a trusted authority run; it
+blocks an unsigned setup. SmartScreen is separate: a new publisher's download may still show *Windows protected your PC*,
 with the publisher's name and *Run anyway*, until enough people have installed it, often several weeks
 ([SmartScreen reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)). No certificate
 removes that on day one; only the Store does.
@@ -401,6 +401,6 @@ You need an Azure subscription of thinkability ApS and the Azure CLI.
    look at *Properties, Digital Signatures* of the setup, then run it on a PC with Smart App Control on. After that, release as
    usual.
 
-Until the variables are set, releases are unsigned as before, and the run's summary says so. A dry run then rehearses the same
+Until the variables are set, releases are unsigned, and the run's summary says so. A dry run then rehearses the same
 steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
 receipt, and that the signed setup installs a signed `plodo.exe`. It says nothing about Azure.

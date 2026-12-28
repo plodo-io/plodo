@@ -13,12 +13,12 @@ Short paths: `components/…`, `theme.rs` and `fonts.rs` are under `presenter/cr
 `presenter/crates/`, and `ci/` is `presenter/ci/`.
 
 ## Visual identity (CVI): Medium Blue on white; in dark a navy site and a grey glass app
-The site and the presenter app look like one product, in light and in dark (owner decisions, 2026-12-26).
+The site and the presenter app look like one product, in light and in dark (owner decisions).
 
 - **Light:** the base colour is **Medium Blue, `#0000cd`**, against white or near white. Headings on the site are a navy of the
   same hue (`#06064f`). Blue is for accents (links, buttons, ids, selection, the logo); surfaces stay white and near white.
 - **Dark, site:** the page is a **deep navy of Medium Blue's own hue** (`#02022a`): darker, not paler, and easy on the eye.
-- **Dark, app:** backgrounds, panels and glass are the **system's neutral greys, never navy** (owner, 2026-12-27: dark blue
+- **Dark, app:** backgrounds, panels and glass are the **system's neutral greys, never navy** (owner: dark blue
   panels are ruled out). Blue is only the accent.
   **Medium Blue is not a text colour in dark**: text is white
   or a light neutral blue, accents are a light tone (`#c3d3ff`).
@@ -61,17 +61,17 @@ Rules:
 
 ## Layout and components (presenter app; the website follows where it applies)
 - Think like an Apple designer: one idea per screen, generous space, the content is the decoration. Use native, system-like
-  controls, not custom ones (the owner rejected a custom slider).
+  controls, not custom ones (owner: no custom slider).
 - **Grouped cards** (`components/list.rs`): rounded, hairlines between rows. Settings are rows (label left, control right);
   prose becomes a short link row or one footnote line.
-- **Reactions on the presenter's screen** (owner, 2026-12-28): the presenter's one control is *Reactions on screen*, a
+- **Reactions on the presenter's screen** (owner): the presenter's one control is *Reactions on screen*, a
   segmented control, *Calm*, *Lively* or *Full* (the default). A choice among a few named levels is a segmented control, not a
   slider. How reactions are sampled under load: `presenter/REACTIONS.md`.
 - **One primary button per screen**, accent blue. Secondary actions are tinted chips (`lightblue` fill, accent text) or plain
   accent text. The action that ends something is quiet red text at the bottom, never a filled button.
 - **Controls live at the bottom**, under the content they act on. The connection
   status is a dot, never a coloured pill (see below).
-- **Alerts and toasts** are one design (owner, 2026-12-28): an emoji that pops in like a reaction, a few words in body text,
+- **Alerts and toasts** are one design (owner): an emoji that pops in like a reaction, a few words in body text,
   no box, and an edge glow. Red glow (`danger`) means something went wrong; otherwise the glow takes the emoji's colour.
   - **Alert: needs the presenter.** At the top of the screen, pushing the content down (never over it), with a glow at the
     left and right edges three times its height, and a quiet × to put it away. It stays until dismissed or until its cause

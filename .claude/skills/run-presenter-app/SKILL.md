@@ -42,7 +42,7 @@ they can discard the uncommitted work you are reviewing. Never commit the `.dev`
 `PLODO_SHOW_WINDOW=1` opens the window at launch, `PLODO_APPEARANCE=light|dark`, `PLODO_EMOJI=twemoji|native`,
 `PLODO_UI_ZOOM=<k>`.
 
-## Driving it on macOS (what worked)
+## Driving it on macOS
 - Each rebuilt binary triggers a keychain prompt: decline it.
 - `screencapture -x f.png` needs Screen Recording for the terminal.
 - Synthesized clicks through a small Swift `CGEvent` helper need Accessibility. `osascript` System Events hangs: do not use it.

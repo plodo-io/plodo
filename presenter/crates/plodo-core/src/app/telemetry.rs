@@ -1,4 +1,4 @@
-//! Usage data: the presenter's answer, the events of the catalogue (`docs/superpowers/specs/2026-12-28-usage-events.md`) and
+//! Usage data: the presenter's answer, the events of the catalogue (`docs/web/ANALYTICS.md`) and
 //! the rules for when one may leave the core.
 //!
 //! Only [`emit`] makes an [`AppEffect::Telemetry`], and only while the answer is [`Share::Yes`]. Before the answer, "the app was

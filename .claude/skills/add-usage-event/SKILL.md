@@ -24,7 +24,7 @@ The list is in the site's Worker (`plodo-web`); `plodo-collector` only sends the
    It rewrites `web/test/fixtures/app-events.json`.
 3. The server's list: `EVENTS` (and `SETTINGS`) in `web/src/worker/app-events.ts`. Name each property and its allowed values.
 4. `(cd web && npx vitest run test/worker/app-events.test.ts)` sends the fixture: it fails until the server lists the new event.
-5. The catalogue: `docs/superpowers/specs/2026-12-28-usage-events.md`, section "App".
+5. The catalogue: `docs/web/ANALYTICS.md`, "App events".
 
 ## An event the server records
 1. Build it where its kind lives in `web/src/worker/`: `site-events.ts` (pages, downloads, the video), `session-analytics.ts`

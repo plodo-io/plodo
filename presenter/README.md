@@ -2,8 +2,7 @@
 
 The plodo presenter app, written in Rust.
 This folder is the Cargo virtual workspace; the crates are under `crates/`, the developer task
-runner under `xtask/`, and old experiments under `spikes/` (their own workspace).
-The app before it (Electron, with a Vue client and a .NET API) is in git history before the merge of pull request #79.
+runner under `xtask/`, and experiments under `spikes/` (their own workspace).
 
 ## Crates
 

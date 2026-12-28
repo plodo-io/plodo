@@ -21,11 +21,11 @@ The client calls the API on its own origin (`/cfg.json`: `/v1`), so there is no 
 The site has plain addresses: `/start`, `/start/{code}` (the join link on slides and in the QR code), `/session/{code}`, `/privacy`
 and `/terms`. The canonical link names `/privacy` and `/terms` on those pages and `/` everywhere else, so codes are not indexed.
 
-**Old `#/` addresses.** The site used to be `/#/start/{code}` and so on. Those are on printed QR codes, slides and bookmarks, and every
-installed app makes them up to the release that changes its links. The forms without the slash (`/#start/{code}`, `/#privacy`),
-which the old client accepted too, count as well; other fragments are anchors and are left alone. The client forwards them to the
-plain address, at start and when one is typed into an open tab (`web/src/client/router/forward-hash-link.ts`). This is a transition
-period: the forwarding stays until the owner removes it. No date is set, and it must not go while released apps still make `#/` links.
+**Old `#/` addresses** (`/#/start/{code}` and so on) are on printed QR codes, slides and bookmarks, and installed versions of the
+app make them. The forms without the slash (`/#start/{code}`, `/#privacy`) count as well; other fragments are anchors and are
+left alone. The client forwards them to the plain address, at start and when one is typed into an open tab
+(`web/src/client/router/forward-hash-link.ts`). This is a transition period: the forwarding stays until the owner removes it, and
+it must not go while released apps still make `#/` links.
 
 **Release order:** the site is in production before an app build that needs it is released. An installed app cannot be recalled.
 An older site shows its start page for a plain join link instead of joining, and drops a usage event, property or value it does
@@ -70,7 +70,8 @@ nothing is sent. Sending runs after the response and never changes it.
   is put on `session_created` and not stored.
   How an event is added, and the fixture that keeps app and server in step: the skill `add-usage-event`.
 - **`plodo-collector`** (`collector/wrangler.json`, `src/collector`) has a cron trigger (00:10 and 00:40 UTC) and no route. It sends
-  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding.
+  GitHub's download totals and Cloudflare's daily figures. It alone holds the Analytics SQL binding. PostHog's GitHub connector is
+  not used: it gives only each file's current total, and history needs an event a day.
 
 ## Environments and releases
 

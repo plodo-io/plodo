@@ -29,7 +29,7 @@ be installed: install it, or skip and say so.
   start. The release workflow sets it, and `cargo xtask macapp` refuses such a binary.
 - Text files are LF on every platform (`../.gitattributes`): the asset checksums depend on it.
 - `.cargo/config.toml` only defines the `xtask` alias. Leave `CARGO_TARGET_DIR` unset.
-- `spikes/` holds old experiments in a workspace that no longer loads (`spikes/README.md`): do not build on it or copy from it.
+- `spikes/` holds experiments in a workspace that does not load (`spikes/README.md`): do not build on it or copy from it.
 
 ## Where the rest is
 - Rune's traps, the two variants (self-updating and store) and the sandbox: `../.claude/rules/presenter-app.md`, which loads

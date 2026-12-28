@@ -25,7 +25,7 @@ In a test: `plodo_mock::start(Config::default())`, then `Endpoints { api: mock.a
 
 `StreamClient::new(&endpoints, app_version, StreamSettings)`, then `connect(&token).await` opens ONE connection:
 `GET {PLODO_STREAM}` with `Accept`, `Authorization: Bearer` and `X-App-Version` (header auth only, no query string).
-It is open only after HTTP 200 with `text/event-stream` (B10); otherwise `ConnectError` tells a status (401/403 via
+It is open only after HTTP 200 with `text/event-stream`; otherwise `ConnectError` tells a status (401/403 via
 `is_auth_failure()`), a wrong content type, a connect timeout and a transport failure apart.
 
 `EventStream::next().await` returns `Ok(StreamEvent)` (`Vote(emoji)`, `Terminate`, `Other(name)`) or, once, `Err(StreamEnd)`:

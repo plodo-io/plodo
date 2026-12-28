@@ -1,8 +1,20 @@
 # plodo: usage analytics
 
 What the server records, why, and how to stop it. The events go to **PostHog Cloud EU** (Germany), kept one year (change the privacy policy before keeping them longer). Without the
-`POSTHOG_TOKEN` secret nothing is sent. The owner's decisions are in `../superpowers/specs/2026-12-27-usage-analytics-design.md`; where it
-and the code differ, the code and this file are right. The presenter app sends events only after a yes (issue #110): see "App events".
+`POSTHOG_TOKEN` secret nothing is sent.
+
+The aim is to follow whether plodo is succeeding in one place: product use, business events and website traffic. Every event is
+kept with its own time; totals are queries over events. Legislation is the only hard limit on what is recorded (owner): as much
+as possible without consent, more only with it.
+
+## What needs consent
+- **Server, without consent:** recorded from requests the server answers anyway (legitimate interest, GDPR article 6(1)(f); see
+  below). No header, cookie or storage is added in the app or the site for it.
+- **Public figures,** about no one: GitHub's download totals and Cloudflare's counts.
+- **Consent:** anything the app sends or stores for statistics (ePrivacy article 5(3)). The app sends nothing without a yes: see
+  "App events".
+
+Sales and sponsorships happen elsewhere (stores, GitHub Sponsors) and are not recorded.
 
 ## Events
 
@@ -38,17 +50,30 @@ get a new random id each time, so "unique users" on them means nothing. The nigh
 `emoji` and `emojis` are one of 👍 ❤️ 👏 🎉 😂 🤯 🤔 👎, else `other`.
 
 ## App events (only after a yes)
-`POST /v1/app/events` passes on the events of the catalogue (`../superpowers/specs/2026-12-28-usage-events.md`, "App"). The distinct
-id is the install ID, no person profile is made, and `app_version`, `os`, `os_version`, `channel` and `$geoip_country_code` (from
-Cloudflare) go with each. The IP address and browser string are not passed on. With a yes, `session_created` carries
-the same ID as `install`; no other session event does, and the session object does not store it. The session's later events share its
-analytics id, so they can be joined to the install, also when sharing is switched off during the session. A session started after
-switching off carries no ID. Anyone can post to the address, so the figures can hold made-up events
-(`SECURITY.md`).
+`POST /v1/app/events` passes on the events below; `web/src/worker/app-events.ts` lists what is accepted and drops the rest. The
+distinct id is `install`, a random installation ID, no person profile is made, and `app_version`, `os`, `os_version`, `channel`
+(`direct`, `store`) and `$geoip_country_code` (from Cloudflare) go with each. The IP address and browser string are not passed on.
+
+| Event | Answers | Made when (code) | Properties |
+|---|---|---|---|
+| `app_opened` | Retention and active installs | start (once the displays are known), and once per UTC day while running; held until the answer | `first_run`, `displays` (count) |
+| `tour_done` | Where do people leave the guide? | `leave_tour` (held until the answer) | `left` (`finished`, `skipped`), `page` (`welcome`, `what`, `how`, `where`, `support`) |
+| `overlay_checked` | Where does the overlay not work? | `OverlayReported` | `click_through`, `on_top`, `placement` |
+| `setting_changed` | Which layouts and options are used? | `SetLayout`, `SetGlow`, `SetDensity`, `SetCelebrate`, `SetPinned`, `ChooseDisplay` | `name`, `value` (display: `changed`, no name) |
+| `invite_used` | How do presenters invite? | `CopySessionId`, `CopyJoinQr`, `OpenJoinPage` | `how` (`code`, `qr`, `page`) |
+| `recap_copied` | Is the recap worth it? | `CopyRecap` | |
+| `failed` | What breaks for people? | `CreateFailed`, `StreamEnded`, `EndFailed`, update failures | `what` (`create`, `stream`, `end`, `update_check`, `update_download`, `update_restart`), `status` (create and end only); `stream` once if it never opens, then once per lost connection, not per retry |
+| `update_answered` | Do people take updates? | `InstallAnswer`, `RestartAnswer` (direct builds) | `step`, `accept` |
+| `link_opened` | Interest in support, issues, source | a link in Settings, the setup footer or the tour | `link` (`support`, `issue`, `source`, `licences`, `site`, `terms`, `privacy`) |
+
+With a yes, `session_created` carries the same ID as `install`; no other session event does, and the session object does not
+store it. The session's later events share its analytics id, so joins and reactions **can be linked to the install**, also when
+sharing is switched off during the session; the question in the app and the privacy policy say so. A session started after
+switching off carries no ID. Anyone can post to the address, so the figures can hold made-up events (`SECURITY.md`).
 
 ### Deleting on request
-The privacy policy promises this to anyone who writes with the installation ID from Settings. **As documented by PostHog, untried**
-([Data deletion](https://posthog.com/docs/privacy/data-deletion), read 2026-12-28). The events have no person profile, so deleting a
+The privacy policy promises this to anyone who writes with the installation ID from Settings. **The steps follow PostHog's documentation**
+([Data deletion](https://posthog.com/docs/privacy/data-deletion)). The events have no person profile, so deleting a
 person does not reach them. An organisation admin or owner makes a request with a query for the events:
 
 1. Check that the ID is a UUID, and ask the person to switch sharing off first: a request takes only the events that exist when it
@@ -64,7 +89,8 @@ person does not reach them. An organisation admin or owner makes a request with 
 The other events of those sessions (joins, reactions, start and end) stay: with that `session_created` gone, nothing ties them to the installation.
 
 ## Never sent
-A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). No field asks for a name; the one free text is what a campaign tag in a
+A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). Never a name (display names included), log text,
+an error message or a file path. Left out as noise: emoji slot clicks before Start, tab switches and stats samples. No field asks for a name; the one free text is what a campaign tag in a
 link says (`utm_*`: up to 40 letters, digits, `_`, `.` or `-`), so put no names in campaign links. The IP address and
 the browser string only on the three visitor events (`$pageview`, `download_click`, `video_played`), never on another. This is about events: Cloudflare's own request logs (7 days) and HTTP analytics (about a
 month) can hold the IP address, the browser string and addresses with session codes. The app's install ID should not be in them: it travels in the body of its events, which is not logged, and in the header `X-Install-Token`, whose value
@@ -94,6 +120,8 @@ A judgement, not legal advice. It covers what is recorded without consent, not t
 
 ## Limits of the numbers
 **Reading them in PostHog**
+- `first_run` is true only when the yes comes during the first run. Someone who closes the guide before the question and says
+  yes at a later start reports `first_run: false`, so count new installs by the first event of an `install`.
 - `cloudflare_day`: the same figure is sent more than once with the same uuid (two runs a night, each covering the last 3 completed
   days), possibly with a newer count. Take the **latest or the maximum per uuid** (day, `metric`, `host`, `status`); do not sum the
   copies. `front` and `errors` are parts of `requests`: do not add metrics together. Where Cloudflare samples, the counts are

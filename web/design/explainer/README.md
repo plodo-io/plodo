@@ -26,7 +26,7 @@ You need Node 22 or later, Chrome or Chromium (`CHROME=/path/to/chrome` if it is
 (and `ffprobe`). From `web/`:
 
 ```sh
-node design/explainer/render.mjs                      # the video, the captions and the poster (about six minutes)
+node design/explainer/render.mjs                      # the video, the captions and the poster
 node design/explainer/render.mjs --stills /tmp/stills # a PNG every two seconds, to look at; or a list: --stills DIR 12,38.6
 node design/explainer/render.mjs --poster              # only the poster
 node design/explainer/render.mjs --captions            # only the captions track
@@ -57,7 +57,7 @@ venv/bin/python <repo>/web/design/explainer/narrate.py <that folder>
 It prints each line's length and phonemes. Keep a line shorter than the gap to the next one, and move the `at` of a line with the
 picture (`T`, `CAMERA` and the captions' `data-in` in `explainer.html`; those are on the film's own clock, which starts `LEAD` = 2.4 s
 after the video does, while `at` counts from the video's start). The voice is `af_heart` at speed 1. It says "plodo" as
-PLOH-doh (`plˈoʊdoʊ`): that pronunciation is an assumption, nobody has confirmed it. Nothing is sent to a service: the voice runs
+PLOH-doh (`plˈoʊdoʊ`). Nothing is sent to a service: the voice runs
 on your machine.
 
 ## Licences of what the sound is made with

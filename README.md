@@ -34,7 +34,7 @@ for the audience to install.
 Download from [plodo.io](https://www.plodo.io) or [Releases](https://github.com/plodo-io/plodo/releases). The app updates itself.
 
 - **macOS** (Apple silicon): open the `.dmg` and drag plodo to Applications.
-- **Windows**: run the `-setup.exe`. It is not signed yet, so SmartScreen may warn: *More info*, *Run anyway*.
+- **Windows**: run the `-setup.exe`. It is not signed, so SmartScreen may warn: *More info*, *Run anyway*.
 
 To show the reactions to people on a call, share your entire screen, not a single window.
 

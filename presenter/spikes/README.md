@@ -1,15 +1,15 @@
 # Spikes
 
-Small test programs ("spikes") for the presenter rewrite. They use the Rune GUI library.
+Experiments with the Rune GUI library: overlay window, tray and shell, sprite animation, install and update.
 
-The workspace **no longer loads** (`p4-update` depends on the removed crate `plodo-legacy`), so no command here or in the
-members' READMEs runs as written. They are kept for their evidence. The Rune pin in `Cargo.toml` must still match
-`presenter/Cargo.toml` (`cargo xtask pins`).
+The workspace **does not load** (`p4-update` depends on the crate `plodo-legacy`, which is not in the tree), so no `cargo` command
+here runs. Do not build on the code. It is kept for its evidence (`*/evidence/`). `cargo xtask pins` reads this workspace's
+manifest and lock file, so the Rune pin in `Cargo.toml` must match `presenter/Cargo.toml`.
 
 Members:
-- p1-overlay: overlay window
-- p2-shell: tray and app shell
-- p3-sprites: sprite animation with frame timestamps
-- p4-update: install and update
+- p1-overlay: a transparent, click-through, topmost overlay window
+- p2-shell: tray, hide to tray, single instance
+- p3-sprites: sprite animation at the display rate, one timestamp per drawn frame
+- p4-update: install, signed update, hand-over from the Electron app's updater
 - frame-check: reads a timestamp file and applies the pass rule
-- rune-linux-check: the Linux check of 2026-12-20
+- rune-linux-check: what Rune does on Linux
