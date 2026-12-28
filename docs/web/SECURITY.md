@@ -160,3 +160,4 @@ participant, batching and sending to PostHog). The vote rates below are not prov
 | 4,000 join in 30 s | All in at once: the limit of 3,000 a minute is approximate and did not bite |
 | 12,000 join at 200 a second, retrying as the join page does | All in after 141 s. 4,400 were refused at least once; 37 needed the fifth and last retry, so this is about the ceiling |
 | A stream that is never read, beside one that is, 750 votes a second for 4 minutes | The read stream got all 180,000 (38 MB). The unread one was cut after 13,000 to 15,000 (two runs) |
+| 2 hours at 5 votes a second, one stream | All 35,700 votes accepted and delivered; the stream never dropped |
