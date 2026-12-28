@@ -40,7 +40,8 @@ The figures are for a flood that keeps going. Its first moment can put up to 60 
   long is a flood.
 - **Representative:** the sample follows the mix that arrives. A kind that has not been drawn for `REPRESENT_S` (2 s at the
   full rate, longer in proportion at a lower one) is drawn when it comes, so a rare one is not drowned out.
-- The control is a segmented one. A choice takes effect at once and removes nothing that is flying. With the user's yes it is reported as `setting_changed` (`density`).
+- The control is a segmented one. A choice takes effect at once and removes nothing that is flying. It is saved (`density` in the settings file, "full"
+  when missing). With the user's yes it is reported as `setting_changed` (`density`).
 
 ## Load protection
 Once a second the throttle is told how many frames the overlay drew and how many were late (over 1.5 refresh periods).
