@@ -59,6 +59,9 @@ pub const SETTINGS_CELEBRATION_TITLE: &str = "Celebration";
 /// Row label of the display select.
 /// Row of the layout picker in the settings.
 pub const SETTINGS_LAYOUT_LABEL: &str = "Reaction layout";
+/// Row of *Reactions on screen* on the session screen, and the tooltip of its choices.
+pub const SESSION_DENSITY_LABEL: &str = "Reactions on screen";
+pub const SESSION_DENSITY_TOOLTIP: &str = "How calm your screen stays";
 /// Row of the edge glow switch in the settings, and its tooltip.
 pub const SETTINGS_GLOW_LABEL: &str = "Edge glow";
 pub const SETTINGS_GLOW_TOOLTIP: &str =

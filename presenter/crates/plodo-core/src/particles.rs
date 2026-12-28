@@ -26,9 +26,9 @@ pub const SCALE_PER_FRAME: f64 = 0.99;
 /// A particle is culled when its scale falls below this. CelebrationScreen.vue:50.
 pub const MIN_SCALE: f64 = 0.1;
 /// Default cap on live particles (plan B7).
-pub const DEFAULT_CAP: usize = 400;
+pub const DEFAULT_CAP: usize = 100;
 /// Cap for machines without a GPU (plan section on CPU painters).
-pub const CPU_PAINTER_CAP: usize = 100;
+pub const CPU_PAINTER_CAP: usize = 50;
 
 /// One emoji in flight.
 #[derive(Debug, Clone, PartialEq)]
@@ -146,7 +146,7 @@ impl Default for Particles {
 }
 
 impl Particles {
-    /// Empty container with the default cap of 400.
+    /// Empty container with the default cap, `DEFAULT_CAP`.
     pub fn new() -> Self {
         Self {
             live: VecDeque::new(),
@@ -336,9 +336,9 @@ mod tests {
                 0.5,
             ));
         }
-        assert_eq!(ps.len(), 400);
+        assert_eq!(ps.len(), DEFAULT_CAP);
         let ids: Vec<String> = ps.poses(0.0).iter().map(|(e, _)| (*e).to_owned()).collect();
-        let want: Vec<String> = (600..1000).map(|i: i32| i.to_string()).collect();
+        let want: Vec<String> = (1000 - DEFAULT_CAP..1000).map(|i| i.to_string()).collect();
         assert_eq!(ids, want);
 
         let mut small = Particles::new();
@@ -354,7 +354,7 @@ mod tests {
                 0.5,
             ));
         }
-        assert_eq!(small.len(), 100);
+        assert_eq!(small.len(), CPU_PAINTER_CAP);
         small.clear();
         assert!(small.is_empty());
     }

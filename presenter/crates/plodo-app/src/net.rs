@@ -233,6 +233,7 @@ mod tests {
             pinned: false,
             layout: plodo_core::layout::Layout::default(),
             glow: true,
+            density: Default::default(),
             display: None,
             session: Some((session, "e30.eyJleHAiOjk5OTk5OTk5OTl9.sig".into())),
             now: 0,

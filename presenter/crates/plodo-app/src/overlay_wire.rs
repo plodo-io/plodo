@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use plodo_core::app::display::{self, DisplayInfo};
@@ -15,7 +15,7 @@ use plodo_core::app::{
 };
 use plodo_core::layout::Layout;
 use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
-use plodo_core::throttle::{Throttle, late_frames};
+use plodo_core::throttle::{Density, Sampler, Throttle, late_frames};
 use plodo_ui::overlay::{Celebration, poll as fly, view};
 use rune::{
     App, Display, DisplayTarget, KeyPolicy, OverlayCapabilities, OverlayHandle, OverlayInput,
@@ -52,6 +52,8 @@ pub trait OverlayControl {
     fn spawn(&self, id: &str);
     /// Sets where the next particles come from and whether they glow at the screen edge.
     fn set_look(&self, layout: Layout, glow: bool);
+    /// Sets how many reactions are drawn.
+    fn set_density(&self, density: Density);
 }
 
 /// The overlay: full screen on one display, no input, no keys, above everything Rune offers,
@@ -137,13 +139,15 @@ impl FrameLog {
     }
 }
 
-/// Once a second: reads the frames of the last second, feeds the throttle and applies its limit to the overlay. The
-/// overlay cannot cap its frame rate, so under load the number of emoji in flight is what gives way (P3).
+/// Once a second: reads the frames of the last second, feeds the throttle and gives its limit to the sampler. The
+/// overlay cannot cap its frame rate, so under load fewer reactions are picked for the screen (P3).
 fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>) {
     std::thread::Builder::new()
         .name("overlay-throttle".into())
         .spawn(move || {
-            let mut throttle = Throttle::new(20, DEFAULT_CAP);
+            let mut throttle = Throttle::new(60, DEFAULT_CAP);
+            // The frames of the launch are uneven: start as after a pause.
+            throttle.observe(0, 0);
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 let (frames, late) = log
@@ -163,7 +167,7 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
                 let before = throttle.limit();
                 let limit = throttle.observe(frames, late);
                 if limit != before {
-                    handle.update(move |c, _| c.set_limit(limit));
+                    sampler().set_limit(limit);
                 }
             }
         })
@@ -173,6 +177,17 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
 /// Set while the overlay window is hidden only because nothing has flown for a while (it comes back with the next
 /// spawn). A hidden full-screen overlay holds about 20 MB less than a shown, idle one (measured, P3).
 static AUTO_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Which reactions are drawn. The throttle thread moves its limit; `spawn` asks it before anything reaches the overlay's
+/// thread, so that a flood costs nothing there.
+static SAMPLER: LazyLock<Mutex<Sampler>> = LazyLock::new(|| Mutex::new(Sampler::new(DEFAULT_CAP)));
+static SAMPLER_T0: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+fn sampler() -> MutexGuard<'static, Sampler> {
+    SAMPLER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Seconds without a drawn frame after which the idle overlay is hidden.
 const IDLE_HIDE_S: f64 = 3.0;
@@ -325,7 +340,13 @@ impl OverlayControl for Live {
     fn set_look(&self, layout: Layout, glow: bool) {
         self.with(|h| h.update(move |c, _| c.set_look(layout, glow)));
     }
+    fn set_density(&self, density: Density) {
+        sampler().set_density(density);
+    }
     fn spawn(&self, id: &str) {
+        if !sampler().take(SAMPLER_T0.elapsed().as_secs_f64(), id) {
+            return;
+        }
         let id = id.to_owned();
         self.with(|h| {
             if AUTO_HIDDEN.swap(false, Ordering::Relaxed) {
@@ -435,6 +456,7 @@ pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env:
         OverlayCmd::Show => {
             // The overlay appears on the chosen display, at that display's size, looking as it was set.
             ctl.set_look(state.layout, state.glow);
+            ctl.set_density(state.density);
             move_to(state.chosen_display(), ctl, env);
             let report = Arc::clone(&env.report);
             ctl.show(Box::new(move |r| report(r)));
@@ -443,6 +465,7 @@ pub fn carry_out(cmd: &OverlayCmd, state: &State, ctl: &dyn OverlayControl, env:
         OverlayCmd::Spawn(id) => ctl.spawn(id),
         OverlayCmd::MoveTo(key) => move_to(Some(key), ctl, env),
         OverlayCmd::Look { layout, glow } => ctl.set_look(*layout, *glow),
+        OverlayCmd::Density(d) => ctl.set_density(*d),
     }
 }
 
@@ -512,6 +535,7 @@ mod tests {
     /// Records every call; a show reports the caps it was given at once.
     struct Fake {
         calls: RefCell<Vec<Call>>,
+        densities: RefCell<Vec<Density>>,
         caps: OverlayCapabilities,
     }
 
@@ -519,6 +543,7 @@ mod tests {
         fn new(caps: OverlayCapabilities) -> Rc<Self> {
             Rc::new(Self {
                 calls: RefCell::default(),
+                densities: RefCell::default(),
                 caps,
             })
         }
@@ -544,6 +569,9 @@ mod tests {
         fn set_cap(&self, _: usize) {}
         fn spawn(&self, id: &str) {
             self.calls.borrow_mut().push(Call::Spawn(id.to_owned()));
+        }
+        fn set_density(&self, d: Density) {
+            self.densities.borrow_mut().push(d);
         }
         fn set_look(&self, layout: Layout, glow: bool) {
             self.calls.borrow_mut().push(Call::Look(layout, glow));
@@ -661,6 +689,25 @@ mod tests {
     }
 
     #[test]
+    fn overlay_wire_a_show_applies_the_saved_number_of_reactions() {
+        let r = rig(good());
+        let env = Env {
+            displays: Box::new(Vec::new),
+            report: Arc::new(|_| {}),
+        };
+        let mut st = State::new();
+        st.density = Density::Calm;
+        carry_out(&OverlayCmd::Show, &st, r.fake.as_ref(), &env);
+        carry_out(
+            &OverlayCmd::Density(Density::Lively),
+            &st,
+            r.fake.as_ref(),
+            &env,
+        );
+        assert_eq!(*r.fake.densities.borrow(), [Density::Calm, Density::Lively]);
+    }
+
+    #[test]
     fn overlay_wire_each_command_reaches_the_overlay() {
         let r = rig(good());
         let id = PALETTE[0].id.to_string();
@@ -771,6 +818,7 @@ mod tests {
                 pinned: false,
                 layout: Layout::AllSides,
                 glow: true,
+                density: Default::default(),
                 display: Some(r.key(1)),
                 session: None,
                 talk: None,

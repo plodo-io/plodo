@@ -7,6 +7,7 @@ use plodo_core::emoji;
 use plodo_core::format::format_count;
 use plodo_core::machine::Pill;
 use plodo_core::stats::RateHistory;
+use plodo_core::throttle::Density;
 use plodo_core::timeline::clock;
 use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
 
@@ -15,6 +16,7 @@ use crate::components::emoji::emoji;
 use crate::components::icon::{Icons, icon};
 use crate::components::list::{card, grouped, list_row};
 use crate::components::qr::qr_card;
+use crate::components::segmented::{Segmented, segmented};
 use crate::components::switch::switch;
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
@@ -312,6 +314,29 @@ fn bars(values: &[u32], max: u32) -> El {
     r
 }
 
+/// How many reactions are drawn.
+fn density(s: &State, dispatch: Dispatch) -> El {
+    let labels = Density::ALL.map(Density::label);
+    segmented(
+        Segmented {
+            key: "session-density",
+            name: st::SESSION_DENSITY_LABEL,
+            tooltip: st::SESSION_DENSITY_TOOLTIP,
+            labels: &labels,
+            chosen: Density::ALL
+                .iter()
+                .position(|d| *d == s.density)
+                .unwrap_or(2),
+            enabled: s.celebrate,
+        },
+        move |state: &mut State, to: usize, tx: &mut Tx| {
+            if let Some(d) = Density::ALL.get(to) {
+                dispatch(state, Intent::SetDensity(*d), tx);
+            }
+        },
+    )
+}
+
 /// The controls under the room: celebration, the screen it is on, and ending the session.
 fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let text_colour = T.colors.text.color();
@@ -336,6 +361,7 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         "session-form",
         vec![
             list_row(label(st::SESSION_CELEBRATE_LABEL), sw),
+            list_row(label(st::SESSION_DENSITY_LABEL), density(s, dispatch)),
             list_row(
                 label(st::SESSION_SCREEN_LABEL),
                 display_select(s, "session-select", st::SETTINGS_SCREEN_LABEL, dispatch),

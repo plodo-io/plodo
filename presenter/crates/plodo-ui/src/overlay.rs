@@ -5,6 +5,7 @@
 //! While nothing is alive no frame is asked for (bug B5: the old app looped for ever).
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -50,7 +51,10 @@ struct Glow {
 }
 
 /// Most glows alive at once: a burst of votes must not turn the edge into a solid band.
-const MAX_GLOWS: usize = 12;
+const MAX_GLOWS: usize = 9;
+/// Seconds between the starts of two glows. They are large, see-through layers: many at once make frames late.
+const GLOW_GAP_S: f64 = 0.12;
+const POSED_GLOWS: usize = 12;
 /// Length along the edge and depth of a reaction's band in points for a surface of `size`: about the room the emoji
 /// takes as it comes in, not the whole edge.
 fn glow_extent(size: (f32, f32)) -> (f32, f32) {
@@ -74,12 +78,12 @@ fn still_opacity(age: f64) -> Option<f32> {
     Some((1.0 - (age - half).abs() / half) as f32)
 }
 
+type GlowImage = (Side, (u8, u8, u8), (u8, u8, u8));
+
 /// State of the overlay.
 pub struct Celebration {
     sprites: Vec<Sprite>,
     cap: usize,
-    /// Soft limit under the cap (the adaptive throttle moves it): applies to new spawns, never trims by itself.
-    limit: usize,
     next_id: u64,
     rng: Rng,
     size: (f32, f32),
@@ -90,7 +94,10 @@ pub struct Celebration {
     layout: Layout,
     /// Whether a reaction glows at the screen edge where it enters.
     glow: bool,
+    posed: bool,
     glows: Vec<Glow>,
+    /// Glow images by side and colours: there are few, and making one for every reaction costs more than the reaction.
+    images: HashMap<GlowImage, Pixels>,
 }
 
 impl Celebration {
@@ -99,7 +106,6 @@ impl Celebration {
         Self {
             sprites: Vec::new(),
             cap: DEFAULT_CAP,
-            limit: DEFAULT_CAP,
             next_id: 0,
             rng: Rng::new(seed),
             size,
@@ -107,7 +113,9 @@ impl Celebration {
             reduced: Cell::new(false),
             layout: Layout::default(),
             glow: true,
+            posed: false,
             glows: Vec::new(),
+            images: HashMap::new(),
         }
     }
 
@@ -135,6 +143,16 @@ impl Celebration {
         self.glows.len()
     }
 
+    /// For posed pictures, where the clock stands still: every reaction has its glow, as the ones of a few seconds would.
+    pub fn pose_glows(&mut self) {
+        self.posed = true;
+    }
+
+    /// Number of glow images made so far.
+    pub fn glow_images(&self) -> usize {
+        self.images.len()
+    }
+
     /// Sets reduced motion by hand. Not needed in the app: `view` reads `Cx::is_reduced_motion()`
     /// on every build, and the first build comes before the first vote.
     pub fn set_reduced_motion(&mut self, on: bool) {
@@ -142,12 +160,16 @@ impl Celebration {
     }
 
     /// Spawns one particle for emoji `id` at the clock of `tx` and arms the first frame.
-    /// An unknown id does nothing and returns false. Above the cap the oldest particle goes (B7).
+    /// An unknown id does nothing and returns false. So does a reaction that comes when the screen is full: what is in
+    /// flight is left to finish. (The wire samples a flood before it gets here.)
     pub fn spawn(&mut self, id: &str, tx: &mut Tx) -> bool {
         if emoji_pixels(id).is_none() {
             return false;
         }
         let t = tx.clock();
+        if self.sprites.len() >= self.cap {
+            return false;
+        }
         let mut r = [0.0; RANDOMS];
         for v in &mut r {
             *v = self.rng.next_f64();
@@ -168,7 +190,13 @@ impl Celebration {
                 (p.x, p.y, p.scale, p.opacity, p.rotation)
             })
         };
-        if self.glow && !still {
+        let glow_due = self.posed
+            || self
+                .glows
+                .last()
+                .is_none_or(|g| t - g.t_spawn >= GLOW_GAP_S);
+        let most_glows = if self.posed { POSED_GLOWS } else { MAX_GLOWS };
+        if self.glow && !still && glow_due {
             let (ex, ey) = (model.edge.0 as f32, model.edge.1 as f32);
             let at = (ex, ey);
             let side = Side::of(at, self.size);
@@ -181,10 +209,16 @@ impl Celebration {
                 at,
                 side,
                 rgb,
-                band: glow::band(&[before, rgb, rgb], side, glow::RIM, glow::BLOOM),
+                band: self
+                    .images
+                    .entry((side, before, rgb))
+                    .or_insert_with(|| {
+                        glow::band(&[before, rgb, rgb], side, glow::RIM, glow::BLOOM)
+                    })
+                    .clone(),
                 opacity: Live::new(0.0),
             });
-            let over = self.glows.len().saturating_sub(MAX_GLOWS);
+            let over = self.glows.len().saturating_sub(most_glows);
             self.glows.drain(..over);
         }
         self.sprites.push(Sprite {
@@ -197,9 +231,6 @@ impl Celebration {
             still,
         });
         self.next_id += 1;
-        self.trim();
-        let over = self.sprites.len().saturating_sub(self.limit());
-        self.sprites.drain(..over);
         tx.wake_after(Duration::ZERO);
         true
     }
@@ -218,17 +249,6 @@ impl Celebration {
     fn trim(&mut self) {
         let over = self.sprites.len().saturating_sub(self.cap);
         self.sprites.drain(..over);
-    }
-
-    /// Sets the soft limit (at least 1): while particles live the next spawns drop the oldest above it, so a lowered
-    /// limit takes effect as new votes arrive and nothing vanishes at once. Never above the cap.
-    pub fn set_limit(&mut self, limit: usize) {
-        self.limit = limit.max(1);
-    }
-
-    /// The soft limit in force (the lower of it and the cap).
-    pub fn limit(&self) -> usize {
-        self.limit.min(self.cap)
     }
 
     /// Sets the size of the surface in points (affects particles spawned from now on).

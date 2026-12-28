@@ -16,6 +16,7 @@ use super::overlay::Capability;
 use super::tour::{Page, Tour};
 use super::{AppEffect, State, strings};
 use crate::layout::Layout;
+use crate::throttle::Density;
 
 /// The answer to "Help make plodo better?".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -134,6 +135,8 @@ pub enum Setting {
     Layout(Layout),
     /// The edge glow.
     Glow(bool),
+    /// How many reactions are drawn.
+    Density(Density),
     /// The celebration.
     Celebrate(bool),
     /// The window stays on top.

@@ -11,6 +11,7 @@ pub mod layout_picker;
 pub mod list;
 pub mod pill;
 pub mod qr;
+pub mod segmented;
 pub mod select;
 pub mod switch;
 pub mod tabs;

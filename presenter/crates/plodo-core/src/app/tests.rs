@@ -462,6 +462,7 @@ fn app_restore_at_start() {
             celebrate: true,
             layout: Layout::default(),
             glow: true,
+            density: Default::default(),
             display: Some(b.clone()),
             session: Some((session, live_token())),
             now: NOW,
@@ -501,6 +502,7 @@ fn app_restore_at_start() {
             celebrate: false,
             layout: Layout::default(),
             glow: true,
+            density: Default::default(),
             display: Some(b.clone()),
             session: None,
             now: NOW,
@@ -527,6 +529,7 @@ fn app_restore_at_start() {
             celebrate: false,
             layout: Layout::default(),
             glow: true,
+            density: Default::default(),
             display: None,
             session: Some((
                 Session {
@@ -600,6 +603,7 @@ fn app_restore_of_a_glow_switched_off_tells_the_overlay_and_the_default_look_doe
             celebrate: false,
             layout: Layout::default(),
             glow,
+            density: Default::default(),
             display: None,
             session: None,
             now: NOW,
@@ -639,6 +643,7 @@ fn app_restore_brings_back_layout_and_glow_and_tells_the_overlay() {
             celebrate: false,
             layout: Layout::BottomLeft,
             glow: true,
+            density: Default::default(),
             display: None,
             session: None,
             now: NOW,
@@ -701,6 +706,7 @@ fn all_intents() -> Vec<Intent> {
             celebrate: true,
             layout: Layout::default(),
             glow: true,
+            density: Default::default(),
             display: Some(two_displays()[0].key()),
             session: Some((
                 Session {
@@ -723,6 +729,7 @@ fn all_intents() -> Vec<Intent> {
             celebrate: false,
             layout: Layout::default(),
             glow: true,
+            density: Default::default(),
             display: None,
             session: None,
             now: 0,
@@ -849,6 +856,7 @@ fn stay_on_top_is_saved_and_restored() {
             pinned: true,
             layout: Layout::default(),
             glow: true,
+            density: Default::default(),
             display: None,
             session: None,
             now: 0,
@@ -943,6 +951,7 @@ fn a_restart_keeps_the_talk_and_counts_the_time_away() {
                 pinned: false,
                 layout: Layout::default(),
                 glow: true,
+                density: Default::default(),
                 display: None,
                 session: Some((session.clone(), live_token())),
                 talk: Some(talk),
@@ -996,6 +1005,7 @@ fn restored(new_installation: bool, tour_seen: bool) -> Restored {
         pinned: false,
         layout: Layout::default(),
         glow: true,
+        density: Default::default(),
         display: None,
         session: None,
         talk: None,
@@ -1511,6 +1521,7 @@ fn every_event() -> Vec<AppEvent> {
         | AppEvent::SettingChanged(
             Setting::Layout(_)
             | Setting::Glow(_)
+            | Setting::Density(_)
             | Setting::Celebrate(_)
             | Setting::Pinned(_)
             | Setting::Display(DisplayChange::Changed),
@@ -1551,6 +1562,8 @@ fn every_event() -> Vec<AppEvent> {
     }));
     let layouts = every!(Layout: BottomRight, BottomLeft, FullWidth, AllSides);
     all.extend(layouts.map(|l| AppEvent::SettingChanged(Setting::Layout(l))));
+    let steps = every!(Density: Calm, Lively, Full);
+    all.extend(steps.map(|d| AppEvent::SettingChanged(Setting::Density(d))));
     all.extend(
         [
             Setting::Glow(false),
@@ -1922,6 +1935,11 @@ fn event_setting_changed() {
         ),
         (Intent::SetGlow(false), "glow", serde_json::json!(false)),
         (
+            Intent::SetDensity(crate::throttle::Density::Calm),
+            "density",
+            serde_json::json!("calm"),
+        ),
+        (
             Intent::SetCelebrate(false),
             "celebrate",
             serde_json::json!(false),
@@ -2103,4 +2121,28 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
     assert_eq!(s.alert(), Some("Connection lost"), "the next loss");
     apply(&mut s, Intent::Session(Event::StreamOpened));
     assert_eq!(s.alert(), None);
+}
+
+#[test]
+fn the_number_of_reactions_is_kept_and_handed_to_the_overlay() {
+    use crate::throttle::Density;
+    let mut s = State::default();
+    assert_eq!(s.density, Density::Full);
+    assert_eq!(
+        apply(&mut s, Intent::SetDensity(Density::Calm)),
+        vec![
+            AppEffect::Overlay(OverlayCmd::Density(Density::Calm)),
+            AppEffect::SavePrefs
+        ]
+    );
+    assert_eq!(apply(&mut s, Intent::SetDensity(Density::Calm)), vec![]);
+    let mut again = State::default();
+    apply(
+        &mut again,
+        Intent::Restore(Restored {
+            density: Density::Lively,
+            ..Restored::default()
+        }),
+    );
+    assert_eq!(again.density, Density::Lively);
 }

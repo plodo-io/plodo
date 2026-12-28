@@ -120,6 +120,7 @@ Notes for any fail or n/a cell: write the check ID, the machine and the reason h
 - **M-36 Screen names:** with an external display, open the screen list. Pass: each screen has its name, the primary first.
 - **M-37 Stay on top (macOS only):** pin the window over a full-screen slideshow, then unpin. Pass: the window stays visible under the overlay; unpinned it behaves as before.
 - **M-38 Dock icon (macOS only):** open the window, close it, start and end a session. Pass: the Dock icon shows while the window is open (not pinned) or a session runs, and not otherwise.
+- **M-39 Reactions on screen:** with a flood (the stub at 50 a second), choose each of *Calm*, *Lively* and *Full* on the session screen, by mouse and by arrow keys. Pass: fewer emoji at *Calm*, everything as before at *Full*, the slides do not stutter, and the choice survives a restart.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |
 |---|---|---|---|---|---|---|---|
@@ -129,6 +130,7 @@ Notes for any fail or n/a cell: write the check ID, the machine and the reason h
 | M-36 | Screen names | | | | | | |
 | M-37 | Stay on top | n/a | n/a | n/a | n/a | | |
 | M-38 | Dock icon | n/a | n/a | n/a | n/a | | |
+| M-39 | Reactions on screen | | | | | | |
 
 ## Linux (informational)
 

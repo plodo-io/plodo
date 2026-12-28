@@ -19,6 +19,7 @@ use crate::layout::Layout;
 use crate::machine::{self, Event, NetCmd, Notice, Phase, Pill, SessionMachine, StreamState};
 use crate::session::Session;
 use crate::stats::RateHistory;
+use crate::throttle::Density;
 use crate::timeline::Timeline;
 pub use display::{DisplayInfo, DisplayKey};
 pub use overlay::{Capability, OverlayReport, OverlayStatus};
@@ -154,6 +155,8 @@ pub struct State {
     pub layout: Layout,
     /// The soft glow in the emoji's colour at the screen edge where a reaction enters.
     pub glow: bool,
+    /// How many reactions are drawn.
+    pub density: Density,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
     /// What the short notice says, and the count of notices so far.
@@ -204,6 +207,7 @@ impl State {
             pinned: false,
             layout: Layout::default(),
             glow: true,
+            density: Density::default(),
             overlay_status: OverlayStatus::Ok,
             copied: None,
             lost: false,
@@ -395,6 +399,8 @@ pub enum Intent {
     SetLayout(Layout),
     /// Switch the edge glow on or off (for every layout).
     SetGlow(bool),
+    /// How many reactions are drawn.
+    SetDensity(Density),
     /// Choose a display.
     ChooseDisplay(DisplayKey),
     /// End the session.
@@ -465,6 +471,8 @@ pub struct Restored {
     pub layout: Layout,
     /// Saved edge glow switch.
     pub glow: bool,
+    /// Saved choice of how many reactions are drawn.
+    pub density: Density,
     /// Saved display choice.
     pub display: Option<DisplayKey>,
     /// Saved session and its token.
@@ -496,6 +504,7 @@ impl Default for Restored {
             pinned: prefs.pinned,
             layout: prefs.layout,
             glow: prefs.glow,
+            density: prefs.density,
             display: None,
             session: None,
             talk: None,
@@ -519,6 +528,8 @@ pub enum OverlayCmd {
     Hide,
     /// Start a particle.
     Spawn(String),
+    /// How many reactions are drawn.
+    Density(Density),
     /// Move to a display.
     MoveTo(DisplayKey),
     /// How the next reactions look: where they come from, and whether they glow at the edge.
@@ -662,6 +673,14 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             }));
             fx.push(AppEffect::SavePrefs);
             setting(state, changed, Setting::Glow(on), &mut fx);
+        }
+        // A press on the chosen one says the same again.
+        Intent::SetDensity(density) if density == state.density => {}
+        Intent::SetDensity(density) => {
+            state.density = density;
+            fx.push(AppEffect::Overlay(OverlayCmd::Density(density)));
+            fx.push(AppEffect::SavePrefs);
+            setting(state, true, Setting::Density(density), &mut fx);
         }
         Intent::ChooseDisplay(key) => {
             if display::resolve(&key, &state.displays).is_some() {
@@ -1025,6 +1044,7 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
     state.pinned = r.pinned;
     state.layout = r.layout;
     state.glow = r.glow;
+    state.density = r.density;
     // The overlay starts with the default look (bottom right, glowing): it is told only of another one.
     if (r.layout, r.glow) != (Layout::default(), true) {
         fx.push(AppEffect::Overlay(OverlayCmd::Look {

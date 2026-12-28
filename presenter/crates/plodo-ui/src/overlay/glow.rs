@@ -11,7 +11,7 @@ const DEPTH: usize = 96;
 pub const RIM: f32 = 0.33;
 pub const BLOOM: f32 = 0.29;
 /// The side of the screen a band lies on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {
     Top,
     Bottom,

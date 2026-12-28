@@ -25,6 +25,7 @@ use plodo_core::persist::{
     restore_session, save_session, write_prefs,
 };
 use plodo_core::session::Session;
+use plodo_core::throttle::Density;
 use rune::credentials::{CredentialError, Credentials};
 use rune::rune_json::{self, Value};
 
@@ -283,6 +284,7 @@ struct PrefsJob {
     display: Option<DisplayKey>,
     layout: Layout,
     glow: bool,
+    density: Density,
     tour_seen: bool,
     share: Share,
     install: Option<SavedInstallId>,
@@ -366,6 +368,7 @@ impl Saver {
                     display: state.preferred_display().cloned(),
                     layout: state.layout,
                     glow: state.glow,
+                    density: state.density,
                     tour_seen: state.tour_seen,
                     // Quitting on the question is a no: that is what is on disk while it is up.
                     share: state.share_to_save(),
@@ -497,6 +500,7 @@ fn write_job(files: &Files, store: &dyn CredentialStore, job: Pending) {
         new.display = p.display;
         new.layout = p.layout;
         new.glow = p.glow;
+        new.density = p.density;
         new.tour_seen = p.tour_seen;
         // An answer is never taken back: "not answered" only means that it was not known yet.
         if !p.share.is_unasked() {
@@ -570,6 +574,7 @@ fn read_restored(files: &Files, store: &dyn CredentialStore, now: i64) -> Restor
         pinned: prefs.pinned,
         layout: prefs.layout,
         glow: prefs.glow,
+        density: prefs.density,
         display: prefs.display,
         session,
         talk: prefs.talk,
@@ -645,6 +650,7 @@ fn save(
         display,
         layout,
         glow,
+        density: Density::default(),
         tour_seen,
         share: Share::Unasked,
         install: None,

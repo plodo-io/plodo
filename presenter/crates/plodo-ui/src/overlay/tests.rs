@@ -1,7 +1,7 @@
 use plodo_core::emoji::PALETTE;
 use plodo_core::layout::{Layout, glow_rgb};
 use plodo_core::motion::flight_pose;
-use plodo_core::particles::{CPU_PAINTER_CAP, DEFAULT_CAP};
+use plodo_core::particles::DEFAULT_CAP;
 use rune::{App, AppSpec, Env, Runtime};
 
 use super::*;
@@ -105,18 +105,41 @@ fn view_is_rebuilt_only_when_the_set_changes() {
 }
 
 #[test]
-fn cap_keeps_the_count_and_drops_the_oldest() {
+fn a_full_screen_lets_no_more_in_and_keeps_what_flies() {
     let mut rt = runtime();
     rt.update(|c, tx| {
-        for _ in 0..DEFAULT_CAP + 25 {
+        let let_in = (0..500).filter(|_| c.spawn(PALETTE[0].id, tx)).count();
+        assert_eq!(let_in, DEFAULT_CAP);
+        assert_eq!(
+            c.sprites[0].key, "celebration-0",
+            "nothing in flight was removed"
+        );
+    });
+}
+
+#[test]
+fn a_lower_cap_drops_the_oldest_at_once() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        for _ in 0..40 {
             c.spawn(PALETTE[0].id, tx);
         }
-        assert_eq!(c.len(), DEFAULT_CAP);
-        assert_eq!(c.sprites[0].key, "celebration-25");
-        c.set_cap(CPU_PAINTER_CAP);
-        assert_eq!(c.len(), CPU_PAINTER_CAP);
+        c.set_cap(10);
+        assert_eq!(c.len(), 10);
         c.clear();
         assert!(c.is_empty());
+    });
+}
+
+#[test]
+fn a_glow_image_is_made_once_and_used_again() {
+    let mut rt = runtime();
+    rt.update(|c, tx| {
+        c.set_look(Layout::BottomLeft, true);
+        for _ in 0..30 {
+            c.spawn(PALETTE[0].id, tx);
+        }
+        assert_eq!(c.glow_images(), 1, "one side and one colour");
     });
 }
 
@@ -197,45 +220,6 @@ fn reduced_motion_off_keeps_full_opacity_and_motion() {
 }
 
 #[test]
-fn soft_limit_applies_to_new_spawns_and_never_trims_by_itself() {
-    let mut rt = runtime();
-    rt.update(|c, tx| {
-        for _ in 0..50 {
-            c.spawn(PALETTE[0].id, tx);
-        }
-        assert_eq!(c.len(), 50);
-        // Lowering the limit removes nothing at once: the emoji in flight finish their flight.
-        c.set_limit(20);
-        assert_eq!(c.len(), 50);
-        assert_eq!(c.limit(), 20);
-        // The next spawn drops the oldest down to the limit.
-        c.spawn(PALETTE[1].id, tx);
-        assert_eq!(c.len(), 20);
-        assert_eq!(
-            c.sprites.last().map(|p| p.model.emoji.as_str()),
-            Some(PALETTE[1].id)
-        );
-        // Raising it lets the count grow again.
-        c.set_limit(DEFAULT_CAP);
-        for _ in 0..30 {
-            c.spawn(PALETTE[2].id, tx);
-        }
-        assert_eq!(c.len(), 50);
-    });
-}
-
-#[test]
-fn soft_limit_is_at_least_one_and_never_above_the_cap() {
-    let mut c = Celebration::new(SIZE, 1);
-    c.set_limit(0);
-    assert_eq!(c.limit(), 1);
-    c.set_limit(DEFAULT_CAP * 10);
-    assert_eq!(c.limit(), DEFAULT_CAP);
-    c.set_cap(CPU_PAINTER_CAP);
-    assert_eq!(c.limit(), CPU_PAINTER_CAP);
-}
-
-#[test]
 fn layout_decides_where_new_reactions_start_and_the_glow_follows_the_edge() {
     let mut rt = runtime();
     rt.update(|c, tx| {
@@ -273,9 +257,16 @@ fn glows_are_few_short_and_gone_without_a_trace() {
         for i in 0..40 {
             c.spawn(PALETTE[i % PALETTE.len()].id, tx);
         }
-        assert_eq!(c.glow_count(), MAX_GLOWS, "a burst does not pile up glows");
+        assert_eq!(c.glow_count(), 1, "a burst makes one glow, not a pile");
     });
-    // Mid-glow the opacity is below one and never above the strength the element draws at.
+    for _ in 0..40 {
+        rt.update(|c, tx| {
+            c.spawn(PALETTE[0].id, tx);
+        });
+        rt.frame(DT);
+        rt.update(|c, _| assert!(c.glow_count() <= MAX_GLOWS));
+    }
+    // The opacity never goes above the strength the element draws at, and some glow is visible.
     for _ in 0..30 {
         rt.frame(DT);
     }
@@ -283,8 +274,9 @@ fn glows_are_few_short_and_gone_without_a_trace() {
         assert!(
             c.glows
                 .iter()
-                .all(|g| g.opacity.get() > 0.0 && g.opacity.get() <= 1.0)
+                .all(|g| (0.0..=1.0).contains(&g.opacity.get()))
         );
+        assert!(c.glows.iter().any(|g| g.opacity.get() > 0.0));
     });
     for _ in 0..(1.3 / DT) as usize {
         rt.frame(DT);

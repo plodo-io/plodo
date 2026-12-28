@@ -27,6 +27,7 @@ const whole = (v: unknown, min: number, max: number) =>
 const SETTINGS = new Map<unknown, Check>([
   ["layout", oneOf("bottom-right", "bottom-left", "full-width", "all-sides")],
   ["glow", flag],
+  ["density", oneOf("calm", "lively", "full")],
   ["celebrate", flag],
   ["pinned", flag],
   ["display", oneOf("changed")],

@@ -9,6 +9,7 @@ use crate::app::display::DisplayKey;
 use crate::app::telemetry::{SavedInstallId, Share};
 use crate::layout::Layout;
 use crate::session::Session;
+use crate::throttle::Density;
 use crate::timeline::Timeline;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -37,7 +38,7 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `display`, `glow`, `install`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
+/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `glow`, `install`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +55,8 @@ pub struct Prefs {
     pub layout: Layout,
     /// The edge glow (on when missing; a file that says `false` keeps it off).
     pub glow: bool,
+    /// How many reactions are drawn ("full" when missing).
+    pub density: Density,
     /// The guide of a new installation has been shown.
     pub tour_seen: bool,
     /// The answer about usage data; nothing is written before there is one.
@@ -83,6 +86,7 @@ impl Default for Prefs {
             display: None,
             layout: Layout::default(),
             glow: true,
+            density: Density::default(),
             tour_seen: false,
             share: Share::Unasked,
             install: None,
@@ -347,6 +351,11 @@ mod persist_tests {
         assert_eq!((p.layout, p.glow), (Layout::BottomRight, true));
         // The glow is on unless the file says otherwise: someone who switched it off keeps it off.
         assert!(Prefs::default().glow);
+        assert_eq!(
+            p.density,
+            crate::throttle::Density::Full,
+            "an older file shows everything"
+        );
         let (p, e) = parse_prefs(r#"{"glow": false}"#);
         assert!(e.is_none());
         assert!(!p.glow);
@@ -371,6 +380,7 @@ mod persist_tests {
             }),
             layout: Layout::AllSides,
             glow: true,
+            density: crate::throttle::Density::Calm,
             session: Some(session()),
             talk: None,
             window: Some(WindowPlacement {
@@ -386,6 +396,7 @@ mod persist_tests {
             keys,
             [
                 "celebrate",
+                "density",
                 "display",
                 "glow",
                 "install",
