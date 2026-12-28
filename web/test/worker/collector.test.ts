@@ -87,7 +87,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("downloads", () => {
   it("maps the asset names of RELEASING.md and skips the rest", async () => {
     const documented = [...releasing.matchAll(/`((?:latest\.json|plodo-(?:macos|windows)-[^`]+))`/g)]
-      .map((m) => m[1]!.replace("*", "aarch64"))
+      .map((m) => m[1]!.replaceAll("*", "aarch64"))
       .filter((n) => /\.(json|zip|dmg|exe)$/.test(n));
     const kind: Record<string, string> = {};
     for (const name of new Set([...documented, "downloads.json"])) {
