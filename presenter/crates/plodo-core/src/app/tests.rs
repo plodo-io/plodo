@@ -1045,8 +1045,8 @@ fn tour_stays_away_from_an_installation_that_has_saved_anything() {
 }
 
 #[test]
-fn tour_has_four_pages_and_three_without_the_support_link() {
-    for (support_link, count) in [(true, 4), (false, 3)] {
+fn tour_has_five_pages_and_four_without_the_support_link() {
+    for (support_link, count) in [(true, 5), (false, 4)] {
         let mut s = State::new();
         s.support_link = support_link;
         s.share = Share::No;
@@ -1318,7 +1318,7 @@ fn a_replay_keeps_the_answer() {
         apply(&mut s, Intent::SkipTour);
         assert_eq!((s.tour, s.share), (None, share), "skipped");
         apply(&mut s, Intent::ShowTour);
-        for _ in 0..4 {
+        for _ in 0..5 {
             assert!(!s.asking());
             apply(&mut s, Intent::TourNext);
         }
@@ -1350,7 +1350,7 @@ fn the_switch_answers_while_unasked() {
             opened(true),
             AppEvent::TourDone {
                 left: TourLeft::Skipped,
-                page: Page::What
+                page: Page::Welcome
             }
         ]
     );
@@ -1381,7 +1381,7 @@ fn a_yes_emits_the_held_events() {
             opened(true),
             AppEvent::TourDone {
                 left: TourLeft::Skipped,
-                page: Page::How
+                page: Page::What
             }
         ]
     );
@@ -1534,7 +1534,7 @@ fn every_event() -> Vec<AppEvent> {
     }];
     for left in every!(TourLeft: Finished, Skipped) {
         // The guide is never left on the question.
-        let pages = every!(Page: What, How, Where, Support, Question);
+        let pages = every!(Page: Welcome, What, How, Where, Support, Question);
         all.extend(
             pages
                 .into_iter()
@@ -1649,7 +1649,7 @@ fn a_restore_during_the_guide_leaves_it_working() {
         apply(&mut s, Intent::ShowTour);
         apply(&mut s, Intent::TourNext);
         apply(&mut s, saved(share));
-        assert_eq!(s.tour_page(), Some(Page::How), "{share:?}: still there");
+        assert_eq!(s.tour_page(), Some(Page::What), "{share:?}: still there");
         apply(&mut s, Intent::SkipTour);
         assert_eq!(s.asking(), share == Share::Unasked);
         assert_eq!(s.tour.is_none(), share != Share::Unasked);
@@ -1660,7 +1660,7 @@ fn a_restore_during_the_guide_leaves_it_working() {
 fn a_guide_left_before_the_restore_is_told_only_after_a_saved_yes() {
     let done = AppEvent::TourDone {
         left: TourLeft::Skipped,
-        page: Page::What,
+        page: Page::Welcome,
     };
     for (share, want) in [(Share::No, vec![]), (Share::Yes, vec![done])] {
         let mut s = State::new();
@@ -1719,6 +1719,31 @@ fn the_install_id_is_kept_only_with_a_yes() {
     assert_eq!(s.install_id(), None);
     apply(&mut s, Intent::SetShare(true));
     assert_eq!(s.install_id(), None, "a new yes needs a new one");
+}
+
+#[test]
+fn only_a_yes_to_the_question_is_thanked() {
+    let asked = || {
+        let mut s = new_installation();
+        apply(&mut s, Intent::SkipTour);
+        assert!(s.asking());
+        s
+    };
+    let mut s = asked();
+    apply(&mut s, Intent::AnswerShare(true));
+    assert_eq!(s.copied().map(|c| c.0), Some(Copied::Thanks));
+    apply(&mut s, Intent::CopyExpired);
+    // A second press while the question leaves is no answer, so no thanks either.
+    apply(&mut s, Intent::AnswerShare(true));
+    assert_eq!(s.copied(), None);
+    for no in [Intent::AnswerShare(false), Intent::EndTour] {
+        let mut s = asked();
+        apply(&mut s, no);
+        assert_eq!((s.share, s.copied()), (Share::No, None));
+    }
+    let mut s = started(Share::No);
+    apply(&mut s, Intent::SetShare(true));
+    assert_eq!((s.share, s.copied()), (Share::Yes, None), "the switch");
 }
 
 /// A crash, or a hand edit, can part the answer from its ID. Whatever is in doubt is a no, and is put right on disk.
@@ -1831,7 +1856,7 @@ fn event_app_opened() {
 
 #[test]
 fn event_tour_done() {
-    let pages = ["what", "how", "where", "support"];
+    let pages = ["welcome", "what", "how", "where", "support"];
     for (i, page) in pages.into_iter().enumerate() {
         for (leave, how) in [
             (Intent::SkipTour, "skipped"),

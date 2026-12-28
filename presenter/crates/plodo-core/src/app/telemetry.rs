@@ -17,7 +17,7 @@ use super::tour::{Page, Tour};
 use super::{AppEffect, State, strings};
 use crate::layout::Layout;
 
-/// The answer to "Help improve plodo?".
+/// The answer to "Help make plodo better?".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Share {

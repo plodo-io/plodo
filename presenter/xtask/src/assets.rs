@@ -6,7 +6,7 @@
 //!   app's tray icon is byte-equal to `brand/tray-icon.png`.
 //!   It also checks the macOS template images `brand/tray-template*.png` and the app's copies.
 //! * `--update-manifest`  recompute sizes and checksums of the listed files (source, tag, licence are kept).
-//! * `--render`           render the eight palette emoji from the SVG files to 144x144 PNG files and list them;
+//! * `--render`           render the emoji from the SVG files to 144x144 PNG files and list them;
 //!   render `brand/tray-icon.svg` to 64x64 PNG files: `brand/tray-icon.png` and the app's `tray.png`.
 
 use std::fs;
@@ -20,7 +20,7 @@ Usage: cargo xtask assets <--check | --update-manifest | --render>
 
   --check            verify presenter/assets against manifest.json; exit 0, or list what is wrong and exit 1
   --update-manifest  rewrite sizes and SHA-256 of the listed files (source, tag, licence are kept)
-  --render           render the eight palette emoji (twemoji/svg) to twemoji/png144 (144x144), render the tray
+  --render           render the emoji (twemoji/svg) to twemoji/png144 (144x144), render the tray
                      icon (brand/tray-icon.svg) to brand/tray-icon.png and to the app's tray.png (64x64), list them";
 
 const MANIFEST: &str = "manifest.json";
@@ -51,9 +51,10 @@ const TEMPLATE_SIZES: [(u32, &str, &str, &str); 2] = [
         "2x",
     ),
 ];
-/// The palette emoji that get a PNG (the first eight Twemoji files).
-const PALETTE: [&str; 8] = [
-    "1f44d", "2764", "1f44f", "1f389", "1f602", "1f92f", "1f914", "1f44e",
+/// The emoji that get a PNG: the palette of eight, then those the app's own screens use.
+const EMOJI: [&str; 14] = [
+    "1f44d", "2764", "1f44f", "1f389", "1f602", "1f92f", "1f914", "1f44e", "1f64c", "1f4ca",
+    "1f3b2", "1f512", "1f4cb", "1f615",
 ];
 
 /// One line of the manifest.
@@ -413,11 +414,11 @@ fn check_tray(root: &Path, app_png: &Path) -> Vec<String> {
     }
 }
 
-/// Render the palette PNG files and list them in the manifest (tag and commit from the SVG entry).
+/// Render the emoji PNG files and list them in the manifest (tag and commit from the SVG entry).
 fn render(root: &Path) -> Result<usize, String> {
     let mut entries = load_manifest(root)?;
     fs::create_dir_all(root.join(PNG_DIR)).map_err(|e| e.to_string())?;
-    for cp in PALETTE {
+    for cp in EMOJI {
         let svg_path = format!("twemoji/svg/{cp}.svg");
         let svg_entry = entries
             .iter()
@@ -441,7 +442,7 @@ fn render(root: &Path) -> Result<usize, String> {
     render_template(root, &mut entries)?;
     fs::write(root.join(MANIFEST), render_manifest(&entries))
         .map_err(|e| format!("{MANIFEST}: {e}"))?;
-    Ok(PALETTE.len() + 1 + TEMPLATE_SIZES.len())
+    Ok(EMOJI.len() + 1 + TEMPLATE_SIZES.len())
 }
 
 fn assets_dir() -> PathBuf {

@@ -85,7 +85,7 @@ impl SetupDraft {
     }
 }
 
-/// What a copy put on the clipboard.
+/// What the short notice above the footer says: what a copy put on the clipboard, or thanks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copied {
     /// The session code.
@@ -96,6 +96,8 @@ pub enum Copied {
     Recap,
     /// The installation ID.
     InstallId,
+    /// Nothing was copied: thanks for the yes to the question about usage data.
+    Thanks,
 }
 
 /// What is left of a talk that has ended.
@@ -152,7 +154,7 @@ pub struct State {
     pub glow: bool,
     /// Whether the overlay can be used.
     pub overlay_status: OverlayStatus,
-    /// What was just copied, and the count of copies so far.
+    /// What the short notice says, and the count of notices so far.
     copied: Option<Copied>,
     copies: u32,
     displays: Vec<DisplayInfo>,
@@ -235,7 +237,7 @@ impl State {
         host.strip_prefix("www.").unwrap_or(host)
     }
 
-    /// What the notice says was copied, with a number that changes on every copy.
+    /// What the short notice says (usually what was copied), with a number that changes on every notice.
     pub fn copied(&self) -> Option<(Copied, u32)> {
         self.copied.map(|what| (what, self.copies))
     }
@@ -741,6 +743,9 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         Intent::AnswerShare(yes) => {
             if state.asking() {
                 telemetry::answer(state, yes, &mut fx);
+                if yes {
+                    state.note_copy(Copied::Thanks);
+                }
             }
         }
         Intent::SetShare(on) => telemetry::answer(state, on, &mut fx),

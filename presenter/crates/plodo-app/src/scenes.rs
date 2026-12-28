@@ -36,7 +36,11 @@ pub const SCENES: &[Scene] = &[
     ("tour-2", tour_2),
     ("tour-3", tour_3),
     ("tour-4", tour_4),
+    ("tour-5", tour_5),
     ("question", question),
+    ("question-thanks", question_thanks),
+    ("session-copied", session_copied),
+    ("setup-error", setup_error),
     ("settings-sharing", settings_sharing),
 ];
 
@@ -89,12 +93,41 @@ fn tour_4(s: &mut State) {
     tour_at(s, 3);
 }
 
-/// "Help improve plodo?", as a new installation gets it after the guide.
+fn tour_5(s: &mut State) {
+    tour_at(s, 4);
+}
+
+/// "Help make plodo better?", as a new installation gets it after the guide.
 fn question(s: &mut State) {
     reset(s);
     apply(s, Intent::Restore(Restored::default()));
     apply(s, Intent::RevealTour);
     apply(s, Intent::SkipTour);
+}
+
+/// The session code has just been copied.
+fn session_copied(s: &mut State) {
+    session_waiting(s);
+    apply(s, Intent::CopySessionId);
+}
+
+/// The session could not be created.
+fn setup_error(s: &mut State) {
+    setup_3(s);
+    apply(s, Intent::Start);
+    apply(
+        s,
+        Intent::Session(Event::CreateFailed {
+            title: None,
+            status: None,
+        }),
+    );
+}
+
+/// Right after a yes to the question.
+fn question_thanks(s: &mut State) {
+    question(s);
+    apply(s, Intent::AnswerShare(true));
 }
 
 /// The settings of someone who shares usage data, with a made-up ID.
@@ -321,6 +354,9 @@ mod tests {
         assert!(pose("settings-all-sides").prefs_known());
         assert!(pose("overlay-burst").celebrate);
         assert!(pose("question").asking());
+        assert!(pose("question-thanks").copied().is_some());
+        assert!(pose("session-copied").copied().is_some());
+        assert!(pose("setup-error").notice().is_some());
     }
 
     /// The store screenshots are rendered from these scenes: what the build left out must stay out.

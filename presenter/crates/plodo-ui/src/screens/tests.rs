@@ -309,9 +309,156 @@ fn notice_is_shown_and_dismissed() {
     assert!(s.notice().is_some(), "a failed create leaves a notice");
     let mut rt = runtime(s, SIZES[0]);
     assert!(has(&rt, "notice-text"));
-    click(&mut rt, "notice-dismiss");
+    // Words, not a button with a fill or an outline; by keyboard too.
+    let dismiss = info(&rt, "notice-dismiss").unwrap();
+    assert!(dismiss.effective_fill.is_none() && dismiss.border_color.is_none());
+    assert_eq!(dismiss.accessible_name.as_deref(), Some("Dismiss"));
+    tab_to(&mut rt, "notice-dismiss");
+    press(&mut rt, Key::Enter);
     assert_eq!(recorded(), vec![Intent::DismissNotice]);
     assert!(!has(&rt, "notice-text"));
+}
+
+/// `runtime` with the motion on.
+fn moving(state: State, size: (f32, f32)) -> Runtime<State> {
+    forget();
+    let mut rt = Runtime::new(state, view, size, Env::new(true, 1.0));
+    rt.set_system_reduced_motion(false);
+    rt.frame(0.0);
+    rt
+}
+
+#[test]
+fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
+    let size = SIZES[0];
+    let mut rt = moving(session_live(), size);
+    let before: Vec<_> = ["session-group-copy", "footer", "session-end"]
+        .map(|k| info(&rt, k).unwrap().rect)
+        .into();
+    assert!(!has(&rt, "toast-glow"));
+    click(&mut rt, "session-group-copy");
+    rt.settle_all();
+    rt.frame(2.0);
+    let glow = info(&rt, "toast-glow").expect("the glow");
+    assert_eq!(
+        [glow.rect[0], glow.rect[2], glow.rect[1] + glow.rect[3]],
+        [0.0, size.0, size.1]
+    );
+    assert!(!glow.focusable);
+    let after: Vec<_> = ["session-group-copy", "footer", "session-end"]
+        .map(|k| info(&rt, k).unwrap().rect)
+        .into();
+    assert_eq!(before, after, "nothing moves");
+    // What stands in it can still be pressed.
+    click(&mut rt, "pill-reconnect");
+    assert_eq!(recorded().last(), Some(&Intent::Reconnect));
+    apply(&mut rt.state, Intent::CopyExpired);
+    rt.invalidate();
+    rt.frame(3.0);
+    assert!(!has(&rt, "toast-glow"), "it leaves with the toast");
+}
+
+#[test]
+fn no_glow_with_reduced_motion_or_transparency_but_the_toast_is_there() {
+    let mut s = session_live();
+    apply(&mut s, Intent::CopySessionId);
+    let rt = runtime(s, SIZES[0]);
+    assert!(shows(&rt, st::COPIED_CODE) && !has(&rt, "toast-glow"));
+    // Nor with reduced transparency.
+    let mut s = session_live();
+    apply(&mut s, Intent::CopySessionId);
+    let mut rt = moving(s, SIZES[0]);
+    assert!(has(&rt, "toast-glow"));
+    rt.set_system_reduced_transparency(true);
+    rt.invalidate();
+    rt.frame(1.0);
+    rt.settle_all();
+    rt.frame(3.0);
+    assert!(shows(&rt, st::COPIED_CODE) && !has(&rt, "toast-glow"));
+}
+
+/// The words of the footer on the brightest part of the glow at their height, over the window's own colour.
+#[test]
+fn footer_words_are_readable_in_the_glow() {
+    use crate::theme::{Rgba, T, set_dark};
+    let luminance = |c: [f32; 3]| {
+        let lin = c.map(|v| {
+            let v = v / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    };
+    let rgb = |c: Rgba| [c.r, c.g, c.b].map(f32::from);
+    for what in [Copied::Code, Copied::Thanks] {
+        let band = super::glow_band(super::toast_says(what).0);
+        let (width, height) = band.size();
+        for dark in [false, true] {
+            set_dark(dark);
+            let (window, words) = (rgb(T.colors.bg.resolved()), rgb(T.colors.text.resolved()));
+            for (i, p) in band.rgba().as_chunks::<4>().0.iter().enumerate() {
+                // The words are 9 to 31 points above the edge.
+                let row = i as u32 / width;
+                let up = (height - 1 - row) as f32 / height as f32 * super::GLOW_DEPTH;
+                if !(9.0..=31.0).contains(&up) {
+                    continue;
+                }
+                let a = f32::from(p[3]) / 255.0;
+                let under: [f32; 3] =
+                    std::array::from_fn(|k| f32::from(p[k]) * a + window[k] * (1.0 - a));
+                let (x, y) = (luminance(under) + 0.05, luminance(words) + 0.05);
+                assert!(x.max(y) / x.min(y) >= 4.5, "dark {dark}: {under:?}");
+            }
+        }
+    }
+    set_dark(false);
+}
+
+/// Between the logo and the status, clear of both, whatever each says.
+#[test]
+fn every_toast_fits_in_the_footer() {
+    let live = session_live();
+    // The longest delay the stream waits.
+    let mut waiting = session_live();
+    for _ in 0..12 {
+        apply(
+            &mut waiting,
+            Intent::Session(Event::StreamEnded { jitter: 1.0 }),
+        );
+    }
+    let all = [
+        (Copied::Code, st::COPIED_CODE),
+        (Copied::Qr, st::COPIED_QR),
+        (Copied::Recap, st::COPIED_RECAP),
+        (Copied::InstallId, st::COPIED_INSTALL_ID),
+        (Copied::Thanks, st::THANKS),
+    ];
+    for size in SIZES {
+        for state in [&State::new(), &live, &waiting] {
+            for (what, words) in all {
+                let mut s = state.clone();
+                apply(&mut s, Intent::Copied(what));
+                let rt = runtime(s, size);
+                assert!(shows(&rt, words));
+                let rect = |key: &str| info(&rt, key).unwrap_or_else(|| panic!("{key}")).rect;
+                let (logo, emoji) = (rect("footer-logo"), rect("toast-emoji"));
+                let (said, status) = (rect("toast-words"), rect("pill"));
+                assert!(
+                    logo[0] + logo[2] + 4.0 <= emoji[0]
+                        && emoji[0] + emoji[2] < said[0]
+                        && said[0] + said[2] + 4.0 <= status[0],
+                    "{words} at {size:?}: {logo:?} {emoji:?} {said:?} {status:?}"
+                );
+                let group = rect("pill-group");
+                assert!(group[0] + group[2] <= size.0, "the status keeps its place");
+                let bar = rect("footer");
+                assert!(said[1] >= bar[1] && said[1] + said[3] <= size.1);
+            }
+        }
+    }
 }
 
 #[test]
@@ -473,8 +620,8 @@ fn screens_links_take_focus_and_open() {
         (State::new(), "setup-link-support", Link::Support),
         (State::new(), "setup-link-site", Link::Site),
         (State::new(), "setup-link-terms", Link::Terms),
-        (tour(3), "tour-support", Link::Support),
-        (tour(4), "question-privacy", Link::Privacy),
+        (tour(4), "tour-support", Link::Support),
+        (tour(5), "question-privacy", Link::Privacy),
     ];
     for (state, key, link) in cases {
         let url = link.url();
@@ -545,7 +692,7 @@ fn settings_shows_the_install_id_only_while_sharing() {
         assert!(shows(&rt, "Installation ID") && shows(&rt, INSTALL));
         // Whole, on one line, inside its card, under the switch and above the policy.
         let id = info(&rt, "settings-install-id").unwrap().rect;
-        let card = info(&rt, "settings-about-group").unwrap().rect;
+        let card = info(&rt, "settings-privacy-group").unwrap().rect;
         assert!(id[0] >= card[0] && id[0] + id[2] <= card[0] + card[2]);
         assert!(id[3] < 24.0, "one line: {id:?}");
         let top = |key: &str| info(&rt, key).unwrap().rect[1];
@@ -573,10 +720,52 @@ fn settings_shows_the_install_id_only_while_sharing() {
 }
 
 #[test]
+fn settings_groups_are_in_order_and_hold_their_rows() {
+    for size in SIZES {
+        let rt = runtime(sharing_settings(), size);
+        let rect = |key: &str| info(&rt, key).unwrap_or_else(|| panic!("{key}")).rect;
+        let inside = |key: &str, card: &str| {
+            let (r, c) = (rect(key), rect(card));
+            assert!(
+                r[1] >= c[1] && r[1] + r[3] <= c[1] + c[3],
+                "{key} in {card}"
+            );
+        };
+        for key in ["settings-share", "settings-link-privacy"] {
+            inside(key, "settings-privacy-group");
+        }
+        for key in ["settings-tour", "settings-issue", "settings-link-support"] {
+            inside(key, "settings-about-group");
+        }
+        let order = [
+            "settings-celebration",
+            "settings-h-privacy",
+            "settings-privacy-group",
+            "settings-h-about",
+            "settings-about-group",
+            "settings-links",
+        ];
+        for pair in order.windows(2) {
+            let (a, b) = (rect(pair[0]), rect(pair[1]));
+            assert!(a[1] + a[3] <= b[1], "{pair:?}: {a:?}, {b:?}");
+        }
+        // One line, with names assistive technology can read.
+        for (key, name) in [
+            ("settings-link-github", "Source code"),
+            ("settings-link-licenses", "Licences"),
+        ] {
+            assert_eq!(rect(key)[1], rect("settings-link-github")[1]);
+            let link = info(&rt, key).unwrap();
+            assert_eq!(link.accessible_name.as_deref(), Some(name));
+        }
+    }
+}
+
+#[test]
 fn every_control_has_a_tooltip() {
     let mut states = poses();
-    states.push(("tour-2", tour(1)));
-    states.push(("question", tour(4)));
+    states.push(("tour-3", tour(2)));
+    states.push(("question", tour(5)));
     states.push(("settings, sharing", sharing_settings()));
     for (name, state) in states {
         let rt = runtime(state, SIZES[0]);
@@ -719,7 +908,7 @@ fn answered_tour(index: usize) -> State {
 #[test]
 fn tour_every_page_fits_both_window_sizes() {
     for size in SIZES {
-        for index in 0..4 {
+        for index in 0..5 {
             let rt = runtime(tour(index), size);
             assert!(!has(&rt, "tabs") && !has(&rt, "footer"), "the whole window");
             for key in ["tour-title", "tour-next", "tour-dots"] {
@@ -738,11 +927,11 @@ fn tour_every_page_fits_both_window_sizes() {
                 page[1] >= top[1] + top[3] && page[1] + page[3] <= foot[1],
                 "page {index} {page:?} runs into the bars at {size:?}"
             );
-            assert_eq!(has(&rt, "tour-skip"), index < 3);
+            assert_eq!(has(&rt, "tour-skip"), index < 4);
             assert!(!shows(&rt, st::TOUR_DONE), "the question comes next");
             assert_eq!(
                 shows(&runtime(answered_tour(index), size), st::TOUR_DONE),
-                index == 3
+                index == 4
             );
             assert_eq!(has(&rt, "tour-back"), index > 0);
         }
@@ -753,7 +942,7 @@ fn tour_every_page_fits_both_window_sizes() {
 fn tour_by_keyboard_goes_to_the_new_session() {
     let mut rt = runtime(answered_tour(0), (382.0, 674.0));
     tab_to(&mut rt, "tour-next");
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut rt, Key::Enter);
     }
     assert_eq!(rt.state.tour, None);
@@ -775,15 +964,17 @@ fn the_question_is_answered_only_on_purpose() {
 /// The words are what people agree to: a change here needs a new look at the privacy policy.
 #[test]
 fn the_question_has_the_agreed_words() {
-    let rt = runtime(tour(4), SIZES[0]);
+    let rt = runtime(tour(5), SIZES[0]);
     for words in [
-        "Help improve plodo?",
-        "plodo can tell its maker which features you use and what goes wrong, with a random ID for this installation, \
-         which is also linked to the sessions you start and their statistics. No names, session codes or anything you \
-         type. The data is stored in the EU by PostHog, and you can switch this off in Settings.",
+        "Help make plodo better?",
+        "Tell us which features help in a talk, and what breaks. That's how we pick what to fix next.",
+        "Features you use, errors, app and system version",
+        "A random ID for this installation, linked to the sessions you start and their statistics",
+        "Never names, session codes or anything you type",
+        "Stored in the EU, never sold or used for ads. Change your mind any time in Settings.",
         "Privacy policy",
         "No, thanks",
-        "Share usage data",
+        "Yes, share",
     ] {
         assert!(shows(&rt, words), "{words}");
     }
@@ -798,8 +989,10 @@ fn the_question_has_the_agreed_words() {
 #[test]
 fn the_question_fits_both_window_sizes() {
     for size in SIZES {
-        let rt = runtime(tour(4), size);
-        let page = info(&rt, "tour-page4").unwrap().rect;
+        let rt = runtime(tour(5), size);
+        let title = info(&rt, "tour-title").unwrap().rect;
+        assert!(title[3] < 40.0, "the title on one line: {title:?}");
+        let page = info(&rt, "tour-page5").unwrap().rect;
         let top = info(&rt, "tour-top").unwrap().rect;
         let foot = info(&rt, "tour-foot").unwrap().rect;
         assert!(
@@ -814,8 +1007,8 @@ fn the_question_fits_both_window_sizes() {
 fn the_question_has_two_equal_answers_that_both_work() {
     for size in SIZES {
         for (key, share) in [("question-no", Share::No), ("question-yes", Share::Yes)] {
-            let mut rt = runtime(tour(4), size);
-            assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_TEXT));
+            let mut rt = runtime(tour(5), size);
+            assert!(shows(&rt, st::QUESTION_TITLE) && shows(&rt, st::QUESTION_LEAD));
             for gone in ["tour-next", "tour-skip", "tour-back", "tour-dots"] {
                 assert!(!has(&rt, gone), "{gone}");
             }
@@ -850,6 +1043,7 @@ fn the_question_has_two_equal_answers_that_both_work() {
             click(&mut rt, key);
             assert_eq!(rt.state.share, share);
             assert!(has(&rt, "setup-start"));
+            assert_eq!(shows(&rt, st::THANKS), share == Share::Yes);
         }
     }
 }
@@ -860,7 +1054,7 @@ fn the_question_has_two_equal_answers_that_both_work() {
 fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
     for size in SIZES {
         // The Mac App Store build has a page less.
-        for (support, last) in [(true, 3), (false, 2)] {
+        for (support, last) in [(true, 4), (false, 3)] {
             for (key, from) in [
                 ("tour-next", last),
                 ("tour-skip", 0),
@@ -887,7 +1081,9 @@ fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
                 }
                 rt.settle_all();
                 rt.frame(1.0 / 60.0);
-                for answer in ["question-no", "question-yes"] {
+                // Nor may it open the policy.
+                assert_eq!(rt.take_url_requests().len(), 0, "{key} at {size:?}");
+                for answer in ["question-no", "question-yes", "question-privacy"] {
                     let r = info(&rt, answer).unwrap().rect;
                     let clear = r[1] + r[3] + 8.0 <= was[1] || r[1] >= was[1] + was[3] + 8.0;
                     assert!(clear, "{answer} {r:?} is too near {key} {was:?}");
@@ -900,10 +1096,10 @@ fn the_question_is_not_answered_by_pressing_on_where_the_guide_was_left() {
 #[test]
 fn the_question_by_keyboard() {
     // Arrived at with the keyboard, or with the pointer: nothing has focus either way.
-    let mut by_key = runtime(tour(3), SIZES[0]);
+    let mut by_key = runtime(tour(4), SIZES[0]);
     tab_to(&mut by_key, "tour-next");
     press(&mut by_key, Key::Enter);
-    let mut by_click = runtime(tour(3), SIZES[0]);
+    let mut by_click = runtime(tour(4), SIZES[0]);
     click(&mut by_click, "tour-next");
     for mut rt in [by_key, by_click] {
         assert!(rt.state.asking());
@@ -942,27 +1138,45 @@ fn tour_skip_and_the_settings_row_that_brings_it_back() {
 fn tour_of_the_mac_store_build_has_no_support_page() {
     let mut s = answered_tour(0);
     s.support_link = false;
-    apply(&mut s, Intent::TourNext);
-    apply(&mut s, Intent::TourNext);
+    for _ in 0..3 {
+        apply(&mut s, Intent::TourNext);
+    }
     let rt = runtime(s, (382.0, 674.0));
     assert!(shows(&rt, st::TOUR_DONE) && !has(&rt, "tour-support") && !has(&rt, "tour-skip"));
 }
 
-/// The first page of a new installation comes in after the window's first frame, which plays no entrance: its reactions
-/// must still rise, and come to rest.
+/// The first page of a new installation comes in after the window's first frame, which plays no entrance.
 #[test]
-fn tour_reactions_rise_after_the_reveal() {
+fn tour_opens_with_the_logo_and_who_this_is() {
     let mut s = tour(0);
     s.tour = s.tour.map(|t| plodo_core::app::Tour {
         revealed: false,
         ..t
     });
-    forget();
-    let mut rt = Runtime::new(s, view, (382.0, 674.0), Env::new(true, 1.0));
-    rt.frame(0.0);
-    assert!(!has(&rt, "tour-float0"), "hidden until revealed");
+    let mut rt = moving(s, SIZES[0]);
+    assert!(!has(&rt, "tour-logo"), "hidden until revealed");
     apply(&mut rt.state, Intent::RevealTour);
     rt.invalidate();
+    rt.frame(0.1);
+    rt.frame(0.2);
+    assert!(info(&rt, "tour-logo").unwrap().opacity < 1.0, "it comes in");
+    rt.settle_all();
+    rt.frame(5.0);
+    let logo = info(&rt, "tour-logo").unwrap();
+    assert_eq!(logo.opacity, 1.0);
+    assert!(logo.rect[2] >= 0.6 * SIZES[0].0, "large: {:?}", logo.rect);
+    assert!(shows(&rt, "Welcome to plodo"));
+    assert!(shows(
+        &rt,
+        "Live emoji reactions from your audience, floating over your slides."
+    ));
+}
+
+/// The reactions of the next page rise when it comes, and come to rest.
+#[test]
+fn tour_reactions_rise_with_their_page() {
+    let mut rt = moving(tour(0), SIZES[0]);
+    rt.click("tour-next");
     rt.frame(0.1);
     rt.frame(0.2);
     let early = info(&rt, "tour-float0").unwrap();

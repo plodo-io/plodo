@@ -18,15 +18,13 @@ const BUTTON_ICON_ONLY_MARGIN_EM: f32 = 0.375;
 const ICON_GAP_EM: f32 = 0.1875;
 /// The icon of a button in the box Bulma 0.7.5 gives it (button.sass): `.button .icon` is `1.5em` square whatever its
 /// own size class says (`.icon.is-small` is 1 rem only outside a button), the glyph stands in the middle of it, and the
-/// side that meets the padding has `margin: calc(-0.375em - 1px)`. `leading` says which side that is: the first icon
-/// of a button has it at the left, the last at the right. The other side's `0.1875em` is the gap of the row.
-fn icon_box(icon: El, font_px: f32, leading: bool) -> El {
-    let b = el()
-        .size(BUTTON_ICON_EM * font_px, BUTTON_ICON_EM * font_px)
+/// side that meets the padding, the left, has `margin: calc(-0.375em - 1px)`. The other side's `0.1875em` is the gap of
+/// the row.
+fn icon_box(icon: El, font_px: f32) -> El {
+    el().size(BUTTON_ICON_EM * font_px, BUTTON_ICON_EM * font_px)
         .center()
-        .child(icon);
-    let pull = BUTTON_ICON_ONLY_MARGIN_EM * font_px + T.control.border;
-    if leading { b.ml(-pull) } else { b.mr(-pull) }
+        .child(icon)
+        .ml(-(BUTTON_ICON_ONLY_MARGIN_EM * font_px + T.control.border))
 }
 
 /// Focus ring width in em of the control's own font: `0 0 0 0.125em` (06 section 5).
@@ -98,7 +96,7 @@ fn content(
         .justify_center()
         .gap(ICON_GAP_EM * font_px);
     if let Some((key, i)) = icon {
-        r = r.child(icon_box(i, font_px, true).key(key));
+        r = r.child(icon_box(i, font_px).key(key));
     }
     r.child(
         text(label.to_string())
@@ -157,42 +155,6 @@ pub fn pill_button<S: 'static>(
             font_px,
         ));
     finish_with(base, key, label, None, enabled, false, font_px, on_press)
-}
-
-/// Outlined secondary button ("Open issue"); `label` is text and accessible name, `icon` the trailing icon.
-pub fn outlined_button<S: 'static>(
-    key: &str,
-    label: &str,
-    icon: Option<El>,
-    enabled: bool,
-    on_press: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    let font_px = fonts::style(Role::Body).size;
-    let sec = T.colors.secondary.color();
-    let mut inner = row()
-        .items_center()
-        .justify_center()
-        .gap(ICON_GAP_EM * font_px);
-    inner = inner.child(
-        text(label.to_string())
-            .font(fonts::style(Role::Body))
-            .color(sec)
-            .nowrap(),
-    );
-    if let Some(i) = icon {
-        inner = inner.child(icon_box(i, font_px, false).key(format!("{key}-icon")));
-    }
-    let base = row()
-        .h(T.control.height(font_px))
-        .px(T.control.pad_x(font_px) + T.control.border)
-        .fill(T.colors.surface.color())
-        .border(T.control.border, sec)
-        .border_layout()
-        .radius(T.radius.pill)
-        .items_center()
-        .justify_center()
-        .child(inner);
-    finish(base, key, label, None, enabled, font_px, on_press)
 }
 
 /// What a plain large button holds: it decides the width.
@@ -313,13 +275,6 @@ mod tests {
                 false,
                 bump,
             ))
-            .child(outlined_button(
-                "issue",
-                "Open issue",
-                Some(stand_in(14.0, 14.0)),
-                true,
-                bump,
-            ))
             .child(square_button(
                 "slot",
                 "Start over",
@@ -345,12 +300,11 @@ mod tests {
         let mut rt = rt_with(view);
         click(&mut rt, "start");
         click(&mut rt, "end");
-        click(&mut rt, "issue");
         click(&mut rt, "slot");
-        assert_eq!(rt.state.presses, 4);
+        assert_eq!(rt.state.presses, 3);
         click(&mut rt, "off");
         click(&mut rt, "slot-off");
-        assert_eq!(rt.state.presses, 4, "disabled buttons run nothing");
+        assert_eq!(rt.state.presses, 3, "disabled buttons run nothing");
     }
 
     #[test]
@@ -383,7 +337,7 @@ mod tests {
         press(&mut rt, Key::Tab);
         assert_eq!(
             focused(&rt).as_deref(),
-            Some("issue"),
+            Some("slot"),
             "the disabled pill is skipped"
         );
     }
