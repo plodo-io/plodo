@@ -3,14 +3,15 @@
 The plodo presenter app, written in Rust.
 This folder is the Cargo virtual workspace; the crates are under `crates/`, the developer task
 runner under `xtask/`, and old experiments under `spikes/` (their own workspace, which no longer loads).
+The app before it (Electron, with a Vue client and a .NET API) is in git history before the merge of pull request #79.
 
 ## Crates
 
 - `plodo-core`: pure logic (state machine, app state, stats, timeline, motion, layout, backoff, jwt, emoji). No UI, no network.
 - `plodo-api`: wire contract (REST and SSE client, config, contract tests against the mock).
 - `plodo-mock`: axum mock of the backend API (REST and SSE), used by tests and development.
-- `plodo-ui`: Rune views, theme tokens and components. Depends on `plodo-core` only.
-- `plodo-app`: binary. Entry point, tray, overlay wiring, network thread, preferences, updater.
+- `plodo-ui`: Rune views (start, session, recap, settings, the first-run tour), theme tokens, components and the overlay. Depends on `plodo-core` only.
+- `plodo-app`: the shell, a library and a thin binary. Entry point, tray, windows, overlay wiring, network thread, preferences, updater.
 
 ## Build and test
 
