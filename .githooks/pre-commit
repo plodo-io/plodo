@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Keeps the generated licence and attribution files in step with what is committed. Each part runs only when the commit touches
+# what it is made from, and takes seconds (the inner loop rule in CLAUDE.md). CI checks the same files, so this only saves a
+# round trip.
+#
+#   Turn on (once per clone):  git config core.hooksPath .githooks
+#   Commit without it:         git commit --no-verify
+#
+# The generators read the working tree, not the index.
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+staged="$(git diff --cached --name-only)"
+touches() { grep -Eq "$1" <<< "$staged"; }
+
+# Stages a generated file if regenerating it changed it.
+keep() {
+  git diff --quiet -- "$1" && return
+  git add -- "$1"
+  echo "pre-commit: updated $1 and added it to the commit"
+}
+
+# The app's licence texts: its dependencies and its vendored assets.
+if touches '^presenter/(Cargo\.(toml|lock)|crates/[^/]+/Cargo\.toml|assets/|THIRD_PARTY_NOTICES\.md|xtask/src/notices\.rs)'; then
+  (cd presenter && cargo xtask notices > /dev/null)
+  keep presenter/THIRD_PARTY_LICENSES.txt
+fi
+
+# The vendored assets against their manifest (licence and checksum). Checked only: rewriting checksums would hide a change.
+if touches '^presenter/assets/'; then
+  (cd presenter && cargo xtask assets --check)
+fi
+
+# The website's licence texts.
+if touches '^web/(package(-lock)?\.json|scripts/notices\.mjs)$'; then
+  (cd web && node scripts/notices.mjs > /dev/null)
+  keep web/public/third-party-licenses.txt
+fi

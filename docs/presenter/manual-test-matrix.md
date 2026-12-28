@@ -2,7 +2,7 @@
 
 Run by a tester by hand before each release, on every machine in the columns. Each cell gets **pass**, **fail** or **n/a**; a fail or n/a gets a note in the notes section at the end of the group.
 Checks for one platform only (Narrator, VoiceOver) and checks that do not apply to a machine are n/a in the other cells.
-Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS built-in (Apple Silicon, built-in display) / mac AS external (Apple Silicon, external display). There is no Intel Mac build.
+Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS built-in (Apple Silicon, built-in display) / mac AS external (Apple Silicon, external display). The GitHub download has no Intel Mac build; the Mac App Store build does (try it through TestFlight when an Intel Mac is at hand).
 
 ## Tray and window
 

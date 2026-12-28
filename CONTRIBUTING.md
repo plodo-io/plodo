@@ -20,7 +20,9 @@ The name, logos and artwork are not under the AGPL: see [BRAND.md](BRAND.md).
 
 ## Checks
 
+Working with a coding agent? Its instructions are in [CLAUDE.md](CLAUDE.md).
+
 ```sh
-cd web && npm run typecheck && npm test && npm run test:client
-cd presenter && cargo xtask ci
+(cd web && npm run typecheck && npm test && npm run test:client)
+(cd presenter && cargo xtask ci)
 ```

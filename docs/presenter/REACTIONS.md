@@ -3,7 +3,7 @@
 How a reaction gets from the event stream to the screen, and what holds it back when there are many. The presenter is in
 the middle of a talk: their slides must not stutter, and the reactions should still look like a celebration.
 
-## The rules (owner, 2026-12-28)
+## The rules (owner)
 - Under load, **sample** the incoming reactions. Never scale back how a reaction looks: its size, its flight and its glow
   are the same in a full hall as in an empty one. The edge glow matters most.
 - **A small session is never sampled** at *Lively* or *Full*: normal load looks as if there were no limits at all.
@@ -41,7 +41,7 @@ The figures are for a flood that keeps going. Its first moment can put up to 60 
 - **Representative:** the sample follows the mix that arrives. A kind that has not been drawn for `REPRESENT_S` (2 s at the
   full rate, longer in proportion at a lower one) is drawn when it comes, so a rare one is not drowned out.
 - The control is a segmented one. A choice takes effect at once and removes nothing that is flying. It is saved (`density` in the settings file, "full"
-  when missing) and, with the user's yes, reported as `setting_changed`.
+  when missing). With the user's yes it is reported as `setting_changed` (`density`).
 
 ## Load protection
 Once a second the throttle is told how many frames the overlay drew and how many were late (over 1.5 refresh periods).
@@ -52,7 +52,8 @@ clean seconds raise it again. The first seconds after a pause do not count. It m
 Rune cannot cap an overlay's frame rate, so this is the only lever under load.
 
 ## Fixed limits, at any load
-- At most 100 emoji in flight (`DEFAULT_CAP`; 50 is meant for a machine without a GPU, which the app cannot yet detect).
+- At most 100 emoji in flight (`DEFAULT_CAP`). The lower `CPU_PAINTER_CAP`, for a machine without a GPU, is not applied: Rune
+  does not say which painter runs.
   A reaction that comes when the screen is full is not drawn; those in flight finish.
 - At most 9 glows at once, a new one at most every 0.12 s, so in a burst not every reaction has its own. A glow image is
   made once for each side and pair of colours.
@@ -61,4 +62,4 @@ Rune cannot cap an overlay's frame rate, so this is the only lever under load.
 
 ## Checking it
 `cargo test -p plodo-core throttle` holds the sampling rules. To watch it, run the app against the stub, which sends
-reactions at the rate given: `cargo run -p plodo-mock -- --demo-votes 50` (`presenter/CLAUDE.md`, *Commands*).
+reactions at the rate given: `cargo run -p plodo-mock -- --demo-votes 50` (skill `run-presenter-app`).

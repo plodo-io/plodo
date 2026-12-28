@@ -1,8 +1,7 @@
 # plodo-api
 
-Network crate of the plodo presenter. Today: endpoint configuration (`config`), the error model (`error`), the REST
-client (`rest`: create and end a session), the SSE stream client (`stream`), the net driver that runs both for the state
-machine (`driver`) and the latest-release lookup (`latest`).
+Network crate of the plodo presenter: endpoints, the REST client, the event stream and the net driver that runs them for the
+state machine.
 
 TLS certificate verification is always on. Tokens are redacted in `Debug` and never put in a URL.
 
@@ -26,7 +25,7 @@ In a test: `plodo_mock::start(Config::default())`, then `Endpoints { api: mock.a
 
 `StreamClient::new(&endpoints, app_version, StreamSettings)`, then `connect(&token).await` opens ONE connection:
 `GET {PLODO_STREAM}` with `Accept`, `Authorization: Bearer` and `X-App-Version` (header auth only, no query string).
-It is open only after HTTP 200 with `text/event-stream` (B10); otherwise `ConnectError` tells a status (401/403 via
+It is open only after HTTP 200 with `text/event-stream`; otherwise `ConnectError` tells a status (401/403 via
 `is_auth_failure()`), a wrong content type, a connect timeout and a transport failure apart.
 
 `EventStream::next().await` returns `Ok(StreamEvent)` (`Vote(emoji)`, `Terminate`, `Other(name)`) or, once, `Err(StreamEnd)`:

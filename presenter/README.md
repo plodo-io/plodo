@@ -2,26 +2,27 @@
 
 The plodo presenter app, written in Rust.
 This folder is the Cargo virtual workspace; the crates are under `crates/`, the developer task
-runner under `xtask/`, and old experiments under `spikes/` (their own workspace, which no longer loads).
+runner under `xtask/`, and experiments under `spikes/` (their own workspace).
 
 ## Crates
 
 - `plodo-core`: pure logic (state machine, app state, stats, timeline, motion, layout, backoff, jwt, emoji). No UI, no network.
 - `plodo-api`: wire contract (REST and SSE client, config, contract tests against the mock).
 - `plodo-mock`: axum mock of the backend API (REST and SSE), used by tests and development.
-- `plodo-ui`: Rune views, theme tokens and components. Depends on `plodo-core` only.
-- `plodo-app`: binary. Entry point, tray, overlay wiring, network thread, preferences, updater.
+- `plodo-ui`: Rune views (start, session, recap, settings, the first-run tour), theme tokens, components and the overlay. Depends on `plodo-core` only.
+- `plodo-app`: the shell, a library and a thin binary. Entry point, tray, windows, overlay wiring, network thread, preferences, updater.
 
 ## Build and test
 
-- Toolchain: Rust 1.99.1, pinned in `rust-toolchain.toml`.
+- The toolchain is pinned in `rust-toolchain.toml`.
 - Help: `cargo xtask --help`.
 - Leave `CARGO_TARGET_DIR` unset: each worktree builds into its own `presenter/target/`.
 
 ## Checks
 
 - `cargo xtask ci` is the acceptance command. It runs, in order, and stops at the first failure:
-  `cargo fmt --check`, clippy with `-D warnings` (all targets), `cargo test --workspace`, the Rune check, the Rune pin check
+  `cargo fmt --check`, clippy with `-D warnings` (all targets), `cargo test --workspace`, the store build (no updater linked, its
+  clippy and tests), the Rune check, the Rune pin check
   (`cargo xtask pins`), `cargo deny check licenses` (install with `cargo install cargo-deny --locked`) and `cargo xtask notices --check`.
 - The Rune check reads the members from `cargo metadata`: only `plodo-ui` and `plodo-app` may have a `rune*` package in
   their normal dependency tree, and `plodo-api` must not depend on `plodo-mock` (normal dependency).
