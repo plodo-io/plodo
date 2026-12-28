@@ -36,7 +36,7 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
     | `GET /session-stream` | `Host`, epoch | 403 |
     | `POST /v1/app/events` | nothing (anonymous) | n/a |
 
-    Every route is rate limited; the limits are in the code.
+    Creating, joining, voting, opening the stream and sending events are rate limited; the limits are in the code.
 
     The two roles share one key, which is fine for HMAC: the role is inside the signed payload, so an audience token cannot be turned into
     a host token. A host token is also useless against a later session that reuses its code (the epoch differs).
