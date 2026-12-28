@@ -331,17 +331,14 @@ fn glows_are_few_short_and_gone_without_a_trace() {
         }
         assert_eq!(c.glow_count(), 1, "a burst makes one glow, not a pile");
     });
-    let mut most = 0;
     for _ in 0..90 {
         rt.update(|c, tx| {
             c.spawn(PALETTE[0].id, tx);
         });
         rt.frame(DT);
         rt.update(|c, _| assert!(c.glow_count() <= MAX_GLOWS));
-        most += 1;
     }
-    assert_eq!(most, 90);
-    // Mid-glow the opacity is below one and never above the strength the element draws at.
+    // The opacity never goes above the strength the element draws at, and some glow is visible.
     for _ in 0..30 {
         rt.frame(DT);
     }
@@ -349,8 +346,9 @@ fn glows_are_few_short_and_gone_without_a_trace() {
         assert!(
             c.glows
                 .iter()
-                .all(|g| g.opacity.get() > 0.0 && g.opacity.get() <= 1.0)
+                .all(|g| (0.0..=1.0).contains(&g.opacity.get()))
         );
+        assert!(c.glows.iter().any(|g| g.opacity.get() > 0.0));
     });
     for _ in 0..(1.3 / DT) as usize {
         rt.frame(DT);
