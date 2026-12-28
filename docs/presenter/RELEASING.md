@@ -57,11 +57,31 @@ One workflow, `presenter` (`.github/workflows/presenter.yml`), takes a change fr
 
 1. Open the run. Its summary names the version and the pull requests in it (`ci/release-summary.sh`). The signed files are its
    artifacts, to try first.
-2. *Review deployments* and approve `presenter-release` (the GitHub release). When the stores are switched on, `microsoft-store` and
+2. **Site first.** If the same commit has a *web-deploy* run, approve that one before this and let it finish: the app's join links
+   need that site, and an installed app cannot be recalled. See [below](#the-site-check) for what happens otherwise.
+3. *Review deployments* and approve `presenter-release` (the GitHub release). When the stores are switched on, `microsoft-store` and
    `mac-app-store` then ask together. They follow the GitHub release because it is what takes the version number.
-3. `publish` signs `latest.json`, writes `downloads.json` and creates the release `v<version>` as *latest*; that creates the tag at
+4. `publish` signs `latest.json`, writes `downloads.json` and creates the release `v<version>` as *latest*; that creates the tag at
    the commit that was built. The Worker's `/v1/app/latest` shows it within a minute (60 s cache), and the next check of an
    installed app finds it.
+
+### The site check
+
+`publish` and both store jobs first ask `https://www.plodo.io/go/macos` (`ci/check-site.sh`): a site with the app's join links
+answers `302`, an older one `200`. It tries six times, two minutes at most, so a short outage passes. It tells a site without those links
+from one with them, not one commit from the next: a later change that the app needs from the site needs its own check there.
+
+- **It fails in `publish`:** nothing was released and the stores are skipped. Deploy the site (or wait until it answers), then
+  *Re-run failed jobs* in the same run and approve again. Nothing is built again.
+- **It fails in a store job:** the GitHub release is out and stays; that store got nothing. The same button repeats only the failed
+  store job, after a new approval.
+- The deploy to approve is the newest *web-deploy* run that waits for `production`; it can belong to an older commit than the app.
+  The run here must have finished before jobs can be re-run (approve or reject the other store first), and GitHub allows re-runs
+  for 30 days only. After that *Run workflow* builds nothing new if nothing changed since the tag.
+- **The site is rolled back after a release:** nothing here notices. Do not re-run an older *web-deploy* run once a newer commit is
+  deployed.
+
+### Several runs
 
 A newer run that gets as far as asking for approval cancels older runs whose GitHub release was not approved. A run waits
 30 days at most. If you approve an older run while a newer one is building, the newer one stops because its version number is taken:
@@ -107,6 +127,8 @@ repository variables:
 The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packaging/msix/make-assets.py`).
 
 ### First: one submission by hand
+
+Site first: `presenter/ci/check-site.sh` must pass before you upload anything by hand.
 
 The listing is retired, and Partner Center's submission API can only update an app that has a completed submission with its age
 ratings. Do the first one in the browser. The order matters:
@@ -195,6 +217,8 @@ joins the two architectures and refuses a binary with the updater or a private A
 (the store build compiles twice more, for Apple silicon and for Intel), and about 3 minutes for the upload job on a release.
 
 ### The owner's part, once
+
+Site first: `presenter/ci/check-site.sh` must pass before you upload a package by hand.
 
 1. **App Store Connect**: check that the old record is still there, under the company's team, with the bundle id
    `io.plodo.presenter`, and whether its platform is macOS. Check that it still accepts a new version: if the record was deleted

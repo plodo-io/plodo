@@ -45,7 +45,7 @@ function rowsFor(query: string): unknown[] {
   ];
 }
 
-function setup(options: { releases?: unknown; github?: number; posthog?: (batch: Sent[]) => number; query?: (q: Query) => unknown[]; env?: object } = {}) {
+function setup(options: { releases?: unknown; github?: number; posthog?: (batch: Sent[]) => number; answer?: string; query?: (q: Query) => unknown[]; env?: object } = {}) {
   const github: { url: string; headers: Headers }[] = [];
   const posts: { url: string; body: { api_key: string; batch: Sent[] } }[] = [];
   const queries: Query[] = [];
@@ -58,7 +58,7 @@ function setup(options: { releases?: unknown; github?: number; posthog?: (batch:
     if (url.endsWith("/batch/")) {
       const body = JSON.parse(String(init?.body)) as { api_key: string; batch: Sent[] };
       posts.push({ url, body });
-      return new Response("{}", { status: options.posthog?.(body.batch) ?? 200 });
+      return new Response(options.answer ?? '{"status":"Ok"}', { status: options.posthog?.(body.batch) ?? 200 });
     }
     throw new Error(`unexpected fetch ${url}`);
   });
@@ -168,6 +168,49 @@ describe("metrics", () => {
     expect(backfill.queries[0]!.params!.start).toBe("2026-11-29T00:00:00.000Z");
   });
 
+  it.each(["0", "-1", "2.5", "week", "1e3"])("refuses DAYS=%s, and still sends the downloads", async (DAYS) => {
+    quiet();
+    const t = setup({ env: { DAYS } });
+    await expect(t.run()).rejects.toThrow(/DAYS/);
+    expect(t.queries).toHaveLength(0);
+    expect(t.of("download_total").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["requests", "clientRequestHttpHost IN ('plodo.io', 'www.plodo.io', 'api.plodo.io') GROUP"],
+    ["worker", "workersInvocations"],
+  ])("fails when %s comes back empty, and sends the rest", async (metric, part) => {
+    quiet();
+    const t = setup({ query: (q) => (q.query.includes(part) ? [] : rowsFor(q.query)) });
+    await expect(t.run()).rejects.toThrow(`query ${metric}: no figures`);
+    const sent = new Set(t.of("cloudflare_day").map((e) => e.properties.metric));
+    expect(sent.has(metric)).toBe(false);
+    expect(sent.size).toBe(4);
+  });
+
+  it("takes a day without errors, front page views or object calls as it is", async () => {
+    const t = setup({ query: (q) => (/>= 400|clientRequestPath|durableObjects/.test(q.query) ? [] : rowsFor(q.query)) });
+    await t.run();
+    expect(new Set(t.of("cloudflare_day").map((e) => e.properties.metric))).toEqual(new Set(["requests", "worker"]));
+  });
+
+  it.each([
+    ["day", { day: "27/12/2026", requests: 1 }],
+    ["day", { day: 1798329600000, requests: 1 }],
+    ["day", { requests: 1 }],
+    ["count", { day: DAY }],
+    ["count", { day: DAY, requests: null }],
+    ["count", { day: DAY, requests: "" }],
+    ["count", { day: DAY, requests: "many" }],
+  ])("sends nothing of a metric with a bad %s: %j", async (what, bad) => {
+    quiet();
+    const t = setup({ query: (q) => (q.query.includes("durableObjects") ? [{ day: DAY, requests: 7 }, bad] : rowsFor(q.query)) });
+    await expect(t.run()).rejects.toThrow(`query object_calls: not a ${what}`);
+    const sent = t.of("cloudflare_day");
+    expect(sent.some((e) => e.properties.metric === "object_calls")).toBe(false);
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
   it("queries only what the rules allow", async () => {
     const t = setup();
     await t.run();
@@ -230,6 +273,19 @@ describe("a run", () => {
     quiet();
     const t = setup({ posthog: (batch) => (batch[0]!.event === "download_total" ? 500 : 200) });
     await expect(t.run()).rejects.toThrow("PostHog answered 500");
+    expect(t.posts).toHaveLength(2);
+  });
+
+  it("fails when PostHog answers 200 but is over quota", async () => {
+    quiet();
+    const t = setup({ answer: '{"status":1,"quota_limited":["events"]}' });
+    await expect(t.run()).rejects.toThrow("over quota: events");
+    expect(t.posts).toHaveLength(2);
+  });
+
+  it.each(['{"status":1,"quota_limited":[]}', '{"quota_limited":null}', "null", "", "ok"])("takes the answer %j as sent", async (answer) => {
+    const t = setup({ answer });
+    await t.run();
     expect(t.posts).toHaveLength(2);
   });
 

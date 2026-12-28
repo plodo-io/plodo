@@ -77,8 +77,8 @@ export function requestContext(request: Request): RequestContext {
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as RequestContext;
 }
 
-/** The presenter app's version, from the header it sends with every request. */
+/** The presenter app's version, from the header it sends with every request. Every part has a limited length. */
 export function appVersion(request: Request): string | undefined {
   const version = request.headers.get("x-app-version");
-  return version !== null && /^\d+\.\d+\.\d+(-(alpha|beta|rc|dev|nightly)(\.\d+)*)?$/.test(version) ? version : undefined;
+  return version !== null && /^\d{1,5}\.\d{1,5}\.\d{1,5}(-(alpha|beta|rc|dev|nightly)(\.\d{1,8}){0,3})?$/.test(version) ? version : undefined;
 }

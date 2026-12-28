@@ -7,6 +7,8 @@
 # tests check). The version a build reports is the commit it was built from.
 # After its smoke test, the `production` job also deploys the usage collector, the second Worker (collector/wrangler.json, built from
 # the checkout). There is one collector, it reads production's figures, so QA has none. If that step fails, the site is already live.
+# Do NOT re-run a run once a newer commit is deployed (or waits): it puts the older site back, which can break the join links of the
+# released app, and it cancels the newer run's production job. Deploy the collector by hand instead, from the commit that is live.
 # Needs, in each of the environments `qa` and `production`, the secrets CLOUDFLARE_API_TOKEN (Workers Scripts:Edit on the account,
 # Workers Routes:Edit on the plodo.io zone) and CLOUDFLARE_ACCOUNT_ID; JWT_SECRET is set once per Worker with `wrangler secret put` and
 # never lives here.
@@ -43,6 +45,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --ignore-scripts
+      - name: Check where the collector would deploy
+        # Also right before its deploy; here a mistake shows before the site is live.
+        run: scripts/check-collector-config.sh
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:client
@@ -287,7 +292,7 @@ jobs:
         # Worker does not exist yet and the token may not create it, this step fails until it has been deployed once by hand.
         run: |
           ./node_modules/.bin/wrangler deploy --config collector/wrangler.json || {
-            echo '::error::The site is deployed and passed its smoke test; plodo-collector was not (fully) deployed. Deploy it by hand (in web/: npx wrangler deploy --config collector/wrangler.json). Re-running this job deploys the site again too.'
+            echo '::error::The site is deployed and passed its smoke test; plodo-collector was not (fully) deployed. Deploy it by hand from this same commit (in web/: npm ci --ignore-scripts, then npx wrangler deploy --config collector/wrangler.json). Do not re-run this job once a newer commit is deployed: it would put this older site back.'
             exit 1
           }
         env:

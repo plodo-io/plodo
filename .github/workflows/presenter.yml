@@ -6,6 +6,8 @@
 #   beside the Windows jobs, then signing. With nothing new in the app since the last release, only the tests run.
 # TO RELEASE: open that run, "Review deployments", approve `presenter-release` (the GitHub release). Then the stores that are switched
 #   on (`microsoft-store`, `mac-app-store`) ask together. What is published is what that run built. Nothing is released without it.
+#   - Site first: the app's links need the site of the same commit or a newer one. Each publishing job asks the site before it publishes
+#     (presenter/ci/check-site.sh). If that fails, deploy the site, then "Re-run failed jobs" and approve again.
 #   - A newer run that gets as far as this cancels older runs whose GitHub release was not approved.
 #   - A run waits 30 days at most. For a new build of master (also after another run has taken its version number):
 #     Actions, presenter, "Run workflow".
@@ -139,7 +141,7 @@ jobs:
           # `cache-mode` is newer than this actionlint.
           "$RUNNER_TEMP/actionlint" -ignore 'unexpected key "cache-mode"'
       - name: shellcheck
-        run: shellcheck --severity=warning presenter/ci/*.sh .githooks/*
+        run: shellcheck --severity=warning presenter/ci/*.sh web/scripts/*.sh .githooks/*
 
   ubuntu:
     name: Linux tests
@@ -716,6 +718,8 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
+      - name: Is the site the app needs in production?
+        run: presenter/ci/check-site.sh
       - name: Is the version number still free?
         env:
           GH_TOKEN: ${{ github.token }}
@@ -772,10 +776,11 @@ jobs:
       ${{ !cancelled() && needs.publish.result == 'success' && needs.msix.result == 'success' && vars.MS_STORE_PUBLISH == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
-    # The Partner Center credentials live here and nowhere else. No checkout, and no cargo or npm code runs in this job.
+    # The Partner Center credentials live here and nowhere else. The checkout is only presenter/ci, and no cargo or npm code runs in this job.
     environment:
       name: microsoft-store
-    permissions: {}
+    permissions:
+      contents: read
     env:
       STORE_PRODUCT_ID: 9NFRDGCV70TZ
     steps:
@@ -794,6 +799,16 @@ jobs:
             echo "::warning::Microsoft Store step skipped: the secrets of the environment microsoft-store are not all set."
             echo "Microsoft Store: **skipped**, the secrets of the environment \`microsoft-store\` are not all set." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        with:
+          persist-credentials: false
+          sparse-checkout: presenter/ci
+      - name: Is the site the app needs in production?
+        # Again: this approval can come weeks after the GitHub release.
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        shell: bash
+        run: presenter/ci/check-site.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
@@ -883,6 +898,10 @@ jobs:
           sparse-checkout: |
             presenter/ci
             presenter/packaging/macos
+      - name: Is the site the app needs in production?
+        # Again: this approval can come weeks after the GitHub release. One request when all is well, two minutes at most.
+        if: ${{ steps.creds.outputs.ready == 'true' }}
+        run: presenter/ci/check-site.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:

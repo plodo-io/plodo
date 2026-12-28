@@ -90,7 +90,7 @@ request, and only last on `master`. This is about how you work and what you tell
 
 **Before you push** (all quick)
 - The tests and clippy of the crates you changed, `cargo fmt`.
-- Workflows and scripts: `SHELLCHECK_OPTS=--severity=error actionlint -ignore 'unexpected key "cache-mode"'`, `shellcheck --severity=warning presenter/ci/*.sh .githooks/*`,
+- Workflows and scripts: `SHELLCHECK_OPTS=--severity=error actionlint -ignore 'unexpected key "cache-mode"'`, `shellcheck --severity=warning presenter/ci/*.sh web/scripts/*.sh .githooks/*`,
   and `cd presenter && cargo test -p xtask` (it runs `ci/plan.sh` and checks the rules of `presenter.yml`).
 - A change to how releases are built, signed or published: have an independent review (a fresh agent).
 

@@ -4,7 +4,8 @@ name: web-ci
 on:
   pull_request:
     branches: [master]
-    paths: ['web/**', '.github/workflows/web-ci.yml']
+    # RELEASING.md: test/worker/collector.test.ts reads the release's file names from it.
+    paths: ['web/**', '.github/workflows/web-ci.yml', 'docs/presenter/RELEASING.md']
 
 permissions:
   contents: read

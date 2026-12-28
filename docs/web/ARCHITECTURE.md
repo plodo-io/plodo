@@ -112,4 +112,5 @@ Set a billing alert in Cloudflare. The expected cost at the expected load is the
   `X-Robots-Tag: noindex, nofollow` to every response and serve a `robots.txt` that disallows everything. The QA smoke test checks it.
 - Each environment is built and deployed by separate jobs: the build has no secrets, the deploy installs without install scripts and alone gets
   the Cloudflare token, and no job can write to the repository.
-- The presenter app has its own release workflow: `docs/presenter/RELEASING.md`.
+- The presenter app has its own release workflow: `docs/presenter/RELEASING.md`. Site first: its join links need the site of the same
+  commit or a newer one, and it checks that before it publishes. So do not re-run an older `web-deploy` run once a newer commit is deployed.

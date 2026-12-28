@@ -8,7 +8,7 @@ export interface CollectorEnv {
   /** Default https://eu.i.posthog.com. */
   POSTHOG_HOST?: string;
   RELEASE_REPO: string;
-  /** How many completed days of Cloudflare figures a run sends (default 3). */
+  /** How many completed days of Cloudflare figures a run sends: a whole number above 0 (default 3). */
   DAYS?: string;
   GITHUB_TOKEN?: string;
   ANALYTICS_SQL: { query<T>(q: { query: string; params?: Record<string, string> }): Promise<{ data: T[] }> };
@@ -54,6 +54,9 @@ async function send(env: CollectorEnv, points: Point[]): Promise<void> {
     body: JSON.stringify({ api_key: env.POSTHOG_TOKEN, batch }),
   });
   if (!answer.ok) throw new Error(`PostHog answered ${answer.status}`);
+  // Over the project's quota PostHog drops the events and still answers 200, with e.g. {"quota_limited": ["events"]}.
+  const { quota_limited: limited } = ((await answer.json().catch(() => null)) ?? {}) as { quota_limited?: unknown };
+  if (Array.isArray(limited) ? limited.length : limited) throw new Error(`PostHog dropped the events, over quota: ${String(limited)}`);
 }
 
 /** Sends what the job got, and returns everything that went wrong. */

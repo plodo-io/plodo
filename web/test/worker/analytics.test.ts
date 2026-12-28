@@ -220,7 +220,7 @@ it("appVersion takes a version and nothing else", () => {
   const read = (v?: string) => appVersion(new Request("https://x.test/", { headers: v === undefined ? {} : { "X-App-Version": v } }));
   expect(read("2.0.0")).toBe("2.0.0");
   for (const good of ["2.1.3-rc.1", "2.1.3-alpha", "2.1.3-beta.2.1", "2.1.3-dev", "2.1.3-nightly.20261228"]) expect(read(good)).toBe(good);
-  for (const bad of [undefined, "", "2.0", "v2.0.0", "2.0.0 Anna", "2.0.0-<b>", "2.0.0-Anna", "2.0.0-rc.Anna", "2.0.0-rcAnna", "2.0.0-rc.", `2.0.0-${"a".repeat(21)}`, "2.0.0, 2.0.0"]) {
+  for (const bad of [undefined, "", "2.0", "v2.0.0", "2.0.0 Anna", "2.0.0-<b>", "2.0.0-Anna", "2.0.0-rc.Anna", "2.0.0-rcAnna", "2.0.0-rc.", "123456.0.0", "2.0.123456", "2.0.0-rc.123456789", "2.0.0-rc.1.2.3.4", `2.0.0-${"a".repeat(21)}`, "2.0.0, 2.0.0"]) {
     expect(read(bad), bad).toBeUndefined();
   }
 });

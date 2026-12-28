@@ -38,7 +38,8 @@ get a new random id each time, so "unique users" on them means nothing. The nigh
 `emoji` and `emojis` are one of 👍 ❤️ 👏 🎉 😂 🤯 🤔 👎, else `other`.
 
 ## Never sent
-A full referrer or URL, a session code, an audience id, names, or anything typed (a custom reaction is `other`). The IP address and
+A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). No field asks for a name; the one free text is what a campaign tag in a
+link says (`utm_*`: up to 40 letters, digits, `_`, `.` or `-`), so put no names in campaign links. The IP address and
 the browser string only on the three visitor events (`$pageview`, `download_click`, `video_played`), never on another. This is about events: Cloudflare's own request logs (7 days) and HTTP analytics (about a
 month) can hold the IP address, the browser string and addresses with session codes. A campaign tag (`utm_*`) shaped like a session code is dropped, which includes real names such as `may-day`.
 
@@ -55,10 +56,11 @@ A judgement, not legal advice.
 - **Purpose:** to see whether plodo is succeeding and how to improve it: product use, business events and website traffic.
 - **Necessity:** the events are recorded from requests the server answers anyway. No new request header or cookie, and nothing stored in the browser. Totals cannot
   answer the questions about timing, audience size and sources, so single events with their time are kept.
-- **Balance:** no accounts and no names; no identifier outlives a session, and the visitor id lasts a day. People would expect a
+- **Balance:** no accounts, and no names but what a campaign link may say; no identifier outlives a session, and the visitor id lasts a day. People would expect a
   service to count its own use; the records are not used for advertising, sold or combined with other data about a person.
-- **Safeguards:** fixed sets and strict patterns for every value taken from a request; participant numbers that cannot be traced
-  back after the session; IP address and browser string not kept in the events; EU storage for one year; a processing agreement with PostHog;
+- **Safeguards:** fixed sets and strict patterns for every value taken from a request; participant numbers whose secret is deleted with the session (tracing one back would need
+  that secret and the audience id, which the server does not store; Cloudflare can restore an object's storage to a point in the last 30 days,
+  and does not say whether that covers deleted storage); IP address and browser string not kept in the events; EU storage for one year; a processing agreement with PostHog;
   PostHog named in the privacy policy; a right to object.
 - **Residual risk:** "ePrivacy article 5(3) and the Danish guidance (statistics need consent), read strictly, reach server-side
   statistics too: most for page loads, country, device and referrer, which are read from request details for statistics. Basis: GDPR
@@ -90,6 +92,8 @@ A judgement, not legal advice.
   `presenter_disconnected`. A batch that fails three times is dropped, and the number is logged.
 - A scripted flood can use up the month's events: recording stops, the service does not.
 - Not possible without consent: whether a presenter comes back, how many presenters there are, and what happens only in the app.
+- The collector's run fails, and shows as failed in Cloudflare, when a query is refused, `requests` or `worker` is empty, a day or a
+  count is not one, `DAYS` is not a whole number, or PostHog refuses the events or says it is over quota. What was right is still sent.
 - Not yet tried: a deployed Worker sending, and the collector's queries against Cloudflare.
 
 ## Stopping collection
