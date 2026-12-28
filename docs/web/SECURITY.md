@@ -146,5 +146,7 @@ Latency is the Worker's nearest location plus one hop to the session's Durable O
 Cost grows with the number of open streams (an open stream keeps the object active, billed as duration) and with votes (a Worker request
 and an object request each). `ARCHITECTURE.md` has the estimate. Set a billing alert in Cloudflare.
 
-To check these numbers when it matters: a k6 run against QA with one session and 2,000 virtual voters, watching the Durable Object's
-request rate and the share of 429s; and a soak with a stalled stream to see it cut (finding 2). Both are listed as open in issue #119.
+**Load testing was done on 2026-12-28**, against QA: a whole hall behind one address, a long soak, and a stream that is never
+read, which was cut (finding 2). It covered one machine, so one address and one Cloudflare location, and ran without the
+usage analytics that production has. The script and the figures are kept out of this public repository on purpose (owner:
+a load script is easy to misuse). Repeat it privately if the need comes up.
