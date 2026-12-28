@@ -21,23 +21,23 @@ the middle of a talk: their slides must not stutter, and the reactions should st
 ## Sampling
 A token bucket: up to `BURST` (60) at once, then a steady rate a second, the lowest of
 
-- what the presenter chose (the slider),
+- what the presenter chose (*Reactions on screen*),
 - what the machine keeps up with (the limit of the throttle divided by `MEAN_LIFE_S`),
 
 and never below `FLOOR_PER_S` (8).
 
-| Slider | Reactions a second in a flood | Roughly on screen |
+| Choice | Reactions a second in a flood | Roughly on screen |
 | --- | --- | --- |
-| Less | 8 | 25 |
-| Medium | 15 | 50 |
-| More (default) | 30 | 90 to 100 |
+| Calm | 8 | 25 |
+| Lively | 15 | 50 |
+| Full (default) | 30 | 90 to 100 |
 
 - **Small** means by rate, not by headcount: about 5 a second, with a round of applause of some forty now and then. That
   stays under the floor with room to spare, so the burst is there again for the next round. A few people tapping hard for
   long is a flood.
 - **Representative:** the sample follows the mix that arrives. A kind that has not been drawn for `REPRESENT_S` (2 s at the
   full rate, longer in proportion at a lower one) is drawn when it comes, so a rare one is not drowned out.
-- The slider takes effect at once and removes nothing that is flying. It is saved (`density` in the settings file, "more"
+- The control is a segmented one. A choice takes effect at once and removes nothing that is flying. It is saved (`density` in the settings file, "full"
   when missing) and, with the user's yes, reported as `setting_changed`.
 
 ## Load protection

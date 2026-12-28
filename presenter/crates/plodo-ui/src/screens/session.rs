@@ -16,7 +16,7 @@ use crate::components::emoji::emoji;
 use crate::components::icon::{Icons, icon};
 use crate::components::list::{card, grouped, list_row};
 use crate::components::qr::qr_card;
-use crate::components::slider::{Slider, slider};
+use crate::components::segmented::{Segmented, segmented};
 use crate::components::switch::switch;
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
@@ -316,15 +316,14 @@ fn bars(values: &[u32], max: u32) -> El {
 
 /// How many reactions a flood shows.
 fn density(s: &State, dispatch: Dispatch) -> El {
-    let stops = Density::ALL.map(Density::label);
-    slider(
-        Slider {
+    let labels = Density::ALL.map(Density::label);
+    segmented(
+        Segmented {
             key: "session-density",
             name: st::SESSION_DENSITY_LABEL,
             tooltip: st::SESSION_DENSITY_TOOLTIP,
-            ends: (Density::Less.label(), Density::More.label()),
-            stops: &stops,
-            at: Density::ALL
+            labels: &labels,
+            chosen: Density::ALL
                 .iter()
                 .position(|d| *d == s.density)
                 .unwrap_or(2),

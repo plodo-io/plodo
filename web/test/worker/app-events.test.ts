@@ -150,7 +150,7 @@ it("only_listed_values_pass", async () => {
 
 it.each<[string, unknown, Record<string, unknown>]>([
   ["a value of another setting", { name: "glow", value: "bottom-left" }, { name: "glow" }],
-  ["a step the slider does not have", { name: "density", value: "most" }, { name: "density" }],
+  ["a choice the control does not have", { name: "density", value: "most" }, { name: "density" }],
   ["a switch for the layout", { name: "layout", value: true }, { name: "layout" }],
   ["a value without a name", { value: true }, {}],
   ["a value of an unknown setting", { name: TEXT, value: true }, {}],

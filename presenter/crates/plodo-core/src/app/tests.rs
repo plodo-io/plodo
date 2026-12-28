@@ -1562,7 +1562,7 @@ fn every_event() -> Vec<AppEvent> {
     }));
     let layouts = every!(Layout: BottomRight, BottomLeft, FullWidth, AllSides);
     all.extend(layouts.map(|l| AppEvent::SettingChanged(Setting::Layout(l))));
-    let steps = every!(Density: Less, Medium, More);
+    let steps = every!(Density: Calm, Lively, Full);
     all.extend(steps.map(|d| AppEvent::SettingChanged(Setting::Density(d))));
     all.extend(
         [
@@ -1935,9 +1935,9 @@ fn event_setting_changed() {
         ),
         (Intent::SetGlow(false), "glow", serde_json::json!(false)),
         (
-            Intent::SetDensity(crate::throttle::Density::Less),
+            Intent::SetDensity(crate::throttle::Density::Calm),
             "density",
-            serde_json::json!("less"),
+            serde_json::json!("calm"),
         ),
         (
             Intent::SetCelebrate(false),
@@ -2127,22 +2127,22 @@ fn a_lost_connection_is_an_alert_until_it_is_back_or_put_away() {
 fn the_number_of_reactions_is_kept_and_handed_to_the_overlay() {
     use crate::throttle::Density;
     let mut s = State::default();
-    assert_eq!(s.density, Density::More);
+    assert_eq!(s.density, Density::Full);
     assert_eq!(
-        apply(&mut s, Intent::SetDensity(Density::Less)),
+        apply(&mut s, Intent::SetDensity(Density::Calm)),
         vec![
-            AppEffect::Overlay(OverlayCmd::Density(Density::Less)),
+            AppEffect::Overlay(OverlayCmd::Density(Density::Calm)),
             AppEffect::SavePrefs
         ]
     );
-    assert_eq!(apply(&mut s, Intent::SetDensity(Density::Less)), vec![]);
+    assert_eq!(apply(&mut s, Intent::SetDensity(Density::Calm)), vec![]);
     let mut again = State::default();
     apply(
         &mut again,
         Intent::Restore(Restored {
-            density: Density::Medium,
+            density: Density::Lively,
             ..Restored::default()
         }),
     );
-    assert_eq!(again.density, Density::Medium);
+    assert_eq!(again.density, Density::Lively);
 }

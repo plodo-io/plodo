@@ -55,7 +55,7 @@ pub struct Prefs {
     pub layout: Layout,
     /// The edge glow (on when missing; a file that says `false` keeps it off).
     pub glow: bool,
-    /// How many reactions are drawn in a flood (everything, "more", when missing).
+    /// How many reactions are drawn in a flood (everything, "full", when missing).
     pub density: Density,
     /// The guide of a new installation has been shown.
     pub tour_seen: bool,
@@ -353,7 +353,7 @@ mod persist_tests {
         assert!(Prefs::default().glow);
         assert_eq!(
             p.density,
-            crate::throttle::Density::More,
+            crate::throttle::Density::Full,
             "an older file shows everything"
         );
         let (p, e) = parse_prefs(r#"{"glow": false}"#);
@@ -380,7 +380,7 @@ mod persist_tests {
             }),
             layout: Layout::AllSides,
             glow: true,
-            density: crate::throttle::Density::Less,
+            density: crate::throttle::Density::Calm,
             session: Some(session()),
             talk: None,
             window: Some(WindowPlacement {

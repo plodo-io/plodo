@@ -132,21 +132,21 @@
     "name": "setting_changed",
     "props": {
       "name": "density",
-      "value": "less"
+      "value": "calm"
     }
   },
   {
     "name": "setting_changed",
     "props": {
       "name": "density",
-      "value": "medium"
+      "value": "lively"
     }
   },
   {
     "name": "setting_changed",
     "props": {
       "name": "density",
-      "value": "more"
+      "value": "full"
     }
   },
   {

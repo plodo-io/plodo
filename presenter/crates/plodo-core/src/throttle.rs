@@ -47,33 +47,33 @@ pub const FLOOR_PER_S: f64 = 8.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Density {
-    Less,
-    Medium,
+    Calm,
+    Lively,
     #[default]
-    More,
+    Full,
 }
 
 impl Density {
-    /// In the order of the slider.
-    pub const ALL: [Density; 3] = [Density::Less, Density::Medium, Density::More];
+    /// In the order of the control.
+    pub const ALL: [Density; 3] = [Density::Calm, Density::Lively, Density::Full];
 
     /// The most reactions drawn a second in a flood that keeps going.
     #[must_use]
     pub const fn per_second(self) -> f64 {
         match self {
-            Density::Less => FLOOR_PER_S,
-            Density::Medium => 15.0,
-            Density::More => 30.0,
+            Density::Calm => FLOOR_PER_S,
+            Density::Lively => 15.0,
+            Density::Full => 30.0,
         }
     }
 
-    /// The word for this stop.
+    /// The word for this choice.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
-            Density::Less => "Less",
-            Density::Medium => "Medium",
-            Density::More => "More",
+            Density::Calm => "Calm",
+            Density::Lively => "Lively",
+            Density::Full => "Full",
         }
     }
 }
@@ -121,7 +121,7 @@ impl Sampler {
     /// Whether the reaction `kind` that came at `now` (seconds) is one to draw.
     pub fn take(&mut self, now: f64, kind: &str) -> bool {
         let rate = self.rate();
-        let represent = REPRESENT_S * (Density::More.per_second() / rate).max(1.0);
+        let represent = REPRESENT_S * (Density::Full.per_second() / rate).max(1.0);
         let picked = self.admission.take(now, rate)
             || self.drawn.get(kind).is_none_or(|at| now - at >= represent);
         if picked {
@@ -314,7 +314,7 @@ mod tests {
     fn a_small_session_is_never_sampled() {
         // The worst the settings and the machine can do.
         let mut s = Sampler::new(1);
-        s.set_density(Density::Less);
+        s.set_density(Density::Calm);
         // Ten minutes: five a second on average, unevenly, and a round of applause every twenty seconds.
         let mut now = 0.0;
         for i in 0..3000_u32 {
@@ -327,11 +327,11 @@ mod tests {
     }
 
     #[test]
-    fn each_stop_of_the_slider_draws_its_own_rate_of_a_flood() {
+    fn each_choice_draws_its_own_rate_of_a_flood() {
         for (density, expected) in [
-            (Density::Less, 8),
-            (Density::Medium, 15),
-            (Density::More, 30),
+            (Density::Calm, 8),
+            (Density::Lively, 15),
+            (Density::Full, 30),
         ] {
             let mut s = Sampler::new(100);
             s.set_density(density);
