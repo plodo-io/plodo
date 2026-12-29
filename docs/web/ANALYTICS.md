@@ -36,7 +36,7 @@ person profile is made. A property with no accepted value is left out.
 | `video_played` | Is the explainer watched? | the first byte range of the video is asked for | visitor properties |
 | `page_load` | Do QR codes and links get opened? | a join or session page is served | `page` (`join`, `session`), `country`, `device`, `os`, `browser`, `language` |
 | `latest_requested` | Which versions ask us? | `/v1/app/latest` | `from` (`app`, `site`, `other`), `app_version`, `country` |
-| `download_total` | Downloads; app starts of direct installs (`latest.json`) | nightly, from GitHub | `asset` (`macos_dmg`, `windows_setup`, `macos_update`, `windows_zip`, `update_check`), `version`, `total` |
+| `download_total` | Downloads; app starts of direct installs (`latest.json`); `macos_dmg` includes Homebrew installs | nightly, from GitHub | `asset` (`macos_dmg`, `windows_setup`, `macos_update`, `windows_zip`, `update_check`), `version`, `total` |
 | `cloudflare_day` | Traffic and errors beside the rest | nightly, from Cloudflare | `metric` (`front`, `requests`, `errors`, `worker`, `object_calls`), `host`, `status` (both where they apply), `count` |
 
 **Visitor properties:** `$ip` and `$raw_user_agent` (PostHog drops them, see below), `$cookieless_mode`, `$host`, `$current_url` and
