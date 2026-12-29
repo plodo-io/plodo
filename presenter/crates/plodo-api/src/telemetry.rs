@@ -7,10 +7,12 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::panic::AssertUnwindSafe;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use plodo_core::app::AppEvent;
 use serde::{Serialize, Serializer};
 use tokio::sync::{Notify, watch};
@@ -210,6 +212,13 @@ impl Usage {
     fn sent(&self) {
         self.lock().sending = false;
     }
+
+    /// Runs the sending of a taken batch. A panic in it loses the batch, not the sender.
+    async fn deliver(&self, send: impl Future<Output = ()>) {
+        // The panic hook has already written it down.
+        let _ = AssertUnwindSafe(send).catch_unwind().await;
+        self.sent();
+    }
 }
 
 /// The task that sends.
@@ -251,8 +260,7 @@ impl Sender {
             }
             if let Some(batch) = usage.take() {
                 not_before = Some(Instant::now() + self.every);
-                self.send(&usage, &batch).await;
-                usage.sent();
+                usage.deliver(self.send(&usage, &batch)).await;
             }
             if quitting {
                 if let Some(done) = usage.lock().quitting.take() {
@@ -296,5 +304,13 @@ mod tests {
         assert_eq!(queued(&usage), 1);
         usage.share_as(None);
         assert_eq!(queued(&usage), 0);
+    }
+
+    #[tokio::test]
+    async fn a_panic_while_sending_leaves_the_sender_usable() {
+        let usage = Usage::default();
+        usage.lock().sending = true;
+        usage.deliver(async { panic!("boom") }).await;
+        assert!(!usage.lock().sending);
     }
 }

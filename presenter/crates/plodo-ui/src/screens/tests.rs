@@ -74,6 +74,11 @@ fn session_live() -> State {
 fn session_reconnecting() -> State {
     let mut s = session_live();
     apply(&mut s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+    // Long enough away to be shown at all.
+    for half_second in 0..24 {
+        let t = 1000.0 + f64::from(half_second) / 2.0;
+        apply(&mut s, Intent::Sample { t });
+    }
     s
 }
 
@@ -260,7 +265,6 @@ fn select_list_is_closed_when_the_next_session_starts() {
     assert!(has(&rt, "session-select-list"), "the list is open");
     rt.update(|s, _| {
         apply(s, Intent::EndSession { now: 1_700_000_100 });
-        apply(s, Intent::Session(Event::EndOk));
     });
     rt.frame(1.0 / 60.0);
     assert!(!has(&rt, "session-select-trigger"), "the session is over");
@@ -365,6 +369,10 @@ fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
         &mut rt.state,
         Intent::Session(Event::StreamEnded { jitter: 0.5 }),
     );
+    for half_second in 0..24 {
+        let t = 1000.0 + f64::from(half_second) / 2.0;
+        apply(&mut rt.state, Intent::Sample { t });
+    }
     rt.invalidate();
     rt.frame(2.5);
     assert!(shows(&rt, st::CONNECTION_LOST) && has(&rt, "notice-dismiss"));
@@ -382,9 +390,15 @@ fn a_notice_glows_beside_itself_and_takes_the_glow_with_it() {
     let mut rt = moving(session_live(), size);
     assert!(!has(&rt, "notice-glow-left") && !has(&rt, "notice-glow-right"));
     apply(&mut rt.state, Intent::EndSession { now: 0 });
+    apply(&mut rt.state, Intent::Start);
+    choose(&mut rt.state, 1);
+    apply(&mut rt.state, Intent::Start);
     apply(
         &mut rt.state,
-        Intent::Session(Event::EndFailed { status: None }),
+        Intent::Session(Event::CreateFailed {
+            title: None,
+            status: Some(500),
+        }),
     );
     rt.invalidate();
     rt.settle_all();
@@ -489,6 +503,7 @@ fn every_toast_fits_in_the_footer() {
         (Copied::Recap, st::COPIED_RECAP),
         (Copied::InstallId, st::COPIED_INSTALL_ID),
         (Copied::Thanks, st::THANKS),
+        (Copied::SlowStart, st::SLOW_START),
     ];
     for size in SIZES {
         for state in [&State::new(), &live, &waiting] {
@@ -1259,9 +1274,4 @@ fn a_request_on_its_way_is_named_on_its_button() {
     apply(&mut s, Intent::Start);
     let rt = runtime(s, SIZES[0]);
     assert!(texts(&rt).iter().any(|t| t == "Starting…"));
-
-    let mut s = session_live();
-    apply(&mut s, Intent::EndSession { now: 0 });
-    let rt = runtime(s, SIZES[0]);
-    assert!(texts(&rt).iter().any(|t| t == "Ending…"));
 }

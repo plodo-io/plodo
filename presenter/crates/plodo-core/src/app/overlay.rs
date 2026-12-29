@@ -36,6 +36,12 @@ impl OverlayReport {
         always_on_top: Capability::Supported,
         placement: Capability::Supported,
     };
+
+    /// Whether another try may do better: nothing is missing from this platform. Showing an overlay that cannot let
+    /// clicks through again would only get in the presenter's way.
+    pub fn may_pass(&self) -> bool {
+        ![self.click_through, self.always_on_top, self.placement].contains(&Capability::Unsupported)
+    }
 }
 
 /// Whether the celebration can be shown.

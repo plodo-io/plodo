@@ -381,11 +381,7 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .pt(rem(0.5)),
         );
     }
-    let end = if s.is_ending() {
-        st::SESSION_ENDING
-    } else {
-        st::SESSION_END
-    };
+    let end = st::SESSION_END;
     c.child(
         row().w_full().justify_center().pt(rem(0.5)).child(press(
             row()

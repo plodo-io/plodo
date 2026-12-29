@@ -37,6 +37,11 @@ const MAX_PENDING_WRITES = 500;
 // The presenter reconnects, is refused (401) and ends the session on its side.
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const WRITE_WAIT_MS = 250;
+// Votes taken while no presenter stream is attached wait, in memory only, for the next one. A stream that is dead but not yet
+// noticed still counts as attached: votes written into it are lost.
+// Below MAX_PENDING_WRITES, and a reaction older than this has missed its moment.
+const MAX_HELD_VOTES = 200;
+const HELD_VOTE_MS = 10_000;
 
 interface Live {
   options: string[];
@@ -60,9 +65,12 @@ const KEEPALIVE = enc.encode(": keep-alive\n\n");
 // its first byte, and the client reads "connected" from the response head. Comments are ignored by every SSE parser.
 const CONNECTED = enc.encode(": connected\n\n");
 
+const missing = (e: unknown) => /no such (table|column)/i.test(String(e));
+
 export class SessionObject extends DurableObject<Env> {
   private streams = new Map<number, Stream>();
   private nextStream = 0;
+  private held: Array<{ at: number; bytes: Uint8Array }> = [];
   private keepalive: ReturnType<typeof setInterval> | null = null;
   private buckets = new Map<string, { tokens: number; at: number }>();
   private sessionBucket = { tokens: SESSION_VOTE_BURST, at: Date.now() };
@@ -96,11 +104,15 @@ export class SessionObject extends DurableObject<Env> {
     let rows: Array<Record<string, unknown>> = [];
     try {
       rows = [...this.sql().exec("SELECT options_json, epoch, created_at, expires_at, activated FROM session LIMIT 1")];
-    } catch {
+    } catch (e) {
+      // Only a missing table or column says anything about the session. Any other fault is thrown and nothing is remembered: taken
+      // for "no session" it would have the next end or alarm delete a live one.
+      if (!missing(e)) throw e;
       try {
         // A session stored before `activated` existed.
         rows = [...this.sql().exec("SELECT options_json, epoch, created_at, expires_at, 1 AS activated FROM session LIMIT 1")];
-      } catch {
+      } catch (again) {
+        if (!missing(again)) throw again;
         rows = []; // no table yet: no session
       }
     }
@@ -168,7 +180,8 @@ export class SessionObject extends DurableObject<Env> {
       this.analytics.refused();
       return "tooFast";
     }
-    this.broadcast(VOTE(vote));
+    if (this.streams.size > 0) this.broadcast(VOTE(vote));
+    else this.hold(VOTE(vote));
     this.analytics.reaction(audienceId, vote);
     return "ok";
   }
@@ -201,9 +214,10 @@ export class SessionObject extends DurableObject<Env> {
   /** The presenter's stream is open: from now on only the hard limit ends the session. */
   private async activate(s: Live) {
     if (s.activated) return;
-    s.activated = true;
     this.sql().exec("UPDATE session SET activated = 1");
     await this.ctx.storage.setAlarm(s.expiresAt);
+    // Only now: a write that failed is tried again by the next stream.
+    s.activated = true;
   }
 
   streamCount(): number {
@@ -222,16 +236,18 @@ export class SessionObject extends DurableObject<Env> {
     const s = this.live();
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
     const writer = writable.getWriter();
-    if (!s || s.epoch !== epoch) {
-      // A stream for a session that is gone gets `terminate` and ends, not silence for ever.
+    // A stream for a session that is gone gets `terminate` and ends, not silence for ever.
+    const gone = () => {
       writer.write(TERMINATE).then(() => writer.close()).catch(() => {});
       return new Response(readable, { headers });
-    }
+    };
+    if (!s || s.epoch !== epoch) return gone();
     if (this.streams.size >= MAX_STREAMS) {
       writer.abort().catch(() => {});
       return new Response(null, { status: 503 });
     }
     await this.activate(s);
+    if (this.live() !== s) return gone(); // ended while we waited
     const id = this.nextStream++;
     const stream: Stream = { writer, pending: 0 };
     const exp = Number(request.headers.get("x-plodo-exp"));
@@ -241,6 +257,7 @@ export class SessionObject extends DurableObject<Env> {
     this.streams.set(id, stream);
     this.analytics.started();
     this.send(id, stream, CONNECTED);
+    this.deliverHeld(id, stream);
     this.startKeepalive();
     const drop = () => this.dropStream(id);
     writer.closed.catch(drop);
@@ -252,6 +269,31 @@ export class SessionObject extends DurableObject<Env> {
 
   private broadcast(bytes: Uint8Array) {
     for (const [id, st] of this.streams) this.send(id, st, bytes);
+  }
+
+  private hold(bytes: Uint8Array) {
+    this.prune();
+    if (this.held.length >= MAX_HELD_VOTES) this.held.shift();
+    this.held.push({ at: Date.now(), bytes });
+  }
+
+  private prune() {
+    const since = Date.now() - HELD_VOTE_MS;
+    while (this.held.length > 0 && this.held[0].at < since) this.held.shift();
+  }
+
+  /** As one write, so that they do not count against the stream as writes it has not read. */
+  private deliverHeld(id: number, st: Stream) {
+    this.prune();
+    if (this.held.length === 0) return;
+    const all = new Uint8Array(this.held.reduce((sum, v) => sum + v.bytes.length, 0));
+    let at = 0;
+    for (const v of this.held) {
+      all.set(v.bytes, at);
+      at += v.bytes.length;
+    }
+    this.held = [];
+    this.send(id, st, all);
   }
 
   /** Writes without waiting, and counts the writes still waiting: a stream that is not read is cut, not buffered for ever. */
@@ -275,6 +317,7 @@ export class SessionObject extends DurableObject<Env> {
     (abort ? st.writer.abort() : st.writer.close()).catch(() => {});
     if (this.streams.size === 0) {
       this.stopKeepalive();
+      this.analytics.saveCounts(true);
       this.analytics.disconnected();
     }
   }
@@ -282,7 +325,10 @@ export class SessionObject extends DurableObject<Env> {
   private startKeepalive() {
     if (this.keepalive) return;
     const seconds = Math.max(1, Number(this.env.KEEPALIVE_SECONDS) || 20);
-    this.keepalive = setInterval(() => this.broadcast(KEEPALIVE), seconds * 1000);
+    this.keepalive = setInterval(() => {
+      this.broadcast(KEEPALIVE);
+      this.analytics.saveCounts();
+    }, seconds * 1000);
   }
 
   private stopKeepalive() {
@@ -293,6 +339,9 @@ export class SessionObject extends DurableObject<Env> {
   private async terminateAll(reason: "host" | "expired") {
     // Before the first await: a second end or the alarm can get here while this one waits. Nothing here waits for PostHog.
     this.analytics.ended(reason);
+    // Also before the first await: from here there is no session, so no vote is taken or held and no stream attached.
+    this.cached = null;
+    this.held = [];
     const open = [...this.streams.values()];
     for (const st of open) if (st.expiry) clearTimeout(st.expiry);
     this.streams.clear();
@@ -306,9 +355,13 @@ export class SessionObject extends DurableObject<Env> {
         await Promise.race([done, new Promise((r) => setTimeout(r, WRITE_WAIT_MS))]);
       }),
     );
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-    this.cached = null;
+    try {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+    } catch (e) {
+      this.cached = undefined; // still stored: read it again
+      throw e;
+    }
     this.buckets.clear();
     this.sessionBucket = { tokens: SESSION_VOTE_BURST, at: Date.now() };
   }

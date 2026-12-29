@@ -45,6 +45,8 @@ A session code is 6 characters from a 34-letter alphabet (`XXX-XXX`, 1.5e9 codes
   dependency). `web/test/worker/contract-lifecycle.test.ts` tests it. To change the length, change `CODE_LENGTH` in `ids.ts`
   (without the hyphen) and in `code.ts` (with it), and the regexes. User, audience and epoch ids are `crypto.randomUUID`.
 - **Vote limits**: token buckets, O(1) per vote, in memory in the Durable Object.
+- **Audience page**: the token is kept in the tab's session storage, so that a reload stays in the session. It goes when the
+  person leaves, the session is found to have ended or the tab is closed. It only allows votes in that one session.
 - **Presenter**: tokens live in the operating system's credential store and never in the preferences file; every log line passes a mask
   that removes JWTs; TLS verification is on in every build; updates are Ed25519-signed with sequence numbers and the signature mode is
   `Required`. A signed check that fails (network, missing or refused manifest, bad signature, older sequence) is reported as a failure and offers nothing.
@@ -97,9 +99,11 @@ Keep these; each closes a way to hurt the service or its users. The `web/test/wo
 - **The token travels in a header only,** never as a query parameter, so no token ends up in a URL or in the request logs.
 - **Session codes are short,** so that they can be read out and typed in a hall; votes are rate limited and the presenter can end
   the session.
-- **Clients retry what may pass.** The audience page retries a join, and a reaction after a lost connection or a 5xx; the app
-  retries creating or ending a session and reconnects its stream with backoff. Only an answer such as "no such session" is shown
-  at once.
+- **Clients retry what may pass.** The audience page retries a join (soon at first, then every one to two minutes while it is
+  looked at), and a reaction after a lost connection or a 5xx; after a refused reaction it joins again, at most once in 30
+  seconds. The app retries creating or ending a session and reconnects its stream with backoff. Only an answer such as "no such
+  session" is shown at once.
+- **The per-member vote limit in the Worker fails open:** if it cannot be asked, the session object's own limits still hold.
 - **Joining is anonymous.** Someone who knows a code can join and vote, within the rate limits.
 - **Rate limiting is approximate** and does not replace the protections set up at the edge.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.

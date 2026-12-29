@@ -2,11 +2,18 @@ import { defineStore } from "pinia";
 import { ref, computed } from "vue";
 import { ApiError, api, setTokenGetter, type JoinResponse, type LatestDownload } from "../api/client";
 import { useToast } from "../composables/toast";
-import { JOIN_WAITS, VOTE_WAITS, isPassing, sleep, waitMs } from "../lib/retry";
+import { dropKept, readKept, writeKept } from "../lib/resume";
+import { JOIN_WAITS, QUIET_TRIES, VOTE_WAITS, isPassing, sleep, waitMs, whenBack } from "../lib/retry";
 
 const statusOf = (e: unknown) => (e instanceof ApiError ? e.status : 0);
-/** Reactions waiting for another try at once, at most: offline, they are dropped rather than piled up. */
-const MAX_WAITING_VOTES = 4;
+/** Reactions on their way at once, at most (those waiting for another try too): the rest are dropped without a word. */
+const MAX_VOTES_IN_FLIGHT = 6;
+/** This many reactions lost in a row are no longer a hiccup: only one at a time is tried until one arrives. */
+const LOST_BEFORE_TOLD = 3;
+/** The person hears of it only when it is serious: nothing has arrived for this long either. Said once for each such spell. */
+const LOST_FOR_MS = 30_000;
+/** Between two silent joins after a refused reaction. */
+const REJOIN_SPACING_MS = 30_000;
 
 /** The caller of a join can follow it and give it up. */
 export interface JoinWatch {
@@ -17,7 +24,8 @@ export interface JoinWatch {
 export interface Session {
   id: string;
   options: string[];
-  userId: string;
+  /** Not there after a reload: nothing reads it, so it is not kept. */
+  userId?: string;
 }
 
 /** Why the person is no longer in a session. */
@@ -26,11 +34,17 @@ export interface Notice {
   kind: "ended" | "left";
 }
 
-// Not persisted, as in the old client.
+// The session survives a reload of the tab (lib/resume.ts); everything else starts over.
 export const useSessionStore = defineStore("session", () => {
-  const session = ref<Session | null>(null);
-  const accessToken = ref<string | null>(null);
-  const direct = ref(false);
+  // At once, so that the router and the join screen already see it. Whether the session still is one is learnt from the first
+  // reaction: a refused one joins again, and "no such session" ends it.
+  const kept = readKept();
+  const session = ref<Session | null>(kept ? { id: kept.id, options: kept.options } : null);
+  const accessToken = ref<string | null>(kept?.token ?? null);
+  const direct = ref(kept?.direct ?? false);
+  /** Reactions tapped in this session. */
+  const sent = ref(kept?.sent ?? 0);
+  let expiresAt = kept?.expiresAt ?? 0;
   const notice = ref<Notice | null>(null);
   const latestDownload = ref<LatestDownload | null>(null);
   const isAuthenticated = computed(() => accessToken.value != null && session.value != null);
@@ -38,15 +52,38 @@ export const useSessionStore = defineStore("session", () => {
 
   setTokenGetter(() => accessToken.value);
 
+  function keep() {
+    const s = session.value;
+    const token = accessToken.value;
+    if (s && token) writeKept({ id: s.id, options: s.options, token, expiresAt, direct: direct.value, sent: sent.value });
+  }
+
+  /** `expires` is the token's lifetime in seconds. */
+  const until = (res: JoinResponse) => (Number(res.accessToken.expires) > 0 ? Date.now() + Number(res.accessToken.expires) * 1000 : 0);
+
+  /** Counts a tap, sent or not. */
+  function countTap() {
+    sent.value++;
+    keep();
+  }
+
   /** Takes over the answer of a join. `direct`: the person came by a link with the code in it. */
   function adopt(sessionId: string, res: JoinResponse, fromLink = false) {
+    if (session.value?.id !== sessionId) sent.value = 0;
     accessToken.value = res.accessToken.token;
     session.value = { id: sessionId, options: res.votingOptions, userId: res.userId };
     direct.value = fromLink;
+    expiresAt = until(res);
+    keep();
     notice.value = null;
+    lost = 0;
+    rejoinedAt = -Infinity;
   }
 
-  /** Joins a session, trying again while the failure may pass; shows a toast and returns false when it did not work. */
+  /**
+   * Joins a session, trying again for as long as the failure may pass and the caller has not given up. An answer that is no
+   * makes a toast and returns false.
+   */
   async function join(sessionId: string, fromLink = false, watch: JoinWatch = {}): Promise<boolean> {
     for (let tries = 0; ; tries++) {
       try {
@@ -57,62 +94,121 @@ export const useSessionStore = defineStore("session", () => {
       } catch (e) {
         if (watch.cancelled?.()) return false;
         const status = statusOf(e);
-        const wait = isPassing(status) ? JOIN_WAITS[tries] : undefined;
-        if (!wait) {
-          if (status === 429) toast.show("It's busy right now. Wait a minute, then try again.");
-          else if (status === 0) toast.show("We couldn't connect. Check your internet connection and try again.");
+        if (!isPassing(status)) {
+          if (status === 404) toast.show("We can't find that session. Check the code with your presenter.", "🔍");
           else toast.showError(e);
           return false;
         }
         watch.retrying?.(status, tries);
-        await sleep(waitMs(wait));
+        const wait = JOIN_WAITS[tries];
+        // Once something is being said, coming back online or looking at the page cuts the wait short.
+        if (wait && tries < QUIET_TRIES) await sleep(waitMs(wait));
+        else await new Promise<void>((resolve) => whenBack(resolve, wait));
         if (watch.cancelled?.()) return false;
       }
     }
   }
 
-  let waitingVotes = 0;
+  let votesInFlight = 0;
+  let lost = 0;
+  let lostSince = 0;
+  let told = false;
+  let rejoining: Promise<boolean> | null = null;
+  let rejoinedAt = -Infinity;
 
   /**
-   * Sends one vote; true when it was accepted. A lost connection or a fault is tried twice more without a word. A 401 or 403
-   * means the session is over for this token (the audience has no event stream, so this is how it finds out). A 429 is silent:
-   * the person is tapping fast, or everyone is at once.
+   * A new token for the session we are in, without a word: a venue's proxy or sign-in page can refuse a reaction too. Only
+   * "no such session" ends it. One at a time, and spaced; true when there is a new token.
+   */
+  function rejoin(current: Session): Promise<boolean> {
+    if (rejoining) return rejoining;
+    if (Date.now() - rejoinedAt < REJOIN_SPACING_MS) return Promise.resolve(false);
+    rejoinedAt = Date.now();
+    rejoining = api
+      .joinSession(current.id)
+      .then(
+        (res) => {
+          if (session.value !== current) return false;
+          accessToken.value = res.accessToken.token;
+          // The same object: reactions on their way still belong to it.
+          current.userId = res.userId;
+          current.options = res.votingOptions;
+          expiresAt = until(res);
+          keep();
+          return true;
+        },
+        (e) => {
+          if (statusOf(e) === 404 && session.value === current) end("ended");
+          return false;
+        },
+      )
+      .finally(() => (rejoining = null));
+    return rejoining;
+  }
+
+  /**
+   * Sends one vote in the background; true when it was accepted. The screen does not wait for this. A lost connection or a
+   * fault is tried twice more, a refused token once with a new one, and one lost reaction is never mentioned.
    */
   async function castVote(vote: string): Promise<boolean> {
     const current = session.value;
     if (!current) return false;
-    for (let tries = 0; ; tries++) {
+    if (votesInFlight >= (lost < LOST_BEFORE_TOLD ? MAX_VOTES_IN_FLIGHT : 1)) return false;
+    votesInFlight++;
+    try {
+      return await deliver(current, vote);
+    } finally {
+      votesInFlight--;
+    }
+  }
+
+  async function deliver(current: Session, vote: string): Promise<boolean> {
+    let resent = false;
+    for (let tries = 0; ; ) {
+      const used = accessToken.value;
       try {
         await api.submitVote(current.id, vote);
+        lost = 0;
         return true;
       } catch (e) {
         if (session.value !== current) return false;
         const status = statusOf(e);
+        // The person is tapping fast, or everyone is at once: not a loss to report, and sending again would add to it.
+        if (status === 429) return false;
         if (status === 401 || status === 403) {
-          end("ended");
-          return false;
+          const fresh = !resent && (accessToken.value !== used || (await rejoin(current)));
+          if (session.value !== current) return false;
+          if (!fresh) break;
+          resent = true;
+          continue;
         }
-        // Sent again only when the server cannot have counted it, or said it failed. Not after a timeout (it may have been counted,
-        // and the moment is over), and not when the server is busy (that would add to it).
-        const timedOut = e instanceof DOMException && e.name === "TimeoutError";
-        const wait = !timedOut && status !== 429 && isPassing(status) ? VOTE_WAITS[tries] : undefined;
-        if (!wait || waitingVotes >= MAX_WAITING_VOTES) {
-          if (status === 0 || status >= 500) toast.show("Your reaction didn't get through.");
-          else if (status !== 429) toast.showError(e);
-          return false;
-        }
-        waitingVotes++;
+        // Sent again only when the server cannot have counted it, or said it failed. Not after a timeout (it may have been
+        // counted, and the moment is over).
+        const timedOut = (e as Error).name === "TimeoutError";
+        const wait = !timedOut && isPassing(status) && lost < LOST_BEFORE_TOLD ? VOTE_WAITS[tries++] : undefined;
+        if (!wait) break;
         await sleep(waitMs(wait));
-        waitingVotes--;
         if (session.value !== current) return false;
       }
     }
+    if (++lost === 1) {
+      lostSince = Date.now();
+      told = false;
+    }
+    if (!told && lost >= LOST_BEFORE_TOLD && Date.now() - lostSince >= LOST_FOR_MS) {
+      told = true;
+      const offline = navigator.onLine === false;
+      toast.show(offline ? "You're offline, so reactions aren't getting through." : "Your reactions aren't getting through.", "📡");
+    }
+    return false;
   }
 
   /** Leaving is local only (no API call), as before. */
   function leave() {
     session.value = null;
     accessToken.value = null;
+    sent.value = 0;
+    dropKept();
   }
 
   /** Leaves and remembers why, so that the join screen of this code says so instead of joining again. */
@@ -131,5 +227,5 @@ export const useSessionStore = defineStore("session", () => {
     latestDownload.value = await api.getLatestDownload();
   }
 
-  return { session, accessToken, direct, notice, latestDownload, isAuthenticated, adopt, join, castVote, leave, end, clearNotice, fetchLatestDownload };
+  return { session, accessToken, sent, countTap, direct, notice, latestDownload, isAuthenticated, adopt, join, castVote, leave, end, clearNotice, fetchLatestDownload };
 });

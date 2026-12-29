@@ -8,6 +8,8 @@ import type { RequestContext } from "./request-context";
 
 /** Reactions recorded per session; the rest are only counted. */
 export const MAX_REACTIONS = 20_000;
+/** The counts are written at most this often while the presenter's stream is open (and when it closes), never for a vote. */
+const SAVE_COUNTS_MS = 60_000;
 
 interface Row {
   /** The session's distinct id in PostHog: random, not the session code. */
@@ -25,10 +27,13 @@ export class SessionAnalytics {
   /** null: a session from before this table existed. Nothing is recorded for it. */
   private row: Row | null | undefined;
   private isEnded = false;
-  // In memory only (a vote writes nothing): they start again if the object is restarted during a session.
+  // Counted in memory (a vote writes nothing) and saved now and then (`saveCounts`), so that a restart of the object during a
+  // session loses the last minute at most.
   private reactions = 0;
   private reactionsDropped = 0;
   private votesRefused = 0;
+  private saved = "0,0,0";
+  private savedAt = 0;
 
   constructor(
     private sql: SqlStorage,
@@ -42,6 +47,8 @@ export class SessionAnalytics {
       this.isEnded = false;
       this.row = undefined;
       this.reactions = this.reactionsDropped = this.votesRefused = 0;
+      this.saved = "0,0,0";
+      this.savedAt = 0;
       this.sql.exec("CREATE TABLE IF NOT EXISTS analytics (id TEXT, salt TEXT, created_at INTEGER, started_at INTEGER)");
       this.sql.exec(
         "INSERT INTO analytics (id, salt, created_at) VALUES (?, ?, ?)",
@@ -87,6 +94,8 @@ export class SessionAnalytics {
   /** A vote that was accepted. */
   reaction(audienceId: string, option: string): void {
     this.safely(() => {
+      // First: after a restart this brings back what was counted, which the limit goes by.
+      this.live();
       if (this.reactions >= MAX_REACTIONS) {
         this.reactionsDropped++;
         return;
@@ -99,6 +108,42 @@ export class SessionAnalytics {
   /** A vote that was refused for coming too fast. */
   refused(): void {
     this.votesRefused++;
+  }
+
+  /**
+   * One row, written only when the counts changed, and unless `now` at most once in SAVE_COUNTS_MS. In a table of its own:
+   * an older version of this class reads and writes `analytics` as before.
+   */
+  saveCounts(now = false): void {
+    this.safely(() => {
+      if (!now && Date.now() - this.savedAt < SAVE_COUNTS_MS) return;
+      if (!this.live()) return;
+      const counts = `${this.reactions},${this.reactionsDropped},${this.votesRefused}`;
+      if (counts === this.saved) return;
+      this.sql.exec("CREATE TABLE IF NOT EXISTS analytics_counts (one INTEGER PRIMARY KEY, reactions INTEGER, dropped INTEGER, refused INTEGER)");
+      this.sql.exec(
+        "INSERT OR REPLACE INTO analytics_counts VALUES (1, ?, ?, ?)",
+        this.reactions,
+        this.reactionsDropped,
+        this.votesRefused,
+      );
+      this.saved = counts;
+      this.savedAt = Date.now();
+    });
+  }
+
+  /** Once for an instance that finds counts from before it: they are added to what it has counted since. */
+  private restoreCounts(): void {
+    try {
+      const c = [...this.sql.exec("SELECT reactions, dropped, refused FROM analytics_counts")][0];
+      if (!c) return;
+      this.saved = `${c.reactions},${c.dropped},${c.refused}`;
+      this.reactions += c.reactions as number;
+      this.reactionsDropped += c.dropped as number;
+      this.votesRefused += c.refused as number;
+    } catch {
+      /* none saved */
+    }
   }
 
   /** Sends what is left, without anyone waiting for it. From here on nothing is recorded for this session. */
@@ -138,6 +183,7 @@ export class SessionAnalytics {
               startedAt: r.started_at as number | null,
             }
           : null;
+        if (this.row) this.restoreCounts();
       } catch {
         this.row = null;
       }

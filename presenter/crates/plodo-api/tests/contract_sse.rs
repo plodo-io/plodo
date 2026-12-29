@@ -216,7 +216,7 @@ async fn b14_terminate_before_delete_response() {
         .await
         .unwrap();
     step(&mut machine, Event::UserEnd { now: unix_now() });
-    assert_eq!(machine.phase(), Phase::Ending);
+    assert_eq!(machine.phase(), Phase::NoSession, "over at once");
 
     // The presenter's End: DELETE in flight while the stream is read. Record who finishes first.
     let seq = AtomicUsize::new(0);
@@ -240,7 +240,6 @@ async fn b14_terminate_before_delete_response() {
 
     // in the order observed
     step(&mut machine, Event::Terminate);
-    step(&mut machine, Event::EndOk);
     assert_eq!(machine.phase(), Phase::NoSession);
     assert!(machine.notice().is_none(), "own End is silent");
 
@@ -455,6 +454,6 @@ async fn sse_token_not_in_debug() {
 fn an_open_stream_times_out_by_default() {
     assert_eq!(
         StreamSettings::default().read_timeout,
-        Some(Duration::from_secs(50))
+        Some(Duration::from_secs(30))
     );
 }

@@ -24,7 +24,7 @@
       </button>
     </div>
     <p v-if="store.session.options.length === 0">There are no emoji to send in this session.</p>
-    <p class="react-sent" aria-hidden="true">{{ sent === 0 ? "" : sent === 1 ? "1 reaction sent 🙌" : `${sent} reactions sent 🙌` }}</p>
+    <p class="react-sent" aria-hidden="true">{{ store.sent === 0 ? "" : store.sent === 1 ? "1 reaction sent 🙌" : `${store.sent} reactions sent 🙌` }}</p>
     <p class="visually-hidden" role="status">{{ announcement }}</p>
     <div class="react-foot">
       <span>Session <span class="join-code">{{ sessionId }}</span></span>
@@ -90,7 +90,6 @@ function burst(opt: string) {
   setTimeout(() => (bursts.value = bursts.value.filter((b) => !ids.has(b.id))), 1050);
 }
 
-const sent = ref(0);
 const announcement = ref("");
 const lastVote = new Map<string, number>();
 let pressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -108,14 +107,11 @@ function vote(opt: string) {
   burst(opt);
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => (pressed.value = null), PRESS_MS);
-  void send(opt);
-}
-
-async function send(opt: string) {
-  if (!(await store.castVote(opt))) return;
-  sent.value++;
+  // Counted as sent at once; sending, and trying again, happen behind the screen.
+  store.countTap();
   // The number keeps a repeat of the same emoji from being silent to a screen reader.
-  announcement.value = `${labelFor(opt)} sent (${sent.value})`;
+  announcement.value = `${labelFor(opt)} sent (${store.sent})`;
+  void store.castVote(opt);
 }
 
 // The session is over for this person: the screen of the code says why.

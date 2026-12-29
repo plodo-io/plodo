@@ -5,6 +5,7 @@
 //!
 //! The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
 
+use crate::app::Recap;
 use crate::app::display::DisplayKey;
 use crate::app::telemetry::{SavedInstallId, Share};
 use crate::layout::Layout;
@@ -38,7 +39,52 @@ pub struct WindowPlacement {
     pub size: (u32, u32),
 }
 
-/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `glow`, `install`, `layout`, `pinned`, `session`, `share`, `talk`, `tour_seen`, `window`.
+/// A session the presenter ended, whose DELETE the server has not answered yet. The id and the expiry only: its token is in
+/// the credential store, under [`ending_account`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ending {
+    /// Server session id.
+    pub id: String,
+    /// When its token expires (Unix seconds): the server has closed the session by then.
+    pub expires: Option<i64>,
+}
+
+/// The credential store account of an ended session's token. Not the session id, which is the running session's account.
+pub fn ending_account(session_id: &str) -> String {
+    format!("end:{session_id}")
+}
+
+/// An ended session with its token, on its way to being saved or deleted. `Debug` does not show the token.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PendingEnd {
+    /// Server session id.
+    pub session_id: String,
+    token: String,
+}
+
+impl PendingEnd {
+    /// The session and its host token.
+    pub fn new(session_id: impl Into<String>, token: impl Into<String>) -> Self {
+        Self {
+            session_id: session_id.into(),
+            token: token.into(),
+        }
+    }
+
+    /// The raw token, for the credential store and the request only.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+}
+
+impl std::fmt::Debug for PendingEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PendingEnd({}, <redacted>)", self.session_id)
+    }
+}
+
+/// What is saved in the settings file. Keys: `celebrate`, `density`, `display`, `ending`, `glow`, `install`, `layout`, `pinned`, `recap`, `session`, `share`, `talk`, `tour_seen`, `window`.
 // OPEN: the plan says session options are `{id, count}`; `Session` stores `{emoji, count}`, so
 // that is what is written. No schema version, by design.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +111,12 @@ pub struct Prefs {
     /// The random ID of this installation, only beside a yes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install: Option<SavedInstallId>,
+    /// Ended sessions the server has not been told about yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ending: Vec<Ending>,
+    /// The talk that ended last, until it is closed or a new session starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recap: Option<Recap>,
     /// The running session (without its token).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session: Option<Session>,
@@ -90,6 +142,8 @@ impl Default for Prefs {
             tour_seen: false,
             share: Share::Unasked,
             install: None,
+            ending: Vec::new(),
+            recap: None,
             session: None,
             talk: None,
             window: None,
@@ -238,21 +292,32 @@ pub fn clear_session(prefs: &mut Prefs, store: &dyn CredentialStore) -> Result<(
     }
 }
 
-/// The saved session with its token, or nothing. If the prefs have a session but the store has
-/// no token for it (or is unavailable), the saved session is cleared. Expiry is not checked
+/// Why a saved session cannot be taken up again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lost {
+    /// The store has no token for it: it is gone for good.
+    Gone,
+    /// The store could not be read; another launch may manage.
+    Unreadable,
+}
+
+/// The saved session with its token, or `Ok(None)` when none is saved. If the prefs have a session but the store has
+/// no token for it (or is unavailable), it is taken out of `prefs` and the reason returned. Expiry is not checked
 /// here: the state machine does that at `Event::AppStart`.
 pub fn restore_session(
     prefs: &mut Prefs,
     store: &dyn CredentialStore,
-) -> Option<(Session, String)> {
-    let session = prefs.session.clone()?;
-    match store.get(&session.id) {
-        Ok(Some(token)) => Some((session, token)),
-        _ => {
-            prefs.session = None;
-            None
-        }
-    }
+) -> Result<Option<(Session, String)>, Lost> {
+    let Some(session) = prefs.session.clone() else {
+        return Ok(None);
+    };
+    let lost = match store.get(&session.id) {
+        Ok(Some(token)) => return Ok(Some((session, token))),
+        Ok(None) => Lost::Gone,
+        Err(_) => Lost::Unreadable,
+    };
+    prefs.session = None;
+    Err(lost)
 }
 
 #[cfg(test)]
@@ -381,6 +446,11 @@ mod persist_tests {
             layout: Layout::AllSides,
             glow: true,
             density: crate::throttle::Density::Calm,
+            ending: vec![Ending {
+                id: "OLD-ONE".into(),
+                expires: Some(5),
+            }],
+            recap: Some(Recap::default()),
             session: Some(session()),
             talk: None,
             window: Some(WindowPlacement {
@@ -398,10 +468,12 @@ mod persist_tests {
                 "celebrate",
                 "density",
                 "display",
+                "ending",
                 "glow",
                 "install",
                 "layout",
                 "pinned",
+                "recap",
                 "session",
                 "share",
                 "tour_seen",
@@ -445,7 +517,9 @@ mod persist_tests {
         let mut prefs = Prefs::default();
         save_session(&mut prefs, &FileStoreFake::new(&dir.0), &session(), &token).unwrap();
         let (mut prefs, _) = parse_prefs(&write_prefs(&prefs));
-        let (s, t) = restore_session(&mut prefs, &FileStoreFake::new(&dir.0)).unwrap();
+        let (s, t) = restore_session(&mut prefs, &FileStoreFake::new(&dir.0))
+            .unwrap()
+            .unwrap();
         assert_eq!(s, session());
         assert_eq!(s.options[0].count, 3);
         assert_eq!(t, token);
@@ -454,7 +528,7 @@ mod persist_tests {
         clear_session(&mut prefs, &store).unwrap();
         assert!(prefs.session.is_none());
         assert_eq!(store.get("sess-1").unwrap(), None);
-        assert!(restore_session(&mut prefs, &store).is_none());
+        assert_eq!(restore_session(&mut prefs, &store), Ok(None));
     }
 
     #[test]
@@ -464,7 +538,7 @@ mod persist_tests {
         let store = FileStoreFake::new(&dir.0);
         let mut prefs = Prefs::default();
         save_session(&mut prefs, &store, &session(), &jwt(now - 1)).unwrap();
-        let (session, token) = restore_session(&mut prefs, &store).unwrap();
+        let (session, token) = restore_session(&mut prefs, &store).unwrap().unwrap();
         let mut m = SessionMachine::new();
         step(
             &mut m,
@@ -490,7 +564,8 @@ mod persist_tests {
         .unwrap();
         let (mut prefs, _) = parse_prefs(&write_prefs(&prefs));
         assert!(prefs.session.is_some());
-        assert!(restore_session(&mut prefs, &MemoryStore::new()).is_none());
+        let gone = restore_session(&mut prefs, &MemoryStore::new());
+        assert_eq!(gone, Err(Lost::Gone));
         assert!(prefs.session.is_none(), "stale saved session is cleared");
     }
 
@@ -501,9 +576,10 @@ mod persist_tests {
         assert_eq!(r, Err(StoreError::Unavailable));
         assert!(prefs.session.is_none());
         prefs.session = Some(session());
-        assert!(restore_session(&mut prefs, &Unavailable).is_none());
+        let lost = restore_session(&mut prefs, &Unavailable);
+        assert_eq!(lost, Err(Lost::Unreadable));
         assert!(prefs.session.is_none());
         let none = restore_session(&mut Prefs::default(), &MemoryStore::new());
-        assert!(none.is_none());
+        assert_eq!(none, Ok(None));
     }
 }

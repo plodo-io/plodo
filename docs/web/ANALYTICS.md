@@ -27,8 +27,8 @@ person profile is made. A property with no accepted value is left out.
 | `session_create_refused` | Does an app version send something we refuse? | create answers 400 | `app_version`, `country` |
 | `session_started` | How many sessions are presented? How long after set-up? | the presenter's first stream | `seconds_since_created` |
 | `presenter_disconnected`, `session_reconnected` | Does the connection hold in real rooms? | the last stream drops; a later one opens | |
-| `join` | Audience size, devices, languages | a participant joins | `participant`, `country`, `device`, `os`, `browser`, `language` |
-| `join_failed` | Do people mistype or arrive too late? | join answers 404 | `country`, `device`; never the code |
+| `join` | Audience size, devices, languages | a participant joins (a silent join after a refused reaction counts again) | `participant`, `country`, `device`, `os`, `browser`, `language` |
+| `join_failed` | Do people mistype or arrive too late? | join answers 404 (also the page's silent join after a refused reaction, when the session is gone) | `country`, `device`; never the code |
 | `reaction` | Engagement, timing, which emojis | a vote is accepted | `participant`, `emoji` |
 | `session_ended` | How long are talks? How do they end? | a session that was started is ended by the host or expires | `reason` (`host`, `expired`), `duration_seconds`, `votes_refused` (too fast), `reactions_dropped` |
 | `$pageview` | Visitors, visits, sources, campaigns | the front, privacy or terms page is served | visitor properties, below |
@@ -135,14 +135,16 @@ A judgement, not legal advice. It covers what is recorded without consent, not t
 - For talk length use `reason = host`: a session nobody ends is recorded after 30 days as `expired`.
 
 **What is approximate or missing**
-- A reload is a new `participant`, so audience size overcounts people.
+- A reload keeps its `participant` (the tab keeps its token); a new tab, or a tab that was closed, is a new one, so audience
+  size still overcounts people.
 - A visitor is counted per day; people sharing an address and browser count once. PostHog's bot detection does not run in cookieless
   mode. Front-page visitors include audience. Time on page and bounce rate mean little: moving within the site does not reach us.
 - Old `/#/start` links (printed codes, older apps) arrive as the front page and are counted as a view of it, not as a join page load.
 - `video_played` is approximate. Clicks on GitHub's own pages are not seen.
-- A deploy or restart during a session resets the cap on recorded reactions (20,000 per session), lowers `votes_refused` and
-  `reactions_dropped`, loses up to 10 seconds of queued events, and can give a `session_reconnected` without a
-  `presenter_disconnected`. A batch that fails three times is dropped, and the number is logged.
+- A restart of the session object during a session loses up to a minute of `votes_refused`, `reactions_dropped` and of the
+  count the cap on recorded reactions (20,000 per session) goes by (they are saved once a minute while the presenter is connected,
+  and when the stream closes; what is counted with no presenter connected is saved at the next of those), loses up to 10 seconds
+  of queued events, and can give a `session_reconnected` without a `presenter_disconnected`. A batch that fails three times is dropped, and the number is logged.
 - Not possible without consent: whether a presenter comes back, how many presenters there are, and what happens only in the app.
 - The collector's run fails, and shows as failed in Cloudflare, when a query is refused, `requests` or `worker` is empty, a day or a
   count is not one, `DAYS` is not a whole number, or PostHog refuses the events or says it is over quota. What was right is still sent.

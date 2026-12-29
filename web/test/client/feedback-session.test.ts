@@ -3,7 +3,7 @@ import { mount } from "@vue/test-utils";
 import FeedbackSession from "../../src/client/components/FeedbackSession.vue";
 import Toast from "../../src/client/components/Toast.vue";
 import { useSessionStore } from "../../src/client/stores/session";
-import { useToast, DEFAULT_ERROR } from "../../src/client/composables/toast";
+import { useToast } from "../../src/client/composables/toast";
 import { mockFetch, setup, flush } from "./helpers";
 
 afterEach(() => {
@@ -51,50 +51,124 @@ describe("FeedbackSession", () => {
     expect(calls.map((x) => (x.body as { vote: string }).vote)).toEqual(["👍", "🎉", "👍"]);
   });
 
-  it("shows the problem title in a toast", async () => {
-    mockFetch(() => ({ status: 404, json: { type: "about:blank", title: "Session could not be found.", status: 404 } }));
+  const TOLD = "Your reactions aren't getting through.";
+
+  it("counts a tap as sent at once, before the answer", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     const { w } = await mountIt();
     await w.find("button.vote-button").trigger("click");
-    await flush();
-    expect(w.find(".notification.is-danger").text()).toContain("Session could not be found.");
+    expect(w.get(".react-sent").text()).toContain("1 reaction sent");
+    expect(w.get("[role=status].visually-hidden").text()).toBe("Thumbs up sent (1)");
   });
 
-  it("falls back to the generic message when there is no problem title", async () => {
-    mockFetch(() => ({ status: 400 }));
-    const { w } = await mountIt();
-    await w.find("button.vote-button").trigger("click");
-    await flush();
-    expect(useToast().state.message).toBe(DEFAULT_ERROR);
-    expect(w.find(".notification.is-danger").text()).toContain(DEFAULT_ERROR);
+  /** Taps the button of the store directly: the screen debounces, the store is what is looked at. */
+  const tap = async (store: ReturnType<typeof useSessionStore>, ms = 0) => {
+    void store.castVote("👍");
+    await vi.advanceTimersByTimeAsync(ms);
+  };
+  const timers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  it("says nothing until reactions have been lost for a long while, and then only once", async () => {
+    timers();
+    let status = 400;
+    mockFetch(() => ({ status, json: status === 204 ? undefined : { title: "Nope." } }));
+    const { store } = await mountIt();
+    await tap(store, 10);
+    await tap(store, 10);
+    expect(useToast().state.visible).toBe(false);
+    status = 204; // one that arrives starts the count again
+    await tap(store, 10);
+    status = 400;
+    await tap(store, 10);
+    await tap(store, 10);
+    await tap(store, 10);
+    expect(useToast().state.visible).toBe(false); // three in a row, but only for a moment
+    await vi.advanceTimersByTimeAsync(30_000);
+    await tap(store, 10);
+    expect(useToast().state.message).toBe(TOLD);
+    expect(useToast().state.mark).toBe("📡");
+    useToast().state.visible = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await tap(store, 10);
+    expect(useToast().state.visible).toBe(false);
   });
 
-  it("tries a reaction again when the failure may pass, and says so only when it stays", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      let status = 503;
-      const calls = mockFetch(() => ({ status }));
-      const { w } = await mountIt();
-      await w.find("button.vote-button").trigger("click");
-      await vi.advanceTimersByTimeAsync(100);
-      status = 204;
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(calls).toHaveLength(2);
-      expect(useToast().state.visible).toBe(false);
+  it("tries a reaction again when the failure may pass, but not when busy", async () => {
+    timers();
+    let status = 503;
+    const calls = mockFetch(() => ({ status }));
+    const { store } = await mountIt();
+    await tap(store, 100);
+    status = 204;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(calls).toHaveLength(2);
 
-      status = 500;
-      await w.findAll("button.vote-button")[1].trigger("click");
-      await vi.advanceTimersByTimeAsync(6_000);
-      expect(calls).toHaveLength(5);
-      expect(useToast().state.message).toBe("Your reaction didn't get through.");
+    status = 429;
+    for (let i = 0; i < 4; i++) await tap(store, 6_000);
+    expect(calls).toHaveLength(6);
+    expect(useToast().state.visible).toBe(false);
+  });
 
-      // Busy is not sent again: it would add to it.
-      status = 429;
-      await w.findAll("button.vote-button")[2].trigger("click");
-      await vi.advanceTimersByTimeAsync(6_000);
-      expect(calls).toHaveLength(6);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("drops reactions beyond those on their way, and sends one at a time once they keep failing", async () => {
+    timers();
+    const fetch = vi.fn((url: RequestInfo | URL) =>
+      String(url) === "/cfg.json" ? Promise.resolve(new Response("{}")) : new Promise<Response>(() => {}),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const { store } = await mountIt();
+    const votes = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/votes")).length;
+    for (let i = 0; i < 20; i++) await tap(store);
+    expect(votes()).toBe(6);
+    await vi.advanceTimersByTimeAsync(6_000); // all six time out
+    expect(useToast().state.visible).toBe(false);
+    for (let i = 0; i < 20; i++) await tap(store);
+    expect(votes()).toBe(7);
+  });
+
+  /** A vote answers `vote`; a join answers `join`. */
+  function refusing(vote: () => number, join: () => number) {
+    return mockFetch((c) =>
+      c.url.endsWith("/votes")
+        ? { status: c.headers.Authorization === "Bearer new" ? 204 : vote() }
+        : { status: join(), json: { votingOptions: ["👍"], userId: "u2", accessToken: { token: "new", type: "Bearer", expires: "" } } },
+    );
+  }
+  const paths = (calls: { url: string }[]) => calls.map((c) => c.url.split("/").pop());
+
+  it("joins again without a word when a reaction is refused, and sends it with the new token", async () => {
+    timers();
+    const calls = refusing(() => 401, () => 200);
+    const { store } = await mountIt();
+    const session = store.session;
+    void store.castVote("👍"); // two at once: one join for both
+    await tap(store, 10);
+    expect(paths(calls)).toEqual(["votes", "votes", "audience", "votes", "votes"]);
+    expect(store.accessToken).toBe("new");
+    expect(store.session).toBe(session);
+    expect(store.notice).toBeNull();
+    expect(useToast().state.visible).toBe(false);
+  });
+
+  it("keeps the session when joining again fails, and does not ask again for a while", async () => {
+    timers();
+    const calls = refusing(() => 403, () => 500);
+    const { store } = await mountIt();
+    await tap(store, 10);
+    await tap(store, 10);
+    expect(store.session?.id).toBe("ABC-DEF");
+    expect(store.accessToken).toBe("tok");
+    expect(paths(calls)).toEqual(["votes", "audience", "votes"]);
+    await tap(store, 31_000);
+    await tap(store, 10);
+    expect(paths(calls).filter((p) => p === "audience")).toHaveLength(2);
+  });
+
+  it("ends the session only when joining again finds none", async () => {
+    refusing(() => 401, () => 404);
+    const { store } = await mountIt();
+    await store.castVote("👍");
+    expect(store.session).toBeNull();
+    expect(store.notice).toEqual({ id: "ABC-DEF", kind: "ended" });
   });
 
   it("auto-hides the toast after 4 s", async () => {

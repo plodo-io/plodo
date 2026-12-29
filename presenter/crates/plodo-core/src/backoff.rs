@@ -1,4 +1,4 @@
-//! Reconnect backoff (plan B16): 1, 2, 4, 8, 16 s, stays at 16 (64 until 2026-12-28: too long in the middle of a talk), reset on open,
+//! Reconnect backoff (plan B16): 1, 2, 4, 8, 16 s, stays at 16 (64 until 2026-12-28: too long in the middle of a talk), reset when a stream proves alive,
 //! with +-10 % jitter from a caller-supplied number so the crate needs no RNG.
 
 /// Longest base delay in seconds.
@@ -41,7 +41,7 @@ impl Backoff {
         base * (0.9 + 0.2 * unit)
     }
 
-    /// Stream opened: back to 1 s (ApiService.js:139).
+    /// The stream proved alive: back to 1 s (ApiService.js:139).
     pub fn reset(&mut self) {
         self.next_secs = 1;
     }
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn b16_backoff_sequence() {
-        // ApiService.js:104-111, 139: 1,2,4..16, stays at 16, reset on open.
+        // ApiService.js:104-111, 139: 1,2,4..16, stays at 16; reset once a stream proves alive (not merely on open).
         let mut b = Backoff::new();
         let seq: Vec<u32> = (0..9).map(|_| b.next_base_secs()).collect();
         assert_eq!(seq, [1, 2, 4, 8, 16, 16, 16, 16, 16]);

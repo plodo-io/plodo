@@ -107,7 +107,7 @@ fn flush_once(done: &AtomicBool, flush: fn(), stop_net: fn()) {
 /// What quitting writes and sends, in this order: the settings matter more, and the sending can take a while.
 const QUIT_STEPS: &[(&str, fn())] = &[
     ("settings", crate::persist::flush),
-    ("usage", crate::net::flush_usage),
+    ("network", crate::net::finish),
 ];
 
 fn flush() {
@@ -127,8 +127,8 @@ pub fn quit(app: &AppHandle<State>) {
     app.quit();
 }
 
-/// How long "Connected again" stays: it comes by itself, so it needs longer to be seen than the answer to a press.
-const RECONNECTED_SECONDS: f64 = 4.0;
+/// How long a toast that comes by itself stays ("Connected again"): longer than the answer to a press.
+const NEWS_SECONDS: f64 = 4.0;
 
 /// How long "Code copied" stays.
 const COPY_NOTICE_SECONDS: f64 = 1.6;
@@ -148,7 +148,13 @@ fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     };
     let due = match COPY_NOTICE.with(Cell::get) {
         Some((seen, due)) if seen == n => due,
-        _ if what == plodo_core::app::Copied::ConnectedAgain => t + RECONNECTED_SECONDS,
+        _ if matches!(
+            what,
+            plodo_core::app::Copied::ConnectedAgain | plodo_core::app::Copied::SlowStart
+        ) =>
+        {
+            t + NEWS_SECONDS
+        }
         _ => t + COPY_NOTICE_SECONDS,
     };
     COPY_NOTICE.with(|c| c.set(Some((n, due))));
@@ -167,7 +173,8 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // The logo's glint runs with or without a session; it needs no state.
     plodo_ui::components::glint::poll(t, tx);
     let expired = expire_copy_notice(s, t, tx);
-    if s.session().is_none() {
+    // The tick also times a Start that is slow to be answered.
+    if s.session().is_none() && !s.is_starting() {
         LAST_SAMPLE.with(|l| l.set(None));
         tx.cancel_wake(SAMPLE_WAKE);
         return expired;
@@ -177,7 +184,12 @@ fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
         .map_or(t, |last| last + SAMPLE_INTERVAL);
     let ran = t >= due;
     let next = if ran {
+        let told = (s.alert().is_some(), s.copied());
         dispatch(s, Intent::Sample { t }, tx);
+        // An alert or a toast can come from a tick, which no input caused.
+        if (s.alert().is_some(), s.copied()) != told {
+            tx.animated();
+        }
         LAST_SAMPLE.with(|l| l.set(Some(t)));
         t + SAMPLE_INTERVAL
     } else {
@@ -633,7 +645,7 @@ mod tests {
     #[test]
     fn app_quit_saves_before_it_sends() {
         let names: Vec<_> = QUIT_STEPS.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, ["settings", "usage"]);
+        assert_eq!(names, ["settings", "network"]);
     }
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -774,6 +786,34 @@ mod tests {
 
     thread_local! {
         static TRACE: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+}
+
+#[cfg(test)]
+mod news_tests {
+    use plodo_core::emoji::PALETTE;
+
+    use super::*;
+
+    /// No input causes what a tick finds out, so Rune would not animate it by itself.
+    #[test]
+    fn an_alert_or_toast_from_a_tick_asks_to_be_animated() {
+        let mut s = State::new();
+        let choose = Intent::ChooseEmoji {
+            slot: 0,
+            id: PALETTE[0].id.to_string(),
+        };
+        plodo_core::app::apply(&mut s, choose);
+        plodo_core::app::apply(&mut s, Intent::Start);
+        let mut animated = Vec::new();
+        for half_second in 0..24 {
+            let mut tx = Tx::default();
+            poll(&mut s, f64::from(half_second) / 2.0, &mut tx);
+            if tx.requested().animated() {
+                animated.push(s.copied().map(|c| c.0));
+            }
+        }
+        assert_eq!(animated, [Some(plodo_core::app::Copied::SlowStart)]);
     }
 }
 

@@ -128,7 +128,12 @@ async function joinSession(request: Request, env: Env, ctx: ExecutionContext, se
   const miss = async () => {
     // Only the recording is limited. A correct code is answered whatever the misses, so refusing them would guard nothing, and a
     // hall with a dead link would be told "busy" instead of "no such session".
-    if ((await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) joinFailed(request, env, ctx);
+    try {
+      if ((await env.RL_JOIN_MISS.limit({ key: clientKey(request) })).success) joinFailed(request, env, ctx);
+    } catch (e) {
+      // The answer matters more than the record: the page ends a session on this 404.
+      console.error("RL_JOIN_MISS", e);
+    }
     return problem(404, SESSION_NOT_FOUND, `The session '${sessionId}' does not exist.`);
   };
   // Counted before the code is looked up: a limit that is only consulted on a miss still answers a correct guess. It is high because a whole hall can share one address.
@@ -153,7 +158,14 @@ async function castVote(request: Request, env: Env, sessionId: string): Promise<
   if (!parsed.ok) return validationProblem("vote", "The field Vote is invalid.");
   if (claims.session_id !== sessionId) return forbiddenForSession();
   // The session object limits each member too, but it has to be woken to say no; this stops a flood with one token before it.
-  if (!(await env.RL_VOTE.limit({ key: claims.audience_id })).success) return problem(429, "Too many votes. Slow down.");
+  // It fails open: a limiter that is broken must not lose reactions, and the object's own limit still holds.
+  let allowed = true;
+  try {
+    allowed = (await env.RL_VOTE.limit({ key: claims.audience_id })).success;
+  } catch (e) {
+    console.error("RL_VOTE", e);
+  }
+  if (!allowed) return problem(429, "Too many votes. Slow down.");
   const r = await stubFor(env, sessionId).vote(claims.audience_id, claims.epoch, parsed.value);
   switch (r) {
     case "ok":
@@ -250,9 +262,55 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (target !== "macos" && target !== "windows") return empty(404);
     return m === "GET" || m === "HEAD" ? goTo(target, request, env, ctx) : empty(405, { Allow: "GET, HEAD" });
   }
-  const res = await env.ASSETS.fetch(request);
+  const res = await siteFile(request, env);
+  // As good as a throw: the last resort below answers instead.
+  if (res.status >= 500) throw new Error(`assets answered ${res.status}`);
   pageLoad(request, path, env, ctx);
   return res;
+}
+
+const NOT_FOUND = () =>
+  new Response("Not found", {
+    status: 404,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
+
+/**
+ * A file of the site, or index.html for an address that is no file: the single page app's pages. A file of the build
+ * (`/assets/*`, hashed names) that is not there, such as an older or newer build's around a deploy, is a 404 that nothing
+ * keeps: `_headers` calls everything there immutable, so anything else would be kept as that file for a year.
+ */
+async function siteFile(request: Request, env: Env): Promise<Response> {
+  const res = await env.ASSETS.fetch(request);
+  // Only a GET or HEAD gets the app's page: a request with a body has used it up on the first look.
+  if (res.status !== 404 || (request.method !== "GET" && request.method !== "HEAD")) return res;
+  if (new URL(request.url).pathname.startsWith("/assets/")) return NOT_FOUND();
+  return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
+}
+
+/**
+ * The last resort for anything that is not the API: the static page, whatever else broke, and if even that fails a small
+ * page that loads itself again. Someone who scanned a QR code must never be shown a problem document.
+ */
+async function pageAnyway(request: Request, env: Env): Promise<Response> {
+  try {
+    const res = await siteFile(request, env);
+    if (res.status < 500) return res;
+  } catch (e) {
+    console.error("assets", e);
+  }
+  // Random, so that a hall does not come back in the same second.
+  const seconds = 45 + Math.floor(Math.random() * 45);
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="${seconds}"><title>plodo</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fbfcff}body{flex-direction:column;text-align:center;color:#3d4663;font:1.0625rem/1.6 system-ui,sans-serif}p{margin:0;padding:0 1rem}span{font-size:1.5rem;margin-right:.4rem}a{font-size:3rem;line-height:1;color:#0000cd;text-decoration:none;padding:1rem}@media (prefers-color-scheme:dark){body{background:#02022a;color:#cfd6f5}a{color:#c3d3ff}}</style><p role="status"><span aria-hidden="true">&#128584;</span>Give us a moment. This page tries again by itself.</p><a href="" aria-label="Reload">&#8635;</a></html>`;
+  return new Response(html, {
+    status: 503,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "retry-after": String(seconds),
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+    },
+  });
 }
 
 /** QA must stay out of search engines: all of it, not only the pages that carry the robots meta tag. */
@@ -272,7 +330,7 @@ const app = {
       res = await route(request, env, ctx);
     } catch (e) {
       console.error("unhandled", e);
-      res = problem(500, SERVER_ERROR);
+      res = isApi ? problem(500, SERVER_ERROR) : await pageAnyway(request, env);
     }
     if (!isApi) return res;
     if (url.pathname !== "/session-stream") res = withCors(res, request, env);

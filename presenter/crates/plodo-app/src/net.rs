@@ -7,14 +7,18 @@
 //!
 //! The sender of the usage events runs beside the driver on the same runtime (`usage.rs`); it is quiet until the presenter says yes.
 
-use std::sync::OnceLock;
+use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use plodo_api::config::Endpoints;
 use plodo_api::driver::{ApiTransport, Driver, DriverInput, EventSink, SystemEnvironment};
+use plodo_api::rest::Token;
 use plodo_api::telemetry::{EVERY, QUIT_LIMIT, Sender, Usage};
 use plodo_core::app::{AppEffect, Intent, State};
 use plodo_core::machine::{Event, NetCmd};
+use plodo_core::persist::PendingEnd;
 use rune::Tx;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
@@ -30,6 +34,8 @@ pub const THREAD_NAME: &str = "plodo-net";
 pub struct NetHandle {
     tx: UnboundedSender<DriverInput>,
     usage: Usage,
+    /// Disconnects when the thread has ended.
+    done: Option<Arc<Mutex<Receiver<()>>>>,
 }
 
 impl NetHandle {
@@ -38,6 +44,7 @@ impl NetHandle {
         Self {
             tx,
             usage: Usage::default(),
+            done: None,
         }
     }
 
@@ -51,30 +58,79 @@ impl NetHandle {
         self.tx.send(input).is_ok()
     }
 
+    /// Tries again to end sessions whose DELETE was not answered.
+    pub fn retry_ends(&self, ends: Vec<PendingEnd>) {
+        for end in ends {
+            self.send(DriverInput::RetryEnd {
+                token: Token::new(end.token()),
+                session_id: end.session_id,
+            });
+        }
+    }
+
     /// Asks the driver to stop (no wait). `false` when the thread is already gone.
     pub fn shutdown(&self) -> bool {
         self.send(DriverInput::Cmd(NetCmd::Shutdown))
     }
 
     /// Connects this thread's `dispatch` with the net thread: its network effects and the usage events. UI thread only.
-    pub fn connect(&self) {
-        register(Group::Network, self.handler());
+    pub fn connect(&self, answer: impl Fn(Event) + 'static) {
+        register(Group::Network, self.handler_answering(answer));
         usage::register(self.usage.clone());
     }
 
     /// The handler for `Group::Network`, to be registered on the UI thread.
     pub fn handler(&self) -> Handler {
+        self.handler_answering(|_| {})
+    }
+
+    /// The same; `answer` gets what the net thread would have said, when it is not there to take a request. It must not
+    /// call `dispatch` at once.
+    pub fn handler_answering(&self, answer: impl Fn(Event) + 'static) -> Handler {
         let me = self.clone();
-        make_handler(move |input| me.send(input))
+        make_handler(move |input| {
+            let answered = unsent(&input);
+            let sent = me.send(input);
+            if let (false, Some(event)) = (sent, answered) {
+                answer(event);
+            }
+            sent
+        })
+    }
+
+    /// For quitting: sends the usage events that wait and stops the thread, which first gives a DELETE under way a moment.
+    /// Returns after `limit` at the latest.
+    pub fn finish(&self, limit: Duration) {
+        let end = Instant::now() + limit;
+        self.usage.flush(limit);
+        self.shutdown();
+        if let Some(done) = &self.done {
+            let done = done.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = done.recv_timeout(end.saturating_duration_since(Instant::now()));
+        }
+    }
+}
+
+/// What answers a request that cannot be handed to the net thread, so that nothing waits for ever.
+fn unsent(input: &DriverInput) -> Option<Event> {
+    match input {
+        // A new session, or the stream of a restored one.
+        DriverInput::Cmd(NetCmd::CreateSession(_) | NetCmd::Connect) => Some(Event::NetUnavailable),
+        DriverInput::Cmd(NetCmd::CheckServer) => Some(Event::ServerChecked { reachable: false }),
+        _ => None,
     }
 }
 
 /// Forwards each driver event to the `deliver` function.
-struct Deliver<F>(F);
+struct Deliver<F, G>(F, G);
 
-impl<F: Fn(Event) + Send> EventSink for Deliver<F> {
+impl<F: Fn(Event) + Send, G: Fn(&str) + Send> EventSink for Deliver<F, G> {
     fn send(&mut self, event: Event) {
         (self.0)(event);
+    }
+
+    fn ended(&mut self, session_id: &str) {
+        (self.1)(session_id);
     }
 }
 
@@ -87,6 +143,16 @@ pub fn start(
     app_version: &str,
     deliver: impl Fn(Event) + Send + 'static,
 ) -> Result<NetHandle, String> {
+    start_keeping(endpoints, app_version, deliver, |_| {})
+}
+
+/// [`start`], with `ended` told (on the net thread) each session whose DELETE the server has answered.
+pub fn start_keeping(
+    endpoints: &Endpoints,
+    app_version: &str,
+    deliver: impl Fn(Event) + Send + 'static,
+    ended: impl Fn(&str) + Send + 'static,
+) -> Result<NetHandle, String> {
     let transport = ApiTransport::from_endpoints(endpoints, app_version)
         .map_err(|e| format!("could not build the HTTP clients: {e}"))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -97,16 +163,20 @@ pub fn start(
     let rest = transport.rest().clone();
     let usage = rest.usage().clone();
     let sender = Sender::new(rest, usage::about(), EVERY);
-    let driver = Driver::new(transport, Deliver(deliver), SystemEnvironment);
+    let driver = Driver::new(transport, Deliver(deliver, ended), SystemEnvironment);
+    let (stopped, done) = std::sync::mpsc::channel::<()>();
     let thread: std::io::Result<JoinHandle<()>> = std::thread::Builder::new()
         .name(THREAD_NAME.to_string())
         .spawn(move || {
+            // Dropped when the thread ends.
+            let _stopped = stopped;
             runtime.spawn(sender.run());
             // The sender ends with the driver.
             runtime.block_on(driver.run(rx));
         });
     thread.map_err(|e| format!("could not start the net thread: {e}"))?;
-    Ok(NetHandle { tx, usage })
+    let done = Some(Arc::new(Mutex::new(done)));
+    Ok(NetHandle { tx, usage, done })
 }
 
 /// The handler: effects to driver inputs. A restored session's id and token go first (D21, "Restore before
@@ -123,7 +193,7 @@ fn make_handler(send: impl Fn(DriverInput) -> bool + 'static) -> Handler {
                 {
                     let restore = DriverInput::Restore {
                         session_id: session.id.clone(),
-                        token: plodo_api::rest::Token::new(token.to_string()),
+                        token: Token::new(token.to_string()),
                     };
                     if send(restore) {
                         restored_id = Some(session.id.clone());
@@ -150,6 +220,13 @@ pub fn shutdown() {
     }
 }
 
+/// Hands the net thread the DELETEs that an earlier run did not get answered.
+pub(crate) fn retry_ends(ends: Vec<PendingEnd>) {
+    if let Some(h) = NET.get() {
+        h.retry_ends(ends);
+    }
+}
+
 /// Asks whether the server can be reached: at start, and whenever the window is opened. Nothing in a headless run.
 pub fn check_server() {
     if let Some(h) = NET.get() {
@@ -157,10 +234,13 @@ pub fn check_server() {
     }
 }
 
-/// Sends the usage events that still wait, for the app to call at quit: at once when there are none, else 2 seconds at most.
-pub fn flush_usage() {
+/// For the app to call at quit: sends what waits (usage events, a DELETE under way) and stops the thread, in 2 seconds at
+/// most; at once when nothing waits.
+pub fn finish() {
     if let Some(h) = NET.get() {
-        h.usage().flush(QUIT_LIMIT);
+        h.finish(QUIT_LIMIT);
+        // An end that was answered during those seconds is taken off the disk.
+        crate::persist::flush();
     }
 }
 
@@ -174,32 +254,33 @@ fn deliver_event(s: &mut State, event: Event, tx: &mut Tx) {
     }
 }
 
-/// Starts the net thread and registers its handler. Nothing in a headless run.
+/// Starts the net thread and registers its handler. Nothing in a headless run. Without a thread the app still opens, and a
+/// request is answered as failed.
 pub fn install(ctx: &Install) {
     if ctx.headless {
         return;
     }
-    let endpoints = match Endpoints::from_env() {
-        Ok(e) => e,
-        Err(e) => {
-            log::warn(&format!("no network: {e}"));
-            return;
-        }
-    };
     let app = ctx.app.clone();
     let deliver = move |event: Event| {
         app.update(move |s, tx| deliver_event(s, event, tx));
     };
-    let handle = match start(&endpoints, env!("CARGO_PKG_VERSION"), deliver) {
-        Ok(h) => h,
-        Err(e) => {
-            log::warn(&format!("no network: {e}"));
-            return;
-        }
-    };
+    let started = Endpoints::from_env()
+        .map_err(|e| e.to_string())
+        .and_then(|endpoints| {
+            start_keeping(
+                &endpoints,
+                env!("CARGO_PKG_VERSION"),
+                deliver.clone(),
+                crate::persist::settle_end,
+            )
+        });
+    let handle = started.unwrap_or_else(|e| {
+        log::warn(&format!("no network: {e}"));
+        NetHandle::from_sender(unbounded_channel().0)
+    });
     let _ = NET.set(handle.clone());
     // The registry is thread-local: register on the UI thread. The restore is started later (app.rs, INSTALLERS).
-    ctx.app.update(move |_, _| handle.connect());
+    ctx.app.update(move |_, _| handle.connect(deliver));
     check_server();
 }
 
@@ -229,6 +310,8 @@ mod tests {
         };
         let restored = Restored {
             talk: None,
+            session_lost: None,
+            recap: None,
             celebrate: false,
             pinned: false,
             layout: plodo_core::layout::Layout::default(),
@@ -281,6 +364,30 @@ mod tests {
     }
 
     #[test]
+    fn net_without_a_thread_start_is_answered_as_failed() {
+        let (tx, rx) = unbounded_channel::<DriverInput>();
+        drop(rx);
+        let answers: std::rc::Rc<std::cell::RefCell<Vec<Event>>> = Default::default();
+        let got = answers.clone();
+        register(
+            Group::Network,
+            NetHandle::from_sender(tx).handler_answering(move |e| got.borrow_mut().push(e)),
+        );
+        let mut state = State::new();
+        let mut ui_tx = Tx::default();
+        let id = plodo_core::emoji::PALETTE[0].id.to_string();
+        dispatch(&mut state, Intent::ChooseEmoji { slot: 0, id }, &mut ui_tx);
+        dispatch(&mut state, Intent::Start, &mut ui_tx);
+        assert!(state.is_starting());
+        let answered: Vec<Event> = answers.borrow_mut().drain(..).collect();
+        for e in answered {
+            dispatch(&mut state, Intent::Session(e), &mut ui_tx);
+        }
+        assert!(!state.is_starting(), "not stuck on Starting");
+        assert!(state.alert().is_some());
+    }
+
+    #[test]
     fn a_toast_from_the_network_asks_to_be_animated() {
         let mut s = State::new();
         let e = &plodo_core::emoji::PALETTE[0];
@@ -302,7 +409,14 @@ mod tests {
         assert!(!tx.requested().animated(), "no toast, nothing to animate");
         let mut tx = Tx::default();
         deliver_event(&mut s, Event::StreamEnded { jitter: 0.5 }, &mut tx);
+        assert_eq!(s.alert(), None, "not yet: it may be back in a moment");
+        for t in 0..12 {
+            apply(&mut s, Intent::Sample { t: f64::from(t) });
+        }
         assert_eq!(s.alert(), Some("Connection lost"));
+        let mut tx = Tx::default();
+        deliver_event(&mut s, Event::StreamOpened, &mut tx);
+        assert_eq!(s.alert(), None);
         assert!(tx.requested().animated());
     }
 }

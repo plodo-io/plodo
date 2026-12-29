@@ -75,14 +75,20 @@ Rules:
   no box, and an edge glow. Red glow (`danger`) means something went wrong; otherwise the glow takes the emoji's colour.
   - **Alert: needs the presenter.** At the top of the screen, pushing the content down (never over it), with a glow at the
     left and right edges three times its height, and a quiet × to put it away. It stays until dismissed or until its cause
-    is gone (a session that cannot be created or ended, has expired or was closed; a lost connection). One at a time.
+    is gone (a session that cannot be created, has expired, was closed or cannot be brought back; a connection that was lost or
+    never came up; a part of the app that could not be restarted). A loss that mends itself within a few seconds is not said.
+    One at a time.
   - **Toast: passes by itself.** In the footer, with a glow along the bottom edge; nothing to press, moves nothing. For the
-    answer to a press (copied, thanks: 1.6 s) and for good news that comes by itself (connected again: 4 s).
+    answer to a press (copied, thanks: 1.6 s), for good news that comes by itself (connected again: 4 s) and for a wait that
+    needs no action (a session that is slow to start).
   - Anything that may take the presenter a moment to notice is an alert, not a toast. No glow with reduced motion or
     transparency; the words stay. A change that no input caused asks to be animated (`tx.animated()`).
+- **Trouble is silent when it mends itself** (owner): show the result at once and let the network catch up; say something only
+  when the person needs to know or act, warmly and without blame. The site says it the same way: one emoji, a few words, no box.
 - **The connection dot** (footer): solid green when ready or connected, a grey ring while starting or connecting, a red ring
   with a reconnect button when offline or reconnecting. Shape as well as colour carries it; the words are its tooltip and
-  accessible name, never a visible label.
+  accessible name, never a visible label. A lost connection shows only after ten
+  seconds: a blip changes nothing on screen (owner).
 - **The screen follows the moment**: before anyone reacts it is the invitation (large code and QR); during the talk the numbers
   lead and the invitation shrinks to a strip; after it, a recap.
 - **Data**: the number is the hero. One blue: the peak at full strength, the other bars softened, nothing as a hairline stub.

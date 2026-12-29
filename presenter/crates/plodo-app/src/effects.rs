@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use plodo_core::app::{AppEffect, Copied, Intent, State, apply};
 use rune::Tx;
@@ -19,7 +20,7 @@ pub enum Group {
     Network,
     /// `Overlay`.
     Overlay,
-    /// `SavePrefs`, `SaveSession`.
+    /// `SavePrefs`, `SaveSession`, `RememberEnd`.
     Saving,
 }
 
@@ -64,7 +65,9 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
             Some(Group::Network)
         }
         AppEffect::Overlay(_) => Some(Group::Overlay),
-        AppEffect::SavePrefs | AppEffect::SaveSession => Some(Group::Saving),
+        AppEffect::SavePrefs | AppEffect::SaveSession | AppEffect::RememberEnd(_) => {
+            Some(Group::Saving)
+        }
         AppEffect::CopyText(_)
         | AppEffect::CopyJoinQr(_)
         | AppEffect::OpenUrl(_)
@@ -153,7 +156,9 @@ fn run_handler(group: Group, effect: &AppEffect, s: &State, tx: &mut Tx) {
         });
         return;
     };
-    handler(effect, s, tx);
+    // A handler that panics loses this effect only: it is put back, and the effects after it are still carried out. The
+    // panic hook has logged it by then.
+    let _ = catch_unwind(AssertUnwindSafe(|| handler(effect, s, tx)));
     REGISTRY.with(|r| {
         let mut r = r.borrow_mut();
         let slot = r.slot(group);
@@ -253,6 +258,28 @@ mod tests {
         dispatch(&mut s, Intent::SetCelebrate(true), &mut Tx::default());
         assert!(first.borrow().is_empty());
         assert!(!second.borrow().is_empty());
+    }
+
+    #[test]
+    fn effects_a_panicking_handler_is_kept_and_the_other_effects_still_happen() {
+        let mut s = fresh();
+        let calls: Seen = Rc::default();
+        let saved: Seen = Rc::default();
+        let seen = calls.clone();
+        register(
+            Group::Overlay,
+            Box::new(move |e, _, _| {
+                seen.borrow_mut().push(e.clone());
+                panic!("boom in a handler");
+            }),
+        );
+        register(Group::Saving, recorder(&saved));
+        let mut tx = Tx::default();
+        dispatch(&mut s, Intent::SetCelebrate(false), &mut tx);
+        dispatch(&mut s, Intent::SetCelebrate(true), &mut tx);
+        assert!(calls.borrow().len() >= 2, "the handler is still there");
+        assert_eq!(saved.borrow().len(), 2, "what came after the panic ran");
+        assert_eq!(unhandled_count(), 0);
     }
 
     #[test]

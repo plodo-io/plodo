@@ -1027,6 +1027,11 @@ video {
   width: 100%;
 }
 
+.join-card .say,
+.join-stage .say {
+  margin-top: 0.75rem;
+}
+
 .join-card .code-input {
   font-size: clamp(1.8rem, 9vw, 2.6rem);
   letter-spacing: 0.12em;
@@ -1300,66 +1305,42 @@ video {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 1.5rem;
-  display: flex;
-  justify-content: center;
-  padding: 0 1rem;
+  bottom: 0;
   z-index: 1000;
   pointer-events: none;
 }
 
-.notification {
-  position: relative;
-  pointer-events: auto;
-  max-width: 32rem;
-  padding: 0.9rem 3rem 0.9rem 1.25rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--glass-border);
-  background: var(--glass-strong);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-edge);
-  font-weight: 600;
+/* no box: the page's own colour under the words, and a glow along the bottom edge (docs/DESIGN.md) */
+.toast {
+  margin: 0;
+  padding: 1rem 1rem calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  background: var(--page);
+  box-shadow: inset 0 -16px 18px -16px var(--bad);
 }
 
-.notification.is-danger {
-  /* the red is in the border only: mixed into the dark blue panel it turned purple */
-  border-color: color-mix(in srgb, var(--bad) 70%, transparent);
-  background: var(--glass-strong);
-  color: var(--ink);
+/* a message: an emoji that pops in like a reaction and a few words */
+.say {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  text-align: center;
 }
 
-.notification .delete {
-  position: absolute;
-  right: 0.6rem;
-  top: 50%;
-  width: 2rem;
-  height: 2rem;
-  transform: translateY(-50%);
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  cursor: pointer;
+.pop {
+  animation: arrive 320ms cubic-bezier(0.2, 1.4, 0.4, 1) backwards;
 }
 
-.notification .delete::before,
-.notification .delete::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0.8rem;
-  height: 2px;
-  background: var(--ink);
-  border-radius: 2px;
+@media (prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce) {
+  .toast {
+    box-shadow: none;
+  }
 }
 
-.notification .delete::before {
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-
-.notification .delete::after {
-  transform: translate(-50%, -50%) rotate(-45deg);
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
 }
 
 /* ---- app shell ------------------------------------------------------------------------------------------------ */
@@ -1385,8 +1366,6 @@ video {
   left: 0.75rem;
 }
 
-.connect-why {
-  margin-top: 0.75rem;
-  color: var(--muted);
-  font-size: 0.95rem;
+.try-now {
+  color: var(--accent);
 }

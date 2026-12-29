@@ -16,7 +16,7 @@ use plodo_app::{CONTENT, build_app};
 use plodo_core::app::{AppEffect, DisplayInfo, Intent, OverlayCmd, Route, State};
 use plodo_core::emoji::PALETTE;
 use plodo_core::layout::Layout;
-use plodo_core::machine::{Event, NOTICE_END_FAILED, NetCmd, Phase, Pill};
+use plodo_core::machine::{Event, NetCmd, Phase, Pill};
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 /// A host token whose `exp` is year 2100 (as in `plodo-app/src/scenes.rs`).
@@ -358,11 +358,10 @@ fn flow_session_with_fake_net() {
     );
     assert_eq!(saves(&fakes), 3);
     assert!(!has(&rt, "session-select-list"), "choosing closes the list");
-    // End with an ok answer leads to Setup with empty slots.
+    // End leads to Setup with empty slots, without waiting for the server.
     click(&mut rt, "session-end");
-    assert_eq!(net_cmds(&fakes).last(), Some(&NetCmd::EndSession));
-    assert_eq!(rt.state.machine.phase(), Phase::Ending);
-    answer(&mut rt, Event::EndOk);
+    assert!(net_cmds(&fakes).contains(&NetCmd::EndSession));
+    assert_eq!(rt.state.machine.phase(), Phase::NoSession);
     assert_eq!(rt.state.route, Route::Setup);
     // The talk had reactions: its recap comes first.
     assert!(has(&rt, "recap"));
@@ -375,31 +374,19 @@ fn flow_session_with_fake_net() {
 }
 
 #[test]
-fn flow_end_outcomes() {
-    // End fails: the session stays and a notice shows that Dismiss removes.
+fn flow_a_failed_end_is_never_shown_and_the_next_session_starts_at_once() {
     let (mut rt, fakes) = app();
     live_session(&mut rt, 1);
-    assert!(!has(&rt, "notice-text"));
     click(&mut rt, "session-end");
-    assert_eq!(net_cmds(&fakes).last(), Some(&NetCmd::EndSession));
+    assert!(net_cmds(&fakes).contains(&NetCmd::EndSession));
+    assert_eq!(rt.state.route, Route::Setup);
+    assert!(has(&rt, "setup"));
+    live_session(&mut rt, 1);
     answer(&mut rt, Event::EndFailed { status: Some(500) });
     assert_eq!(rt.state.route, Route::Session);
-    assert!(rt.state.session().is_some(), "the session stays");
-    assert_eq!(
-        text_of(&rt, "notice-text").as_deref(),
-        Some(NOTICE_END_FAILED)
-    );
-    click(&mut rt, "notice-dismiss");
+    assert!(rt.state.session().is_some(), "the new one is left alone");
     assert!(!has(&rt, "notice-text"));
-    assert!(rt.state.notice().is_none());
-    // End answered 401: the session is gone, back to Setup, no notice.
-    click(&mut rt, "session-end");
-    answer(&mut rt, Event::EndFailed { status: Some(401) });
-    assert_eq!(rt.state.route, Route::Setup);
-    assert!(rt.state.session().is_none());
-    assert!(has(&rt, "setup"));
-    assert!(!has(&rt, "notice-text"));
-    assert_eq!(rt.state.pill(), Pill::Ready);
+    assert!(rt.state.alert().is_none());
 }
 
 #[test]
@@ -415,8 +402,16 @@ fn flow_reconnect() {
     // Connected: there is nothing to reconnect, so there is no button.
     assert_eq!(rt.state.pill(), Pill::Connected);
     assert!(!has(&rt, "pill-reconnect"));
-    // The stream drops: the pill counts down and the button appears.
+    // A blip is not shown at all.
     answer(&mut rt, Event::StreamEnded { jitter: 0.5 });
+    assert_eq!(rt.state.pill(), Pill::Connected);
+    assert!(!has(&rt, "pill-reconnect"));
+    assert!(!rt.state.machine.votes_may_be_missing());
+    // Still away after a while: the pill counts down and the button appears.
+    for half_second in 0..24 {
+        let t = 1000.0 + f64::from(half_second) / 2.0;
+        feed(&mut rt, Intent::Sample { t });
+    }
     assert!(matches!(rt.state.pill(), Pill::Reconnecting { .. }));
     assert!(status(&rt).starts_with("Reconnecting"), "{}", status(&rt));
     assert!(has(&rt, "pill-reconnect"), "the Reconnect button is there");
@@ -426,9 +421,7 @@ fn flow_reconnect() {
     answer(&mut rt, Event::StreamOpened);
     assert_eq!(rt.state.pill(), Pill::Connected);
     assert!(!has(&rt, "pill-reconnect"), "connected again: it goes");
-    // The presenter is told, and can put away the warning about the gap.
-    assert!(texts(&rt).iter().any(|t| t == "Connected again"));
-    assert!(rt.state.machine.votes_may_be_missing());
+    // The warning about the gap can be put away.
     click(&mut rt, "session-missing");
     assert!(!rt.state.machine.votes_may_be_missing());
     assert!(!has(&rt, "session-missing"));
@@ -535,8 +528,7 @@ fn flow_keyboard_only() {
     // End: Tab to End, Enter; the net answers.
     tab_to(&mut rt, "session-end");
     press(&mut rt, Key::Enter);
-    assert_eq!(net_cmds(&fakes).last(), Some(&NetCmd::EndSession));
-    answer(&mut rt, Event::EndOk);
+    assert!(net_cmds(&fakes).contains(&NetCmd::EndSession));
     assert_eq!(rt.state.route, Route::Setup);
     assert_eq!(chosen(&rt), 0);
 }

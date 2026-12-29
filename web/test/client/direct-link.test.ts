@@ -101,8 +101,8 @@ describe("join link /start/<code>", () => {
     }
   });
 
-  it("keeps trying by itself when the server is busy, and stops after a while", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  it("keeps trying by itself when the server is busy, at a calm pace after a while", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
       let status = 429;
       const calls = mockFetch(() => ({ status }));
@@ -112,20 +112,131 @@ describe("join link /start/<code>", () => {
       expect(joins(calls)).toHaveLength(1);
       await tick(12_000);
       expect(title(wrapper)).toBe("Hang on a moment");
-      expect(wrapper.text()).toContain("We'll keep trying.");
       for (let i = 0; i < 20; i++) await tick(15_000);
-      expect(joins(calls)).toHaveLength(6);
-      expect(wrapper.text()).toContain("Wait a minute, then try again.");
-      expect(wrapper.text()).not.toContain("keep trying");
+      const soon = joins(calls).length;
+      expect(soon).toBeGreaterThanOrEqual(7);
+      expect(wrapper.text()).toContain("We'll keep trying.");
+      for (let i = 0; i < 40; i++) await tick(15_000); // ten minutes more: one try every one to two minutes
+      expect(joins(calls).length - soon).toBeGreaterThanOrEqual(5);
+      expect(joins(calls).length - soon).toBeLessThanOrEqual(10);
 
-      // Asking again starts over, and a different answer ends the retries.
+      // Asking again starts over, and "no such session" ends the retries.
       status = 404;
-      await button(wrapper, "Try again").trigger("click");
-      await tick(60_000);
+      const asked = joins(calls).length + 1;
+      await button(wrapper, "Try now").trigger("click");
+      await tick(600_000);
       expect(title(wrapper)).toBe("We can't find that session");
-      expect(joins(calls)).toHaveLength(7);
+      expect(joins(calls)).toHaveLength(asked);
       wrapper.unmount();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says a slow join is still being tried, and tries again when asked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const fetch = vi.fn((url: RequestInfo | URL) =>
+        String(url) === "/cfg.json" ? Promise.resolve(new Response("{}")) : new Promise<Response>(() => {}),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const { wrapper } = await openWithFakeTimers("/start/ABC-DEF");
+      await tick(4_000);
+      expect(wrapper.text()).not.toContain("Still trying.");
+      await tick(1_500);
+      expect(wrapper.text()).toContain("This is taking a moment. Still trying.");
+      const before = fetch.mock.calls.length;
+      await button(wrapper, "Try now").trigger("click");
+      await tick();
+      expect(fetch.mock.calls.length).toBe(before + 1);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["Give us a moment", "Something's up on our end.", 503, true],
+    ["We couldn't connect", "We can't get through just now.", 403, true],
+    ["You're offline", "We'll get you in once you're back.", 0, false],
+  ])("says %s, and does not blame the person", async (heading, text, status, onLine) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(onLine);
+    try {
+      mockFetch(() => (status ? { status } : ({ status: 500 } as const)));
+      if (!status) vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))));
+      const { wrapper } = await openWithFakeTimers("/start/ABC-DEF");
+      await tick(12_000);
+      expect(title(wrapper)).toBe(heading);
+      if (onLine) expect(wrapper.text()).toContain(text);
+      else expect(wrapper.get(".join-card p").text()).toBe(text);
+      wrapper.unmount();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it("gets in soon after the phone comes back online, in the middle of the quick tries", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    vi.spyOn(Math, "random").mockReturnValue(0.999); // the longest waits
+    try {
+      vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("offline"))));
+      const { wrapper, router } = await openWithFakeTimers("/start/ABC-DEF");
+      for (const ms of [3_000, 8_000, 20_000]) await tick(ms); // now 40 s to the next try
+      expect(title(wrapper)).toBe("You're offline");
+      onLine.mockReturnValue(true);
+      mockFetch(() => ({ json: JOINED }));
+      window.dispatchEvent(new Event("online"));
+      await tick(6_000);
+      for (let i = 0; i < 6; i++) await tick();
+      expect(router.currentRoute.value.fullPath).toBe("/session/ABC-DEF");
+      wrapper.unmount();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["the phone comes back online", window, "online"],
+    ["the page is looked at", document, "visibilitychange"],
+  ])("gets in by itself when %s, after the quick tries ran out", async (_when, target, event) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.spyOn(Math, "random").mockReturnValue(0.999); // the longest waits
+    try {
+      let status = 500;
+      mockFetch(() => (status === 200 ? { json: JOINED } : { status }));
+      const { wrapper, router } = await openWithFakeTimers("/start/ABC-DEF");
+      for (const ms of [3_000, 8_000, 20_000, 40_000, 60_000]) await tick(ms); // the last quick try
+      status = 200;
+      target.dispatchEvent(new Event(event));
+      await tick(6_000); // far sooner than the calm pace
+      for (let i = 0; i < 6; i++) await tick();
+      expect(router.currentRoute.value.fullPath).toBe("/session/ABC-DEF");
+      wrapper.unmount();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks nothing while the page is hidden", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      const calls = mockFetch(() => ({ status: 500 }));
+      const { wrapper } = await openWithFakeTimers("/start/ABC-DEF");
+      for (let i = 0; i < 60; i++) await tick(15_000);
+      expect(joins(calls)).toHaveLength(3);
+      state.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await tick(2_000);
+      expect(joins(calls)).toHaveLength(4);
+      wrapper.unmount();
+    } finally {
+      state.mockRestore();
       vi.useRealTimers();
     }
   });
@@ -139,7 +250,7 @@ describe("join link /start/<code>", () => {
     expect(wrapper.text()).toContain("We'll keep trying.");
     vi.useRealTimers();
     mockFetch(() => ({ json: JOINED }));
-    await button(wrapper, "Try again").trigger("click");
+    await button(wrapper, "Try now").trigger("click");
     await settle();
     expect(router.currentRoute.value.name).toBe("Session");
   });
@@ -152,9 +263,11 @@ describe("join link /start/<code>", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("says the session has ended when a vote is refused", async () => {
-    mockFetch((c) => (c.url.endsWith("/votes") ? { status: 401 } : { json: JOINED }));
+  it("says the session has ended when a vote is refused and joining again finds none", async () => {
+    let gone = false;
+    mockFetch((c) => (c.url.endsWith("/votes") ? { status: 401 } : gone ? { status: 404 } : { json: JOINED }));
     const { wrapper, router, store } = await open("/start/ABC-DEF");
+    gone = true;
     await wrapper.get("button.vote-button").trigger("click");
     await settle();
     expect(router.currentRoute.value.fullPath).toBe("/start/ABC-DEF");
@@ -163,7 +276,7 @@ describe("join link /start/<code>", () => {
     expect(wrapper.find("nav[aria-label='Main']").exists()).toBe(false);
   });
 
-  it("counts accepted reactions, and stays quiet about tapping too fast", async () => {
+  it("counts reactions, and stays quiet about tapping too fast", async () => {
     let status = 200;
     mockFetch((c) => (c.url.endsWith("/votes") ? { status, json: { title: "Too many votes. Slow down." } } : { json: JOINED }));
     const { wrapper } = await open("/start/ABC-DEF");
@@ -173,7 +286,7 @@ describe("join link /start/<code>", () => {
     status = 429;
     await b.trigger("click");
     await settle();
-    expect(wrapper.get(".react-sent").text()).toContain("1 reaction sent");
+    expect(wrapper.get(".react-sent").text()).toContain("2 reactions sent");
     expect(wrapper.find(".notification").exists()).toBe(false);
   });
 

@@ -19,7 +19,7 @@ use plodo_core::throttle::{Density, Sampler, Throttle, late_frames};
 use plodo_ui::overlay::{Celebration, poll as fly, view};
 use rune::{
     App, Display, DisplayTarget, KeyPolicy, OverlayCapabilities, OverlayHandle, OverlayInput,
-    OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, OverlaySupport, Tx,
+    OverlayLevel, OverlayOptions, OverlayPlacement, OverlaySpec, OverlaySupport, Tx, el,
 };
 use rune::{FrameOutcome, time::Instant};
 
@@ -76,6 +76,7 @@ fn spec_with_log(log: Option<Arc<Mutex<FrameLog>>>) -> OverlaySpec<Celebration> 
         })
         .poll(poll)
         .scenes(crate::scenes::OVERLAY_SCENES);
+    let spec = survive_panics(spec);
     match log {
         Some(log) => spec.on_frame_encoded(move |ev| {
             if ev.outcome() == FrameOutcome::Drawn {
@@ -86,6 +87,25 @@ fn spec_with_log(log: Option<Arc<Mutex<FrameLog>>>) -> OverlaySpec<Celebration> 
         }),
         None => spec,
     }
+}
+
+/// A panic in the overlay must neither end the app nor put Rune's "Reload" screen over the slides: what is in flight is
+/// dropped, nothing is drawn in that frame, and the next reaction is drawn again. A panic that comes straight back leaves
+/// the overlay empty. (The app's own panic hook does not reach overlays.)
+fn survive_panics(mut spec: OverlaySpec<Celebration>) -> OverlaySpec<Celebration> {
+    spec.runtime.recover_panics = true;
+    spec.runtime.panic_fallback = Some(Rc::new(|_, _, _| el()));
+    spec.runtime.on_panic = Some(Rc::new(|c: &mut Celebration, report, tx: &mut Tx| {
+        log::error(&format!(
+            "recovered a panic in the overlay: {}",
+            report.message()
+        ));
+        c.clear();
+        if !report.is_repeat() {
+            tx.recover_panic();
+        }
+    }));
+    spec
 }
 
 /// Times of the frames the overlay drew lately, for the adaptive throttle.
@@ -139,6 +159,15 @@ impl FrameLog {
     }
 }
 
+/// Runs `tick` after every `pause`, for ever. A tick that panics is skipped: this thread must not end, or the idle
+/// overlay stays up and the limit on reactions stands still.
+fn every(pause: std::time::Duration, mut tick: impl FnMut()) -> ! {
+    loop {
+        std::thread::sleep(pause);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut tick));
+    }
+}
+
 /// Once a second: reads the frames of the last second, feeds the throttle and gives its limit to the sampler. The
 /// overlay cannot cap its frame rate, so under load fewer reactions are picked for the screen (P3).
 fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>) {
@@ -148,8 +177,7 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
             let mut throttle = Throttle::new(60, DEFAULT_CAP);
             // The frames of the launch are uneven: start as after a pause.
             throttle.observe(0, 0);
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(1));
+            every(std::time::Duration::from_secs(1), move || {
                 let (frames, late) = log
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -169,7 +197,7 @@ fn start_throttle(handle: OverlayHandle<Celebration>, log: Arc<Mutex<FrameLog>>)
                 if limit != before {
                     sampler().set_limit(limit);
                 }
-            }
+            });
         })
         .ok();
 }
@@ -510,6 +538,22 @@ mod tests {
     use crate::app::build_app;
 
     #[test]
+    fn the_throttle_thread_outlives_a_panicking_tick() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut n = 0;
+            every(std::time::Duration::from_millis(1), move || {
+                n += 1;
+                let _ = tx.send(n);
+                assert!(n != 1, "boom in a tick");
+            });
+        });
+        let wait = std::time::Duration::from_secs(5);
+        assert_eq!(rx.recv_timeout(wait), Ok(1));
+        assert_eq!(rx.recv_timeout(wait), Ok(2));
+    }
+
+    #[test]
     fn tooling_time_is_the_frame_over_the_fps() {
         let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(fps_of(&args(&["plodo", "--trace", "t"])), 60.0);
@@ -809,6 +853,8 @@ mod tests {
             r.fake.calls.borrow_mut().clear();
             let list = infos(&r.displays.borrow());
             let restore = Intent::Restore(plodo_core::app::Restored {
+                session_lost: None,
+                recap: None,
                 tour_seen: true,
                 share: plodo_core::app::Share::No,
                 install: None,
@@ -897,5 +943,41 @@ mod tests {
         assert_eq!(o.placement, Some(OverlayPlacement::FullScreen));
         assert!(!o.exclude_from_capture);
         assert_eq!(spec.name, NAME);
+    }
+
+    #[test]
+    fn a_panic_in_the_overlay_leaves_it_empty_and_usable() {
+        use std::sync::atomic::AtomicBool;
+
+        use rune::{App, AppSpec, Env};
+
+        static BROKEN: AtomicBool = AtomicBool::new(false);
+        fn flaky(c: &Celebration, cx: &mut rune::Cx<Celebration>) -> rune::El {
+            assert!(!BROKEN.swap(false, Ordering::SeqCst), "boom");
+            view(c, cx)
+        }
+        let size = (400.0, 300.0);
+        let app = AppSpec::new(
+            "overlay-panic",
+            size,
+            || Celebration::new((400.0, 300.0), 7),
+            flaky,
+        );
+        let mut rt = App::new(app).headless_runtime(size, Env::new(true, 1.0));
+        rt.configure(spec().runtime);
+        rt.frame(0.0);
+        BROKEN.store(true, Ordering::SeqCst);
+        rt.update(|c, tx| {
+            c.spawn(PALETTE[0].id, tx);
+        });
+        rt.frame(0.1);
+        rt.frame(0.1);
+        rt.update(|c, tx| {
+            assert_eq!(c.len(), 0, "what was in flight is dropped");
+            assert!(c.spawn(PALETTE[0].id, tx));
+        });
+        rt.frame(0.1);
+        rt.update(|c, _| assert_eq!(c.len(), 1));
+        assert!(!BROKEN.load(Ordering::SeqCst), "the view did panic");
     }
 }

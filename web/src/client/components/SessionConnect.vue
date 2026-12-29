@@ -19,7 +19,12 @@
       <span class="icon"><Icon name="play" /></span>
       <span aria-live="polite">{{ !busy ? "Join" : retrying ? "Still trying…" : "Joining…" }}</span>
     </button>
-    <p v-if="why" class="connect-why" role="status">{{ why }}</p>
+    <div role="status">
+      <template v-if="waiting">
+        <Say v-bind="WAITING[waiting]" />
+        <button type="button" class="quiet-button try-now" @click="tryNow">Try now</button>
+      </template>
+    </div>
   </div>
 </template>
 
@@ -27,19 +32,25 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Icon from "./Icon.vue";
+import Say from "./Say.vue";
 import { CODE_LENGTH, formatCode } from "../lib/code";
 import { QUIET_TRIES } from "../lib/retry";
+import { SLOW_MS, WAITING, troubleOf, type Trouble } from "../lib/trouble";
 import { useSessionStore } from "../stores/session";
 
 const props = defineProps<{ id?: string }>();
 const code = ref(formatCode(props.id ?? ""));
 const busy = ref(false);
 const retrying = ref(false);
-/** Why it is taking long, once the quiet tries are over. */
-const why = ref("");
+/** What is said once a join is slow, or the quiet tries are over. */
+const waiting = ref<keyof typeof WAITING | "">("");
+let slowTimer: ReturnType<typeof setTimeout> | undefined;
 // Only the latest attempt counts. Leaving the screen or changing the code gives up the one on its way, at once.
 let attempt = 0;
-onBeforeUnmount(() => attempt++);
+onBeforeUnmount(() => {
+  attempt++;
+  clearTimeout(slowTimer);
+});
 const ready = computed(() => code.value.length === CODE_LENGTH);
 const store = useSessionStore();
 const router = useRouter();
@@ -49,7 +60,8 @@ watch(() => props.id, (id) => (code.value = formatCode(id ?? "")));
 watch(code, () => {
   attempt++;
   busy.value = retrying.value = false;
-  why.value = "";
+  waiting.value = "";
+  clearTimeout(slowTimer);
 });
 
 function onInput(e: Event) {
@@ -62,7 +74,10 @@ async function joinSession() {
   if (!ready.value || busy.value) return;
   busy.value = true;
   retrying.value = false;
-  why.value = "";
+  waiting.value = "";
+  let trouble: Trouble | undefined;
+  clearTimeout(slowTimer);
+  slowTimer = setTimeout(() => (waiting.value = trouble ?? "slow"), SLOW_MS);
   const id = code.value;
   const mine = ++attempt;
   try {
@@ -71,7 +86,8 @@ async function joinSession() {
     const watching = {
       retrying: (status: number, tries: number) => {
         retrying.value = true;
-        if (tries >= QUIET_TRIES) why.value = status === 429 ? "It's busy right now. We'll keep trying." : "Check your internet connection. We'll keep trying.";
+        trouble = troubleOf(status);
+        if (tries >= QUIET_TRIES || waiting.value) waiting.value = trouble;
       },
       cancelled: () => mine !== attempt,
     };
@@ -81,8 +97,16 @@ async function joinSession() {
   } finally {
     if (mine === attempt) {
       busy.value = false;
-      why.value = "";
+      waiting.value = "";
+      clearTimeout(slowTimer);
     }
   }
+}
+
+/** Gives up the try that is waiting and starts over. */
+function tryNow() {
+  attempt++;
+  busy.value = false;
+  void joinSession();
 }
 </script>
