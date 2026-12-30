@@ -22,6 +22,11 @@
     <div v-else class="download-status glass">
       Finding the latest version on <strong><a href="https://github.com/plodo-io/plodo/releases">GitHub</a></strong>…
     </div>
+    <!-- Our own tap (github.com/plodo-io/homebrew-tap): it needs nothing from the request above. -->
+    <p v-if="onMac" class="fine-print brew">
+      or <code>{{ brew }}</code>
+      <button type="button" aria-live="polite" @click="copy">{{ copied ? "Copied" : "Copy" }}</button>
+    </p>
   </div>
 </template>
 
@@ -35,6 +40,21 @@ const failed = ref(false);
 
 // The visitor's own system first.
 const onWindows = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
+// An iPad's Safari calls itself a Macintosh; a Mac has no touch screen.
+const onMac = typeof navigator !== "undefined" && /Macintosh/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1);
+
+const brew = "brew install plodo-io/tap/plodo";
+const copied = ref(false);
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(brew);
+  } catch {
+    return; // Refused or not there: the command is on the screen to select.
+  }
+  copied.value = true;
+  setTimeout(() => (copied.value = false), 1600);
+}
 const downloads = computed(() => {
   if (!store.latestDownload) return [];
   // The Worker redirects to the release's file (and counts the click).
@@ -51,3 +71,23 @@ onMounted(async () => {
   }
 });
 </script>
+
+<style scoped>
+.brew code {
+  padding: 0;
+  background: none;
+  font-family: var(--font-mono);
+  color: var(--ink);
+  user-select: all;
+}
+.brew button {
+  margin-left: 0.35rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+</style>
