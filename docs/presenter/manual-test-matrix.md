@@ -76,7 +76,7 @@ Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS buil
 
 - **M-23 Sleep and wake:** put the machine to sleep during a session and wake it. Pass: within a few seconds of waking the app reconnects to the session.
 - **M-24 Network drop:** drop the network for 30 s, then restore it. Pass: nothing changes for about ten seconds, then the dot says reconnecting and the "Connection lost" alert comes, then it recovers with "Connected again"; "votes may be missing" is shown. A drop of a few seconds raises no alert and no "votes may be missing".
-- **M-25 Restart:** quit and restart the app during an active session. Pass: the session resumes with its counts and timeline. Then end it, quit and start again: the recap is still there until *New session*.
+- **M-25 Restart:** quit and restart the app during an active session. Pass: the session resumes with its counts and timeline. Then end it, quit and start again: the recap is still there until *Done*.
 - **M-26 Silent period:** stay silent for 10 minutes mid-session, then send a vote. Pass: the vote arrives.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |
@@ -115,7 +115,7 @@ Notes for any fail or n/a cell: write the check ID, the machine and the reason h
 ## Sharing, layout and window
 
 - **M-33 Copy:** use *Copy code* and *Copy QR*, and paste into a slide. Pass: the code and a readable QR picture are pasted.
-- **M-34 Recap:** after a talk, use *Copy summary* and paste it. Pass: totals and moments match the recap.
+- **M-34 Recap:** after a talk, move the pointer over the card, press its share button and paste into a slide and an image editor. Pass: a flat 1080 × 1350 picture with transparent rounded corners, matching the card; *Picture copied* is shown.
 - **M-35 Layouts:** in Settings try each reaction layout, with *Edge glow* off and on. Pass: reactions stay in the chosen band and leave the slide readable; the choice survives a restart.
 - **M-36 Screen names:** with an external display, open the screen list. Pass: each screen has its name, the primary first.
 - **M-37 Stay on top (macOS only):** pin the window over a full-screen slideshow, then unpin. Pass: the window stays visible under the overlay; unpinned it behaves as before.
@@ -125,7 +125,7 @@ Notes for any fail or n/a cell: write the check ID, the machine and the reason h
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |
 |---|---|---|---|---|---|---|---|
 | M-33 | Copy code and QR | | | | | | |
-| M-34 | Recap and summary | | | | | | |
+| M-34 | Recap and its picture | | | | | | |
 | M-35 | Layouts and edge glow | | | | | | |
 | M-36 | Screen names | | | | | | |
 | M-37 | Stay on top | n/a | n/a | n/a | n/a | | |

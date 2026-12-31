@@ -12,8 +12,8 @@ use rune::{Color, El, Icon, el, icon as rune_icon};
 /// Logo viewBox, width over height: 363.58 x 119.34.
 pub const LOGO_ASPECT: f32 = 363.58 / 119.34;
 
-/// The icons of the app: Font Awesome 5 Free (CC-BY 4.0; see THIRD_PARTY_NOTICES.md), except the thumbtack, which is
-/// plodo's own drawing.
+/// The icons of the app: Font Awesome 5 Free (CC-BY 4.0; see THIRD_PARTY_NOTICES.md), except the thumbtack and the share
+/// mark, which are plodo's own drawings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icons {
     Bullhorn,
@@ -31,11 +31,12 @@ pub enum Icons {
     Heart,
     Qrcode,
     Thumbtack,
+    Share,
 }
 
 impl Icons {
-    /// All 15 icons, in the order of the plan's component table.
-    pub const ALL: [Icons; 15] = [
+    /// All 16 icons, in the order of the plan's component table.
+    pub const ALL: [Icons; 16] = [
         Icons::Bullhorn,
         Icons::Cog,
         Icons::Play,
@@ -51,6 +52,7 @@ impl Icons {
         Icons::Heart,
         Icons::Qrcode,
         Icons::Thumbtack,
+        Icons::Share,
     ];
 
     /// The icon's name as Font Awesome spells it.
@@ -71,6 +73,7 @@ impl Icons {
             Icons::Heart => "heart",
             Icons::Qrcode => "qrcode",
             Icons::Thumbtack => "thumbtack",
+            Icons::Share => "share",
         }
     }
 
@@ -91,6 +94,7 @@ impl Icons {
             Icons::Heart => &HEART,
             Icons::Qrcode => &QRCODE,
             Icons::Thumbtack => &THUMBTACK,
+            Icons::Share => &SHARE,
         }
     }
 }
@@ -109,6 +113,10 @@ pub fn tray_mark(size_px: f32, colour: Color) -> El {
 static THUMBTACK: Icon = Icon::svg(
     "plodo-thumbtack",
     r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M7 2h10v2h-2v6l3 3v2h-5v6l-1 3-1-3v-6H6v-2l3-3V4H7z"/></svg>"##,
+);
+static SHARE: Icon = Icon::svg(
+    "plodo-share",
+    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3M7.5 7.5L12 3l4.5 4.5M8 11H6a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-2"/></svg>"##,
 );
 static BULLHORN: Icon = Icon::svg(
     "fa-bullhorn",

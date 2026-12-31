@@ -9,10 +9,12 @@ use plodo_core::machine::Pill;
 use plodo_core::stats::RateHistory;
 use plodo_core::throttle::Density;
 use plodo_core::timeline::clock;
-use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
+use rune::{Cx, El, Haptic, LiveRegion, Transition, Tx, col, el, row, text};
 
+use super::motion::{hopping, number, part};
 use super::{Dispatch, display_select, go};
 use crate::components::emoji::emoji;
+use crate::components::feel;
 use crate::components::icon::{Icons, icon};
 use crate::components::list::{card, grouped, list_row};
 use crate::components::qr::qr_card;
@@ -64,6 +66,14 @@ pub(crate) fn picture(id: &str, size: f32) -> El {
         .a11y_hidden()
 }
 
+/// A reaction of this session, which travels to where the next screen has it.
+pub(crate) fn face(key: String, id: &str, size: f32) -> El {
+    el().key(key)
+        .matched(format!("face-{id}"))
+        .a11y_hidden()
+        .child(picture(id, size))
+}
+
 /// A pressable thing with a name and a tooltip.
 fn press(
     base: El,
@@ -84,7 +94,7 @@ fn press(
 
 /// A small tinted button with a word in it.
 fn chip(label: &str) -> El {
-    row()
+    feel::filled(row())
         .px(rem(0.75))
         .py(rem(0.35))
         .radius(T.radius.control)
@@ -99,7 +109,7 @@ fn chip(label: &str) -> El {
 }
 
 fn square(i: Icons) -> El {
-    el().size(30.0, 30.0)
+    feel::filled(el().size(30.0, 30.0))
         .items_center()
         .justify_center()
         .radius(T.radius.control)
@@ -115,8 +125,10 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
         .items_center()
         .child(muted(format!("Join at {}", s.site_name()), Role::Body))
         .child(press(
-            el().px(rem(0.5)).radius(T.radius.control).child(
+            feel::quiet(el().px(rem(0.5)).radius(T.radius.control)).child(
                 text(id.to_string())
+                    .key("join-code")
+                    .matched("join-code")
                     .font(fonts::style(Role::Code))
                     .color(T.colors.text_strong.color())
                     .nowrap()
@@ -127,7 +139,10 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
             st::SESSION_COPY_TOOLTIP,
             go(dispatch, Intent::CopySessionId),
         ))
-        .child(el().pt(rem(0.5)).child(qr_card(url, QR_BIG, 8.0)))
+        .child(
+            el().pt(rem(0.5))
+                .child(qr_card(url, QR_BIG, 8.0).key("join-qr").matched("join-qr")),
+        )
         .child(
             row()
                 .gap(rem(0.5))
@@ -154,18 +169,17 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
                     go(dispatch, Intent::OpenJoinPage),
                 )),
         );
-    if s.pill() == Pill::Connected {
-        let mut picks = row().gap(rem(0.75)).pt(rem(0.5));
-        for e in ids {
-            picks = picks.child(picture(e, 24.0));
-        }
-        c = c
-            .child(
-                el().pt(rem(1.0))
-                    .child(muted(st::SESSION_WAITING, Role::Body)),
-            )
-            .child(picks);
+    let mut picks = row().gap(rem(0.75)).pt(rem(0.5));
+    for (i, e) in ids.iter().enumerate() {
+        picks = picks.child(face(format!("session-pick{i}"), e, 24.0));
     }
+    // The words wait for the connection; their room and the reactions do not, so that nothing moves and the picked ones
+    // have somewhere to travel to.
+    let mut words = col().pt(rem(1.0)).h(rem(1.0) + rem(1.5)).items_center();
+    if s.pill() == Pill::Connected {
+        words = words.child(muted(st::SESSION_WAITING, Role::Body));
+    }
+    c = c.child(words).child(picks);
     if s.machine.votes_may_be_missing() {
         c = c.child(el().pt(rem(1.0)).child(missing(dispatch)));
     }
@@ -175,7 +189,7 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
 /// The warning after a gap in the stream; a press puts it away.
 fn missing(dispatch: Dispatch) -> El {
     press(
-        row().child(
+        feel::quiet(row()).child(
             text(format!("{} \u{00D7}", st::VOTES_MAY_BE_MISSING))
                 .font(fonts::style(Role::Tag))
                 .color(T.colors.danger_text.color())
@@ -197,11 +211,13 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
             .items_center()
             .gap(rem(0.5))
             .child(press(
-                col()
+                feel::quiet(col())
                     .radius(T.radius.control)
                     .child(muted(format!("Join at {}", s.site_name()), Role::Tag))
                     .child(
                         text(id.to_string())
+                            .key("join-code")
+                            .matched("join-code")
                             .font(fonts::style(Role::CodeSmall))
                             .color(T.colors.text_strong.color())
                             .nowrap()
@@ -228,7 +244,11 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
                 go(dispatch, Intent::OpenJoinPage),
             ))
             .child(press(
-                el().radius(6.0).child(qr_card(url, QR_SMALL, 3.0)),
+                feel::filled(el()).radius(6.0).child(
+                    qr_card(url, QR_SMALL, 3.0)
+                        .key("join-qr")
+                        .matched("join-qr"),
+                ),
                 "session-group-qr",
                 "Copy QR code for the join page".into(),
                 st::SESSION_QR_TOOLTIP,
@@ -255,12 +275,16 @@ fn hero(s: &State) -> El {
             row()
                 .items_center()
                 .gap(rem(0.6))
-                .child(
-                    text(format_count(last))
-                        .font(fonts::style(Role::Hero))
-                        .color(T.colors.text_strong.color())
-                        .nowrap(),
-                )
+                .child(number(
+                    "session-pace-number",
+                    format_count(last),
+                    "session-pace",
+                    |t| {
+                        t.font(fonts::style(Role::Hero))
+                            .color(T.colors.text_strong.color())
+                            .nowrap()
+                    },
+                ))
                 .child(muted(words, Role::Body)),
         );
     if let Some(before) = before.filter(|&b| b > 0 && b != last) {
@@ -286,7 +310,7 @@ fn hero(s: &State) -> El {
 }
 
 /// The bars of one lane, all lanes on one scale; the tallest of this lane stands out.
-fn bars(values: &[u32], max: u32) -> El {
+fn bars(lane: usize, values: &[u32], max: u32) -> El {
     let top = values.iter().copied().max().unwrap_or(0);
     let mut r = row()
         .grow(1.0)
@@ -294,7 +318,7 @@ fn bars(values: &[u32], max: u32) -> El {
         .items_end()
         .gap(BAR_GAP)
         .a11y_hidden();
-    for &v in values {
+    for (j, &v) in values.iter().enumerate() {
         let h = if v == 0 {
             2.0
         } else {
@@ -305,7 +329,13 @@ fn bars(values: &[u32], max: u32) -> El {
         } else {
             T.colors.secondary.color()
         };
-        let mut bar = el().grow(1.0).h(h).radius(2.0).fill(colour);
+        // Keyed, so that it grows from what it was.
+        let mut bar = el()
+            .key(format!("session-bar{lane}-{j}"))
+            .grow(1.0)
+            .h(h)
+            .radius(2.0)
+            .fill(colour);
         if v != 0 && v != top {
             bar = bar.layer_opacity(0.55);
         }
@@ -331,6 +361,9 @@ fn density(s: &State, dispatch: Dispatch) -> El {
         },
         move |state: &mut State, to: usize, tx: &mut Tx| {
             if let Some(d) = Density::ALL.get(to) {
+                if *d != state.density {
+                    tx.haptic(Haptic::Selection);
+                }
                 dispatch(state, Intent::SetDensity(*d), tx);
             }
         },
@@ -384,7 +417,7 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let end = st::SESSION_END;
     c.child(
         row().w_full().justify_center().pt(rem(0.5)).child(press(
-            row()
+            feel::quiet(row())
                 .px(rem(1.0))
                 .py(rem(0.4))
                 .radius(T.radius.control)
@@ -406,7 +439,7 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
 }
 
 /// The session screen. Without a session it shows nothing (the route follows the state).
-pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> El {
     let (Some(session), Some(url)) = (s.session(), s.join_url()) else {
         return col().key("session").w_full();
     };
@@ -415,7 +448,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let mut c = col().key("session").w_full().gap(T.space.card_gap);
 
     if quiet {
-        c = c.child(invitation(s, &session.id, &url, &ids, dispatch));
+        c = c
+            .child(invitation(s, &session.id, &url, &ids, dispatch).transition(Transition::none()));
     } else {
         let t = &s.timeline;
         let empty = RateHistory::new();
@@ -444,17 +478,23 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                         name_of(&opt.emoji),
                         opt.count
                     ))
-                    .child(picture(&opt.emoji, 28.0))
-                    .child(bars(values, max))
-                    .child(
-                        row().w(total_w).justify_end().child(
-                            text(format_count(opt.count))
-                                .key(format!("session-total{i}"))
-                                .font(fonts::style(Role::Title5))
+                    .child(hopping(
+                        face(format!("session-face{i}"), &opt.emoji, 28.0),
+                        i,
+                        opt.count,
+                        s.clock(),
+                    ))
+                    .child(bars(i, values, max))
+                    .child(row().w(total_w).justify_end().child(number(
+                        &format!("session-total{i}"),
+                        format_count(opt.count),
+                        &format!("session-total{i}"),
+                        |t| {
+                            t.font(fonts::style(Role::Title5))
                                 .color(T.colors.text_strong.color())
-                                .nowrap(),
-                        ),
-                    ),
+                                .nowrap()
+                        },
+                    ))),
             );
         }
         // The axis, with the warning about lost votes in it, so that nothing moves when it appears.
@@ -471,10 +511,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             axis.child(muted("Now", Role::Tag).a11y_hidden())
                 .pr(total_w + rem(0.6)),
         );
+        // As the first reaction comes, the room arrives under the strip.
         c = c
             .child(strip(s, &session.id, &url, dispatch))
-            .child(hero(s))
-            .child(lanes);
+            .child(part(hero(s), 0, first))
+            .child(part(lanes, 1, first));
         if let Some(m) = t.moment(None) {
             let emoji_id = ids.get(m.option).cloned().unwrap_or_default();
             c = c.child(
@@ -508,5 +549,6 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             );
         }
     }
-    c.child(controls(s, cx, dispatch))
+    // Keyed, so that they stay the same controls when what is above them changes.
+    c.child(controls(s, cx, dispatch).key("session-controls"))
 }

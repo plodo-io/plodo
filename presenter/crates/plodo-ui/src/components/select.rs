@@ -5,9 +5,12 @@
 
 use std::rc::Rc;
 
-use rune::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, col, row, text};
+use rune::{
+    Align, El, HasPopup, Key, KeyEvent, Side, Spring, SpringPair, Transition, Tx, col, row, text,
+};
 
 use super::dropdown::focus_ring;
+use super::feel;
 use super::glass;
 use super::icon::SELECT_ARROW_BOX;
 use crate::fonts::{self, Role};
@@ -111,7 +114,7 @@ pub fn select_with<S: 'static>(
             PLACEHOLDER.color()
         })
         .a11y_hidden();
-    let trigger = row()
+    let trigger = feel::filled(row())
         .key(trigger_key.clone())
         .role("combobox")
         .label(name)
@@ -180,7 +183,15 @@ fn list<S: 'static>(
         .anchored(trigger_key, Side::Bottom, Align::End, GAP)
         .focus_group()
         .focus_return(trigger_key)
-        .modal_tx(true, on_close);
+        .modal_tx(true, on_close)
+        .transition(
+            Transition::scale(0.94)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(
+                    Spring::new(0.3, 0.2),
+                    Spring::new(0.2, 0.0),
+                )),
+        );
     menu = glass::popover(menu, T.radius.popover, glass::reduced_now());
     let start = chosen.filter(|i| *i < labels.len()).unwrap_or(0);
     for (i, l) in labels.iter().enumerate() {

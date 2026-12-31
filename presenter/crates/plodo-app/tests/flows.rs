@@ -13,7 +13,7 @@ use plodo_api::config::Endpoints;
 use plodo_app::effects::{Group, dispatch, register};
 use plodo_app::net;
 use plodo_app::{CONTENT, build_app};
-use plodo_core::app::{AppEffect, DisplayInfo, Intent, OverlayCmd, Route, State};
+use plodo_core::app::{AppEffect, Copied, DisplayInfo, Intent, OverlayCmd, Route, State};
 use plodo_core::emoji::PALETTE;
 use plodo_core::layout::Layout;
 use plodo_core::machine::{Event, NetCmd, Phase, Pill};
@@ -645,9 +645,22 @@ fn flow_against_the_stub() {
     });
     assert!(has(&rt, "recap"), "the talk had reactions");
     assert_eq!(rt.state.pill(), Pill::Ready);
-    click(&mut rt, "recap-copy");
-    let summary = rt.take_copy_request().expect("the summary as text");
-    assert!(summary.starts_with("plodo: 3 reactions"), "{}", &*summary);
+    /// Width, height and first pixel of each picture.
+    type Pictures = Rc<RefCell<Vec<(u32, u32, [u8; 4])>>>;
+    let copied = Pictures::default();
+    let sink = copied.clone();
+    plodo_app::qr::set_sink(Some(Box::new(move |p| {
+        let corner = [p.rgba[0], p.rgba[1], p.rgba[2], p.rgba[3]];
+        sink.borrow_mut().push((p.width, p.height, corner));
+    })));
+    click(&mut rt, "recap-share");
+    pump(&mut rt, "the card on the clipboard", &|rt| {
+        matches!(rt.state.copied(), Some((Copied::RecapPicture, _)))
+    });
+    plodo_app::qr::set_sink(None);
+    let (width, height, corner) = copied.borrow()[0];
+    assert_eq!((width, height), (1080, 1350), "a 4:5 post");
+    assert_eq!(corner[3], 0, "rounded, as on screen");
     click(&mut rt, "recap-new");
     assert!(has(&rt, "setup"));
     handle.shutdown();

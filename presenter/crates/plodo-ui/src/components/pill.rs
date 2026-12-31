@@ -5,6 +5,7 @@ use plodo_core::app::strings;
 use plodo_core::machine::Pill;
 use rune::{El, Tx, el, row};
 
+use super::feel;
 use crate::fonts::{self, Role};
 use crate::theme::T;
 
@@ -33,7 +34,11 @@ pub fn status_pill<S: 'static>(
     on_reconnect: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let style = fonts::style(Role::Tag);
-    let mark = el().size(DOT, DOT).radius(DOT / 2.0);
+    // Keyed, so that it changes through the colours between.
+    let mark = el()
+        .key(format!("{key}-mark"))
+        .size(DOT, DOT)
+        .radius(DOT / 2.0);
     let mark = match pill {
         Pill::Ready | Pill::Connected => mark.fill(T.colors.success.color()),
         // On its way is not a fault: red is kept for a connection that has to be tried again.
@@ -53,7 +58,7 @@ pub fn status_pill<S: 'static>(
         .child(mark);
     let mut tag = row().key(format!("{key}-group")).items_center().child(dot);
     if has_reconnect_button(pill) {
-        let addon = el()
+        let addon = feel::quiet(el())
             .key(format!("{key}-reconnect"))
             .size(TAG_HEIGHT_EM * style.size, TAG_HEIGHT_EM * style.size)
             .radius(T.radius.pill)

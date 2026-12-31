@@ -500,7 +500,7 @@ fn every_toast_fits_in_the_footer() {
     let all = [
         (Copied::Code, st::COPIED_CODE),
         (Copied::Qr, st::COPIED_QR),
-        (Copied::Recap, st::COPIED_RECAP),
+        (Copied::RecapPicture, st::COPIED_PICTURE),
         (Copied::InstallId, st::COPIED_INSTALL_ID),
         (Copied::Thanks, st::THANKS),
         (Copied::SlowStart, st::SLOW_START),
@@ -1274,4 +1274,825 @@ fn a_request_on_its_way_is_named_on_its_button() {
     apply(&mut s, Intent::Start);
     let rt = runtime(s, SIZES[0]);
     assert!(texts(&rt).iter().any(|t| t == "Starting…"));
+}
+
+fn frames(rt: &mut Runtime<State>, seconds: f64) {
+    for _ in 0..(seconds * 60.0).round().max(1.0) as u32 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    frames(rt, 1.0 / 60.0);
+}
+
+fn centre(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let r = info(rt, key).unwrap_or_else(|| panic!("{key}")).rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+/// Whether holding the pointer down on `key` changes how it looks.
+fn answers_a_press(state: State, key: &str) -> bool {
+    let mut rt = moving(state, (400.0, 1800.0));
+    frames(&mut rt, 1.0);
+    let (x, y) = centre(&rt, key);
+    rt.pointer_move(x, y);
+    frames(&mut rt, 0.5);
+    let look = |rt: &Runtime<State>| {
+        let e = info(rt, key).unwrap();
+        (e.scale, format!("{:?}", e.effective_fill))
+    };
+    let hovered = look(&rt);
+    rt.pointer_down(x, y);
+    frames(&mut rt, 0.3);
+    look(&rt) != hovered
+}
+
+#[test]
+fn every_pressable_answers_while_held() {
+    const ROLES: [&str; 7] = [
+        "button", "tab", "radio", "checkbox", "switch", "link", "combobox",
+    ];
+    let mut poses = poses();
+    let mut waiting = session_live();
+    apply(&mut waiting, Intent::SetCelebrate(true));
+    poses.push(("sharing", sharing_settings()));
+    poses.push(("waiting", waiting));
+    let mut silent = Vec::new();
+    for (name, state) in poses {
+        let keys: Vec<String> = moving(state.clone(), (400.0, 1800.0))
+            .elements()
+            .into_iter()
+            .filter(|e| ROLES.contains(&e.role) && !e.disabled && !e.inert)
+            .filter_map(|e| e.key)
+            .collect();
+        for key in keys {
+            // A link inside a sentence stays as text is; the system gives it the pointing hand.
+            if key.contains("-link-terms")
+                || key.starts_with("setup-link")
+                || key == "settings-link-github"
+                || key == "settings-link-licenses"
+            {
+                continue;
+            }
+            if !answers_a_press(state.clone(), &key) {
+                silent.push(format!("{name}: {key}"));
+            }
+        }
+    }
+    assert!(silent.is_empty(), "no answer to a press: {silent:#?}");
+}
+
+#[test]
+fn the_selection_glides_to_the_pressed_tab_and_level() {
+    for (from, to, pill) in [
+        ("tabs-session", "tabs-settings", "tabs-pill"),
+        (
+            "session-density-2",
+            "session-density-0",
+            "session-density-pill",
+        ),
+    ] {
+        let mut s = session_live();
+        apply(&mut s, Intent::SetCelebrate(true));
+        let mut rt = moving(s, (400.0, 1800.0));
+        frames(&mut rt, 1.0);
+        let selected = |rt: &Runtime<State>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(pill)))
+                .unwrap_or_else(|| panic!("no {pill}"))
+                .rect[0]
+        };
+        let start = selected(&rt);
+        tap(&mut rt, to);
+        frames(&mut rt, 0.05);
+        let under_way = selected(&rt);
+        frames(&mut rt, 1.0);
+        let end = selected(&rt);
+        assert!((start - end).abs() > 20.0, "{from} to {to}: {start} {end}");
+        assert!(
+            (under_way - end).abs() > 2.0,
+            "{from} to {to}: it jumped to {under_way}"
+        );
+    }
+}
+
+#[test]
+fn a_picked_reaction_and_its_number_pop_in() {
+    let mut rt = moving(State::new(), SIZES[0]);
+    frames(&mut rt, 0.5);
+    tap(&mut rt, "setup-emoji1");
+    frames(&mut rt, 0.03);
+    let badge = info(&rt, "setup-order1").unwrap();
+    assert!(badge.scale < 0.95, "{}", badge.scale);
+    frames(&mut rt, 1.5);
+    assert!((info(&rt, "setup-order1").unwrap().scale - 1.0).abs() < 0.01);
+}
+
+fn count_x(rt: &Runtime<State>) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.ends_with(" of 3")))
+        .unwrap()
+        .rect[0]
+        - info(rt, "setup-title").unwrap().rect[0]
+}
+
+/// How far the count strays sideways in the next 0.4 s.
+fn shake(rt: &mut Runtime<State>, rest: f32) -> f32 {
+    let mut most: f32 = 0.0;
+    for _ in 0..24 {
+        frames(rt, 1.0 / 60.0);
+        most = most.max((count_x(rt) - rest).abs());
+    }
+    most
+}
+
+#[test]
+fn a_fourth_pick_shakes_the_count_and_picks_nothing() {
+    let mut s = State::new();
+    choose(&mut s, 3);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let rest = count_x(&rt);
+    let ids = rt.state.setup.chosen_ids();
+    let (x, y) = centre(&rt, "setup-emoji3");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    assert!(shake(&mut rt, rest) > 2.0, "the count did not move");
+    assert_eq!(rt.state.setup.chosen_ids(), ids);
+    assert!(info(&rt, "setup-emoji3").unwrap().disabled);
+    // Back on the screen later, it stands still.
+    tap(&mut rt, "tabs-settings");
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "tabs-session");
+    assert!(shake(&mut rt, rest) < 0.5, "it shook again by itself");
+}
+
+#[test]
+fn picks_and_levels_tap_the_trackpad() {
+    let mut s = State::new();
+    let mut rt = moving(s.clone(), SIZES[0]);
+    tap(&mut rt, "setup-emoji1");
+    assert_eq!(rt.take_haptics(), vec![rune::Haptic::Selection]);
+    s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    let mut rt = moving(s, (400.0, 1800.0));
+    frames(&mut rt, 0.5);
+    tap(&mut rt, "session-density-0");
+    assert_eq!(rt.take_haptics(), vec![rune::Haptic::Selection]);
+    frames(&mut rt, 0.5);
+    tap(&mut rt, "session-density-0");
+    assert!(rt.take_haptics().is_empty(), "nothing changed");
+}
+
+#[test]
+fn a_reaction_picked_before_the_screen_showed_stands_still() {
+    let mut s = State::new();
+    choose(&mut s, 3);
+    let rt = moving(s, SIZES[0]);
+    let face = info(&rt, "setup-face0").unwrap();
+    assert!((face.scale - 1.0).abs() < 0.001, "{}", face.scale);
+}
+
+#[test]
+fn support_comes_before_reporting_a_bug() {
+    let mut s = State::new();
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    s.support_link = true;
+    let rt = runtime(s, (400.0, 1800.0));
+    let y = |key: &str| info(&rt, key).unwrap().rect[1];
+    assert!(y("settings-tour") < y("settings-link-support"));
+    assert!(y("settings-link-support") < y("settings-issue"));
+}
+
+#[test]
+fn a_gliding_pill_passes_under_the_words_it_leaves() {
+    for (from, to, pill) in [
+        ("tabs-session", "tabs-settings", "tabs-pill"),
+        (
+            "session-density-0",
+            "session-density-2",
+            "session-density-pill",
+        ),
+    ] {
+        let mut s = session_live();
+        apply(&mut s, Intent::SetCelebrate(true));
+        if from == "session-density-0" {
+            apply(
+                &mut s,
+                Intent::SetDensity(plodo_core::throttle::Density::ALL[0]),
+            );
+        }
+        let mut rt = moving(s, (400.0, 1800.0));
+        frames(&mut rt, 1.0);
+        tap(&mut rt, to);
+        let mut covered = 0;
+        for _ in 0..30 {
+            frames(&mut rt, 1.0 / 60.0);
+            let (x, y) = centre(&rt, from);
+            let stack: Vec<String> = rt
+                .elements_at(x, y)
+                .into_iter()
+                .filter_map(|p| p.key.as_deref().map(str::to_string))
+                .collect();
+            let at = |want: &str| stack.iter().position(|k| k.starts_with(want));
+            if let (Some(p), Some(f)) = (at(pill), at(from)) {
+                covered += 1;
+                assert!(f < p, "{from}: the pill is on top: {stack:?}");
+            }
+        }
+        assert!(covered > 0, "{from}: the pill never passed over it");
+    }
+}
+
+#[test]
+fn links_show_a_pointing_hand() {
+    let mut settings = State::new();
+    apply(&mut settings, Intent::GoTab(Route::Settings));
+    settings.support_link = true;
+    let mut setup = State::new();
+    setup.support_link = true;
+    for (state, keys) in [
+        (
+            settings,
+            &[
+                "settings-link-privacy",
+                "settings-issue",
+                "settings-link-support",
+                "settings-link-github",
+                "settings-link-licenses",
+            ][..],
+        ),
+        (
+            setup,
+            &["setup-link-terms", "setup-link-site", "setup-link-support"][..],
+        ),
+    ] {
+        let mut rt = runtime(state, (400.0, 1800.0));
+        for key in keys {
+            let (x, y) = centre(&rt, key);
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.cursor(), rune::Cursor::Pointer, "{key}");
+        }
+    }
+}
+
+#[test]
+fn the_words_of_a_choice_never_fade_as_the_pill_arrives() {
+    for (to, word) in [
+        ("tabs-settings", "Settings"),
+        ("tabs-settings", "Session"),
+        ("session-density-0", "Calm"),
+        ("session-density-0", "Full"),
+    ] {
+        let mut s = session_live();
+        apply(&mut s, Intent::SetCelebrate(true));
+        let mut rt = moving(s, (400.0, 1800.0));
+        frames(&mut rt, 1.0);
+        tap(&mut rt, to);
+        for frame in 0..20 {
+            let seen: Vec<f32> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.text.as_deref() == Some(word))
+                .map(|e| e.opacity)
+                .collect();
+            assert_eq!(seen, [1.0], "{to}, {word}, frame {frame}");
+            frames(&mut rt, 1.0 / 60.0);
+        }
+    }
+}
+
+#[test]
+fn the_start_button_rises_under_the_pointer() {
+    let mut s = State::new();
+    choose(&mut s, 1);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let (x, y) = centre(&rt, "setup-start");
+    let at_rest = info(&rt, "setup-start").unwrap();
+    rt.pointer_move(x, y);
+    frames(&mut rt, 0.5);
+    let hovered = info(&rt, "setup-start").unwrap();
+    assert!(hovered.scale > 1.01, "{}", hovered.scale);
+    assert_ne!(
+        format!("{:?}", at_rest.effective_fill),
+        format!("{:?}", hovered.effective_fill)
+    );
+}
+
+/// What the network does: no input caused it, so the app asks for it to be animated.
+fn arrives(rt: &mut Runtime<State>, intent: Intent) {
+    rt.update(move |s, tx| {
+        tx.animated();
+        apply(s, intent);
+    });
+    frames(rt, 1.0 / 60.0);
+}
+
+fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    info(rt, key).unwrap_or_else(|| panic!("{key}")).rect
+}
+
+#[test]
+fn the_tabs_bring_their_screen_in_from_their_side() {
+    let mut rt = moving(session_live(), SIZES[0]);
+    frames(&mut rt, 1.0);
+    for (tab, key, sign) in [
+        ("tabs-settings", "settings", 1.0),
+        ("tabs-session", "session", -1.0),
+    ] {
+        tap(&mut rt, tab);
+        let under_way = rect_of(&rt, key)[0];
+        frames(&mut rt, 1.0);
+        let rest = rect_of(&rt, key)[0];
+        assert!((under_way - rest) * sign > 3.0, "{tab}: {under_way} {rest}");
+    }
+}
+
+#[test]
+fn the_picked_reactions_travel_to_the_waiting_screen() {
+    let mut s = State::new();
+    choose(&mut s, 2);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let tile = rect_of(&rt, "setup-face0");
+    tap(&mut rt, "setup-start");
+    arrives(
+        &mut rt,
+        Intent::Session(Event::CreateOk {
+            session_id: "ZIT-JH7".into(),
+            token: TOKEN.into(),
+        }),
+    );
+    let setting_out = rect_of(&rt, "session-pick0")[1];
+    frames(&mut rt, 1.5);
+    let there = rect_of(&rt, "session-pick0")[1];
+    assert!(
+        (setting_out - tile[1]).abs() < (there - tile[1]).abs(),
+        "from {} by {setting_out} to {there}",
+        tile[1]
+    );
+}
+
+#[test]
+fn the_first_reaction_folds_the_invitation_into_the_strip() {
+    let mut s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let big = rect_of(&rt, "join-qr");
+    arrives(
+        &mut rt,
+        Intent::Session(Event::Vote {
+            emoji: PALETTE[0].id.to_string(),
+        }),
+    );
+    let setting_out = rect_of(&rt, "join-qr")[2];
+    frames(&mut rt, 1.5);
+    let small = rect_of(&rt, "join-qr")[2];
+    assert!(
+        small < setting_out - 20.0 && setting_out <= big[2],
+        "{big:?} {setting_out} {small}"
+    );
+}
+
+fn recap_count(rt: &Runtime<State>) -> u64 {
+    super::recap::counted().first().copied().unwrap_or_else(|| {
+        panic!("nothing counted: {:?}", texts(rt));
+    })
+}
+
+#[test]
+fn the_recap_arrives_in_turn_and_counts_up() {
+    let mut s = session_live();
+    for _ in 0..40 {
+        apply(
+            &mut s,
+            Intent::Session(Event::Vote {
+                emoji: PALETTE[0].id.to_string(),
+            }),
+        );
+    }
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "session-end");
+    let title = info(&rt, "recap-title").unwrap();
+    assert!(title.opacity < 0.9);
+    assert_eq!(recap_count(&rt), 0);
+    let mut tx_t = 10.0;
+    rt.update(|_, tx| {
+        super::recap::poll(true, 10.0, tx);
+    });
+    tx_t += 0.3;
+    rt.update(move |_, tx| {
+        super::recap::poll(true, tx_t, tx);
+    });
+    let part = recap_count(&rt);
+    assert!(part > 0 && part < 40, "{part}");
+    rt.update(|_, tx| {
+        super::recap::poll(true, 20.0, tx);
+    });
+    assert_eq!(recap_count(&rt), 40);
+}
+
+#[test]
+fn the_screen_list_grows_from_its_button() {
+    let mut s = State::new();
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "settings-select-trigger");
+    let list = info(&rt, "settings-select-list").unwrap();
+    assert!(list.scale < 0.99, "{}", list.scale);
+}
+
+#[test]
+fn a_screen_that_is_left_is_gone_at_once() {
+    let mut s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    for press in ["tabs-settings", "tabs-session", "session-end"] {
+        tap(&mut rt, press);
+        frames(&mut rt, 2.0 / 60.0);
+        let left: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.exiting && e.opacity > 0.01 && e.path.contains("content/screen/"))
+            .map(|e| (e.path, e.opacity))
+            .take(3)
+            .collect();
+        assert!(left.is_empty(), "{press}: {left:?}");
+        frames(&mut rt, 1.0);
+    }
+}
+
+fn vote(i: usize) -> Intent {
+    Intent::Session(Event::Vote {
+        emoji: PALETTE[i].id.to_string(),
+    })
+}
+
+/// A live session on screen, at rest, with the sample clock running.
+fn live_room() -> Runtime<State> {
+    let mut s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    // Reacted to, so that it is the room and not the invitation; two, so that a third does not move the others.
+    for i in [0, 0, 0, 1, 1] {
+        apply(&mut s, vote(i));
+    }
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    rt
+}
+
+/// A second goes by.
+fn later(rt: &mut Runtime<State>) {
+    let t = rt.state.clock() + 1.0;
+    arrives(rt, Intent::Sample { t });
+}
+
+fn first_text(rt: &Runtime<State>, prefix: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.text.is_some() && e.key.as_deref().is_some_and(|k| k.starts_with(prefix)))
+        .unwrap_or_else(|| panic!("{prefix}"))
+}
+
+#[test]
+fn a_number_that_changes_rolls_up_into_place() {
+    let mut rt = live_room();
+    for prefix in ["session-pace-n", "session-total0-n"] {
+        let rest = first_text(&rt, prefix).rect[1];
+        arrives(&mut rt, vote(0));
+        let rolling = first_text(&rt, prefix);
+        assert!(
+            rolling.rect[1] > rest + 2.0,
+            "{prefix}: {} {rest}",
+            rolling.rect[1]
+        );
+        assert_eq!(rolling.opacity, 1.0, "{prefix} would flicker in a burst");
+        // Inside its own box: the box stays, the new number comes from just under it and the old one leaves over it.
+        let frame = prefix.trim_end_matches("-n");
+        let frame = if frame == "session-pace" {
+            "session-pace-number"
+        } else {
+            frame
+        };
+        let [_, y, _, h] = rect_of(&rt, frame);
+        assert!((y - rest).abs() < 0.5, "{prefix}: the box moved");
+        assert!(
+            rolling.rect[1] > y + h * 0.5,
+            "{prefix} did not come from below the box"
+        );
+        let left = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.exiting
+                    && e.text.is_some()
+                    && e.key.as_deref().is_some_and(|k| k.starts_with(prefix))
+            })
+            .unwrap_or_else(|| panic!("{prefix}: the old one is gone at once"));
+        assert!(
+            left.rect[1] < rest,
+            "{prefix}: the old one did not leave upwards"
+        );
+        frames(&mut rt, 1.0);
+        assert!((first_text(&rt, prefix).rect[1] - rest).abs() < 0.5);
+    }
+}
+
+#[test]
+fn the_reaction_that_came_in_hops() {
+    let mut rt = live_room();
+    let face = |rt: &Runtime<State>, key: &str| rect_of(rt, key)[1];
+    let (a, b) = (face(&rt, "session-face0"), face(&rt, "session-face1"));
+    let sample = rt.state.clock() + 0.5;
+    arrives(&mut rt, Intent::Sample { t: sample });
+    arrives(&mut rt, vote(0));
+    let mut low = [a, b];
+    for _ in 0..24 {
+        low[0] = low[0].min(face(&rt, "session-face0"));
+        low[1] = low[1].min(face(&rt, "session-face1"));
+        frames(&mut rt, 1.0 / 60.0);
+    }
+    assert!(a - low[0] > 2.0, "no hop: {} from {a}", low[0]);
+    assert!(b - low[1] < 0.5, "the other one hopped too");
+    // Coming back to the screen does not replay it.
+    tap(&mut rt, "tabs-settings");
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "tabs-session");
+    frames(&mut rt, 1.0);
+    let rest = face(&rt, "session-face0");
+    for _ in 0..24 {
+        frames(&mut rt, 1.0 / 60.0);
+        assert!((face(&rt, "session-face0") - rest).abs() < 0.5);
+    }
+}
+
+#[test]
+fn the_newest_bar_grows() {
+    let mut rt = live_room();
+    // The quieter lane: the loudest one is already as tall as a lane gets.
+    let bar = |rt: &Runtime<State>| rect_of(rt, "session-bar1-0")[3];
+    let before = bar(&rt);
+    arrives(&mut rt, vote(1));
+    let under_way = bar(&rt);
+    frames(&mut rt, 1.0);
+    let after = bar(&rt);
+    assert!(
+        before < after && under_way < after - 1.0,
+        "{before} {under_way} {after}"
+    );
+}
+
+#[test]
+fn the_content_eases_down_under_an_alert() {
+    let mut rt = live_room();
+    let top = rect_of(&rt, "session-pace")[1];
+    for t in 0..14 {
+        later(&mut rt);
+        if t == 0 {
+            arrives(&mut rt, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+        }
+        if rt.state.alert().is_some() {
+            break;
+        }
+    }
+    assert!(rt.state.alert().is_some());
+    let under_way = rect_of(&rt, "session-pace")[1];
+    frames(&mut rt, 1.0);
+    let after = rect_of(&rt, "session-pace")[1];
+    assert!(
+        after > top + 10.0 && under_way < after - 1.0,
+        "{top} {under_way} {after}"
+    );
+}
+
+#[test]
+fn the_connection_dot_changes_through_the_colours_between() {
+    let mut rt = live_room();
+    let colour = |rt: &Runtime<State>| {
+        let e = info(rt, "pill-mark").expect("the dot");
+        format!("{:?} {:?}", e.effective_fill, e.border_color)
+    };
+    let before = colour(&rt);
+    arrives(&mut rt, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+    for _ in 0..14 {
+        later(&mut rt);
+    }
+    frames(&mut rt, 1.0);
+    let down = colour(&rt);
+    assert_ne!(before, down);
+    arrives(&mut rt, Intent::Session(Event::StreamOpened));
+    let under_way = colour(&rt);
+    frames(&mut rt, 1.0);
+    let back = colour(&rt);
+    assert!(
+        under_way != down && under_way != back,
+        "{down} {under_way} {back}"
+    );
+}
+
+#[test]
+fn the_pin_tilts_in_when_it_is_stuck() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let mut rt = moving(State::new(), SIZES[0]);
+    frames(&mut rt, 1.0);
+    let width = |rt: &Runtime<State>| rect_of(rt, "pin-icon")[2];
+    let upright = width(&rt);
+    tap(&mut rt, "pin");
+    frames(&mut rt, 3.0 / 60.0);
+    let under_way = width(&rt);
+    frames(&mut rt, 1.0);
+    let stuck = width(&rt);
+    assert!(
+        stuck > upright + 2.0 && under_way < stuck - 0.2,
+        "{upright} {under_way} {stuck}"
+    );
+}
+
+#[test]
+fn a_reaction_picked_again_pops_again() {
+    let mut rt = moving(State::new(), SIZES[0]);
+    frames(&mut rt, 0.5);
+    for round in 0..3 {
+        tap(&mut rt, "setup-emoji1");
+        frames(&mut rt, 2.0 / 60.0);
+        let face = info(&rt, "setup-face1").unwrap().scale;
+        assert!(face < 0.95, "round {round}: no pop, {face}");
+        frames(&mut rt, 1.5);
+        tap(&mut rt, "setup-emoji1");
+        frames(&mut rt, 1.5);
+    }
+}
+
+#[test]
+fn an_alert_does_not_push_the_recap_buttons_out_of_the_window() {
+    for size in SIZES {
+        let mut s = session_live();
+        apply(&mut s, vote(0));
+        let mut rt = moving(s, size);
+        frames(&mut rt, 1.0);
+        arrives(&mut rt, Intent::Session(Event::Terminate));
+        frames(&mut rt, 2.0);
+        assert!(rt.state.alert().is_some() && rt.state.recap.is_some());
+        let [_, y, _, h] = rect_of(&rt, "content");
+        let [_, by, _, bh] = rect_of(&rt, "recap-new");
+        assert!(
+            by + bh <= y + h,
+            "{size:?}: ends at {} of {}",
+            by + bh,
+            y + h
+        );
+    }
+}
+
+/// A talk that has ended, on screen and at rest.
+fn ended(size: (f32, f32)) -> Runtime<State> {
+    let mut s = session_live();
+    for i in [0, 0, 0, 1] {
+        apply(&mut s, vote(i));
+    }
+    let mut rt = moving(s, size);
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "session-end");
+    frames(&mut rt, 2.0);
+    rt
+}
+
+#[test]
+fn the_recap_card_holds_the_talk_and_can_be_copied() {
+    for size in SIZES {
+        let mut rt = ended(size);
+        let [x, y, w, h] = rect_of(&rt, "recap-card");
+        assert!(x >= 0.0 && x + w <= size.0, "{size:?}");
+        assert!((h / w - 1.25).abs() < 0.01, "4:5, not {w} x {h}");
+        for words in [
+            "reactions from your audience",
+            "crowd favourite",
+            "plodo.io",
+        ] {
+            let e = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(words))
+                .unwrap_or_else(|| panic!("{words}"));
+            assert!(e.path.contains("recap-card") && e.rect[1] >= y && e.rect[1] < y + h);
+        }
+        // The signature stands clear of the figures.
+        let at = |words: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(words) && e.path.contains("recap-card"))
+                .unwrap()
+                .rect
+        };
+        let [_, cy, _, ch] = at("crowd favourite");
+        let gap = at("plodo.io")[1] - (cy + ch);
+        assert!(gap >= 20.0, "{gap}");
+        assert!(shows(&rt, "Done"));
+        assert!(!shows(&rt, "Copy summary"));
+        let [_, top, _, height] = rect_of(&rt, "content");
+        let [_, by, _, bh] = rect_of(&rt, "recap-new");
+        assert!(by + bh <= top + height, "{size:?}: the buttons are in view");
+        let share = info(&rt, "recap-share").unwrap();
+        assert!(
+            !share.path.contains("recap-card"),
+            "the button is not part of the picture"
+        );
+        let [sx, sy, sw, _] = share.rect;
+        assert!(sx + sw <= x + w && sx > x + w / 2.0 && sy >= y, "{size:?}");
+        tap(&mut rt, "recap-share");
+        assert_eq!(rt.take_haptics().len(), 1);
+    }
+}
+
+/// Runs `seconds` with the app's poll, and counts the rings sent out while doing so.
+fn rings(rt: &mut Runtime<State>, t: &mut f64, seconds: f64) -> usize {
+    let (mut count, mut seen) = (0, false);
+    for _ in 0..(seconds * 60.0) as u32 {
+        *t += 1.0 / 60.0;
+        let now = *t;
+        rt.frame(1.0 / 60.0);
+        rt.update(move |s, tx| super::recap::poll(s.recap.is_some(), now, tx));
+        let out = info(rt, "recap-share-ring").is_some_and(|e| e.opacity > 0.2 && e.scale > 1.2);
+        count += usize::from(out && !seen);
+        seen = out;
+    }
+    count
+}
+
+#[test]
+fn the_share_button_keeps_drawing_the_eye_with_a_rest_between() {
+    let mut rt = ended(SIZES[0]);
+    let mut t = 10.0;
+    assert_eq!(
+        rings(&mut rt, &mut t, 4.0),
+        2,
+        "two, once the card is there"
+    );
+    assert_eq!(rings(&mut rt, &mut t, 2.0), 0, "then a rest");
+    assert_eq!(rings(&mut rt, &mut t, 10.0), 4, "and again, twice");
+
+    let mut rt = ended(SIZES[0]);
+    rt.set_system_reduced_motion(true);
+    frames(&mut rt, 0.5);
+    assert_eq!(rings(&mut rt, &mut t, 10.0), 0, "Reduce Motion");
+}
+
+#[test]
+fn the_share_button_stands_out_under_the_pointer() {
+    let mut rt = ended(SIZES[0]);
+    let rest = info(&rt, "recap-share").unwrap();
+    let [x, y, w, h] = rest.rect;
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    frames(&mut rt, 1.0);
+    let hovered = info(&rt, "recap-share").unwrap();
+    assert!(hovered.scale > 1.1, "{}", hovered.scale);
+}
+
+#[test]
+fn the_card_leans_and_catches_the_light_under_the_pointer() {
+    let mut rt = ended(SIZES[0]);
+    let [x, y, w, h] = rect_of(&rt, "recap-card");
+    assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "flat at rest");
+    // Low on the right: that corner gives way.
+    rt.pointer_move(x + w * 0.9, y + h * 0.9);
+    frames(&mut rt, 0.5);
+    let [lean_x, lean_y, light] = super::recap::tilted();
+    assert!(lean_x < -0.03 && lean_y > 0.03, "{lean_x} {lean_y}");
+    assert!(light > 0.5);
+    // A reflection lies over the whole card and slides a little the other way: it is not a spot under the pointer.
+    let [_, _, gw, gh] = rect_of(&rt, "recap-glare");
+    assert!(gw > 2.0 * w && gh > 2.0 * h, "{gw} x {gh}");
+    let [at_x, at_y] = super::recap::reflected();
+    assert!(at_x < 0.0 && at_y < 0.0, "{at_x} {at_y}");
+    assert!(
+        at_x.abs() < w / 2.0,
+        "it moves less than the pointer: {at_x}"
+    );
+    // The share button is on the card, not off it.
+    let [sx, sy, sw, sh] = rect_of(&rt, "recap-share");
+    rt.pointer_move(sx + sw / 2.0, sy + sh / 2.0);
+    frames(&mut rt, 0.5);
+    assert!(super::recap::tilted()[2] > 0.5, "still lit over the button");
+    rt.pointer_move(2.0, 2.0);
+    frames(&mut rt, 0.5);
+    assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "and settles again");
+
+    let mut rt = ended(SIZES[0]);
+    rt.set_system_reduced_motion(true);
+    frames(&mut rt, 0.5);
+    rt.pointer_move(x + w * 0.9, y + h * 0.9);
+    frames(&mut rt, 0.5);
+    assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "Reduce Motion");
 }

@@ -13,6 +13,7 @@ use rune::{Color, El, Spring, SpringPair, Transition, col, el, row, text};
 use super::{Dispatch, Seg, flow, go};
 use crate::components::button::{PillVariant, pill_button};
 use crate::components::emoji::{decoration, emoji};
+use crate::components::feel;
 use crate::components::icon::{Icons, icon, logo, tray_mark};
 use crate::components::list::grouped;
 use crate::components::tabs;
@@ -483,7 +484,8 @@ fn page(which: Page, dispatch: Dispatch) -> El {
 
 /// A word that can be pressed.
 fn plain(key: &str, label: &str, tooltip: &str, intent: Intent, dispatch: Dispatch) -> El {
-    el().key(key.to_string())
+    feel::quiet(el())
+        .key(key.to_string())
         .px(rem(0.75))
         .py(rem(0.35))
         .radius(T.radius.control)

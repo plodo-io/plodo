@@ -9,11 +9,12 @@ use plodo_core::app::{Copied, Intent, Link, Route, State, display, strings};
 use plodo_core::layout::glow_rgb;
 use rune::tok::TextStyle;
 use rune::{
-    Color, Cx, El, LiveRegion, Pixels, ScrollSpec, Spring, SpringPair, SurfaceFit, Transition, Tx,
-    col, el, row, text,
+    Color, Cursor, Cx, El, LiveRegion, Pixels, ScrollSpec, Spring, SpringPair, SurfaceFit,
+    Transition, Tx, col, el, row, text,
 };
 
 use crate::components::emoji::decoration;
+use crate::components::feel;
 use crate::components::footer::{self, footer};
 use crate::components::glass;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
@@ -24,6 +25,7 @@ use crate::fonts::{self, Role};
 use crate::overlay::glow::{self, Side};
 use crate::theme::{T, rem};
 
+mod motion;
 pub mod recap;
 pub mod session;
 pub mod settings;
@@ -31,6 +33,8 @@ pub mod setup;
 #[cfg(test)]
 mod tests;
 pub mod tour;
+
+pub use motion::{View, view_of};
 
 /// What a screen calls to change the state. The app passes its own; it applies the intent and carries out the
 /// effects.
@@ -166,6 +170,7 @@ pub(crate) fn flow(
                     .nowrap()
                     // The address is for the context menu and assistive technology; a press goes through `dispatch`.
                     .href(link.url())
+                    .cursor(Cursor::Pointer)
                     .on_press(go(dispatch, Intent::OpenLink(link)))
                     .label(label)
                     .focusable(true)
@@ -221,7 +226,8 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
                         .min_w(0.0),
                 )
                 .child(
-                    el().key("notice-dismiss")
+                    feel::quiet(el())
+                        .key("notice-dismiss")
                         .px(rem(0.4))
                         .py(rem(0.35))
                         .radius(T.radius.control)
@@ -245,13 +251,6 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
     live
 }
 
-/// Height of the scrolling content's visible area, less the screen's own padding: the window less the two floating bars.
-pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
-    let top = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.5);
-    let bottom = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.5);
-    (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
-}
-
 /// Size of the emoji of a toast and of the notice line.
 const TOAST_EMOJI: f32 = rem(1.25);
 
@@ -266,7 +265,7 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
     match what {
         Copied::Code => (strings::COPIED_EMOJI, strings::COPIED_CODE),
         Copied::Qr => (strings::COPIED_EMOJI, strings::COPIED_QR),
-        Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
+        Copied::RecapPicture => (strings::COPIED_EMOJI, strings::COPIED_PICTURE),
         Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
         Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
         Copied::ConnectedAgain => (strings::CONNECTED_AGAIN_EMOJI, strings::CONNECTED_AGAIN),
@@ -389,7 +388,7 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
     } else {
         T.colors.muted.color()
     };
-    let mut b = el()
+    let b = el()
         .key("pin")
         .pin(
             None,
@@ -409,11 +408,17 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
         .press_on_return()
         .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
         .on_press(go(dispatch, Intent::SetPinned(!on)))
-        .child(icon(Icons::Thumbtack, ICON_PX, colour));
+        // Tilted when it is stuck in.
+        .child(
+            el().key("pin-icon")
+                .rotate(if on { std::f32::consts::FRAC_PI_4 } else { 0.0 })
+                .child(icon(Icons::Thumbtack, ICON_PX, colour)),
+        );
     if on {
-        b = b.fill(glass::ink((0, 0, 205, 34), (195, 211, 255, 60)));
+        feel::filled(b.fill(glass::ink((0, 0, 205, 34), (195, 211, 255, 60))))
+    } else {
+        feel::quiet(b)
     }
-    b
 }
 
 /// The whole window: tab bar, notice line, the scrollable screen of `s.route`, footer.
@@ -436,6 +441,9 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .is_some_and(|k| Some(k) != shown)
     {
         set_select_open(None);
+    }
+    if s.route != Route::Setup {
+        setup::rest();
     }
     let reduced = cx.system_reduced_transparency();
     glass::set_reduced(reduced);
@@ -480,12 +488,22 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         },
     );
     LIFTED.with(|l| l.borrow_mut().clear());
+    let now = view_of(s);
+    if now != View::Live {
+        motion::rest();
+    }
+    let before = motion::show(now);
+    let (view_key, arrival) = motion::screen(now, before);
     let screen = match s.route {
         Route::Setup => match &s.recap {
-            Some(r) => recap::view(r, cx, dispatch),
-            None => setup::view(s, cx, dispatch),
+            Some(r) => {
+                // Only as the talk ends, not on coming back to it.
+                let ending = matches!(before, Some(View::Waiting | View::Live));
+                recap::view(r, cx, dispatch, ending)
+            }
+            None => setup::view(s, dispatch),
         },
-        Route::Session => session::view(s, cx, dispatch),
+        Route::Session => session::view(s, cx, dispatch, before == Some(View::Waiting)),
         Route::Settings => settings::view(s, cx, dispatch),
     };
     // The content scrolls between the two floating glass bars and is clipped at their edges: a native material blurs the
@@ -500,9 +518,18 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             col()
                 .key("screen")
                 .w_full()
+                // At least the window between the bars, so that a screen can fill what an alert leaves of it.
+                .min_h(cx.window_size().1 - top_inset - bottom_inset)
                 .padding(T.space.section)
                 .child(notice(s, dispatch))
-                .child(screen),
+                .child(
+                    col()
+                        .key(view_key)
+                        .w_full()
+                        .grow(1.0)
+                        .transition(arrival)
+                        .child(screen),
+                ),
         );
     // As over the slides, there is no glow with reduced motion; and none with reduced transparency.
     let glowing = s

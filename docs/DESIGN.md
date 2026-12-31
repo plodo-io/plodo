@@ -91,6 +91,13 @@ Rules:
   seconds: a blip changes nothing on screen (owner).
 - **The screen follows the moment**: before anyone reacts it is the invitation (large code and QR); during the talk the numbers
   lead and the invitation shrinks to a strip; after it, a recap.
+- **Motion answers and connects** (presenter app): a control answers the pointer and the press, screens and tabs move
+  into each other, and during a talk a new vote rolls the number, hops the face and grows its bar. Springs, short, and
+  nothing moves under reduced motion. At rest the window is still, save the logo's glint and the recap's share button.
+- **The recap is a moment, not a task** (owner): the title *Take a bow*, one 4:5 card to keep, and *Done* as the only
+  button. The card is navy in light and dark. A share icon on its corner copies it as a 1080 × 1350 picture with its
+  rounded corners, and asks to be seen every few seconds. Under the pointer the card leans in 3D with a broad reflection,
+  which are not part of the picture.
 - **Data**: the number is the hero. One blue: the peak at full strength, the other bars softened, nothing as a hairline stub.
   Bars take the free width; totals share one column; large counts are shortened (`plodo_core::format::format_count`). A warning
   must not move the numbers.
