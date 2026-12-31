@@ -299,12 +299,13 @@ async fn silent_server_times_out() {
     assert!(started.elapsed() < Duration::from_secs(1));
 }
 
+/// An address that refuses the connection. Port 1 is never handed out to a server that asks for any free port, so no other
+/// test can turn up there. (A port that was bound and then freed could be: it happened in CI.)
+const CLOSED_PORT: &str = "http://127.0.0.1:1";
+
 #[tokio::test]
 async fn closed_port_is_transport_error() {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", l.local_addr().unwrap());
-    drop(l);
-    let err = client_for(url, TIMEOUT)
+    let err = client_for(CLOSED_PORT.into(), TIMEOUT)
         .create_session(&opts(&["👍"]))
         .await
         .unwrap_err();
@@ -336,10 +337,7 @@ async fn b13_token_never_in_url_or_debug() {
         Some(format!("Bearer {SECRET}").as_str())
     );
     // errors: transport failure while carrying the token
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead = format!("http://{}", l.local_addr().unwrap());
-    drop(l);
-    let err = client_for(dead, TIMEOUT)
+    let err = client_for(CLOSED_PORT.into(), TIMEOUT)
         .end_session("S", &Token::new(SECRET))
         .await
         .unwrap_err();

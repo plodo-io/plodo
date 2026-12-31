@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="artwork/logo/1x/plodo-logo.png" width="200" alt="plodo" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="presenter/assets/brand/plodo-logo-dark.svg" />
+    <img src="presenter/assets/brand/plodo-logo.svg" width="200" alt="plodo" />
+  </picture>
 </p>
 
 <p align="center">
