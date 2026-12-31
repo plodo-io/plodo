@@ -26,7 +26,7 @@ for the audience to install.
 </p>
 <p align="center">
   <img src="presenter/packaging/store-screenshots/mac/4-layouts.png" width="408" alt="Choosing where the reactions appear" />
-  <img src="presenter/packaging/store-screenshots/mac/5-recap.png" width="408" alt="After the talk: totals and the biggest moments" />
+  <img src="presenter/packaging/store-screenshots/mac/5-recap.png" width="408" alt="After the talk: a card with the total, the timeline and the loudest moment" />
 </p>
 
 ## Get it

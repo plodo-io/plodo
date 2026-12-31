@@ -104,7 +104,7 @@
             </div>
             <div class="appwin">
               <div class="appbar"><i></i><i></i><i></i><span>plodo</span></div>
-              <img src="../assets/app-recap.png" alt="The plodo presenter app after a talk: the totals and the biggest bursts" width="382" height="620" />
+              <img src="../assets/app-recap.png" alt="The plodo presenter app after a talk: a card with the total, the timeline and the loudest moment" width="382" height="620" />
             </div>
           </div>
           <div>
