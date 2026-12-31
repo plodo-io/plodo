@@ -225,7 +225,11 @@ pub fn set_sink(sink: Option<Sink>) {
 
 /// Renders the QR code of `url` and puts it on the clipboard as a picture.
 pub fn copy_to_clipboard(url: &str) -> Result<(), String> {
-    let picture = render(url)?;
+    put(render(url)?)
+}
+
+/// Puts `picture` on the clipboard.
+pub fn put(picture: Picture) -> Result<(), String> {
     let routed = SINK.with(|s| {
         s.borrow().as_ref().map(|sink| {
             sink(&picture);

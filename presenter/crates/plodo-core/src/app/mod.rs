@@ -90,12 +90,12 @@ impl SetupDraft {
 /// What the short notice above the footer says: what a copy put on the clipboard, or thanks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copied {
+    /// The recap's card, as a picture.
+    RecapPicture,
     /// The session code.
     Code,
     /// The picture of the join QR code.
     Qr,
-    /// The recap of a talk.
-    Recap,
     /// The installation ID.
     InstallId,
     /// Nothing was copied: thanks for the yes to the question about usage data.
@@ -462,7 +462,8 @@ pub enum Intent {
     /// Open the join page.
     OpenJoinPage,
     /// Copy the recap of the talk as text.
-    CopyRecap,
+    /// Copies the recap's card as a picture.
+    CopyRecapPicture,
     /// Leave the recap for a new session.
     CloseRecap,
     /// The celebration switch.
@@ -624,6 +625,8 @@ pub enum OverlayCmd {
 /// What the shell carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEffect {
+    /// Put the recap's card on the clipboard as a picture.
+    CopyRecapPicture,
     /// Send to the net thread.
     Net(NetCmd),
     /// Start the retry timer.
@@ -701,7 +704,12 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 emit(state, AppEvent::InviteUsed { how: Invite::Code }, &mut fx);
             }
         }
-        Intent::Copied(what) => state.note_copy(what),
+        Intent::Copied(what) => {
+            state.note_copy(what);
+            if what == Copied::RecapPicture {
+                emit(state, AppEvent::RecapCopied {}, &mut fx);
+            }
+        }
         Intent::CopyExpired => state.copied = None,
         Intent::CopyJoinQr => {
             if let Some(url) = state.join_url() {
@@ -715,11 +723,10 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 emit(state, AppEvent::InviteUsed { how: Invite::Page }, &mut fx);
             }
         }
-        Intent::CopyRecap => {
-            if let Some(text) = state.recap.as_ref().map(recap_text) {
-                fx.push(AppEffect::CopyText(text));
-                state.note_copy(Copied::Recap);
-                emit(state, AppEvent::RecapCopied {}, &mut fx);
+        Intent::CopyRecapPicture => {
+            // The app draws the card and says when it is on the clipboard (`Intent::Copied`).
+            if state.recap.is_some() {
+                fx.push(AppEffect::CopyRecapPicture);
             }
         }
         Intent::CloseRecap => {
@@ -1117,27 +1124,6 @@ fn is_failure(state: &mut State, what: Failure) -> bool {
         Failure::End { status } => !matches!(status, Some(401 | 403 | 404)),
         _ => true,
     }
-}
-
-/// The recap as text, to paste into notes or a message.
-fn recap_text(r: &Recap) -> String {
-    let total: u64 = r.options.iter().map(|(_, n)| n).sum();
-    let mut out = format!(
-        "plodo: {total} reactions in {}\n",
-        crate::timeline::clock(r.timeline.elapsed)
-    );
-    for (i, (emoji, n)) in r.options.iter().enumerate() {
-        out.push_str(&format!("{emoji} {n}"));
-        if let Some(m) = r.timeline.moment(Some(i)) {
-            out.push_str(&format!(
-                ", biggest burst {} at {}",
-                m.count,
-                crate::timeline::clock(m.at)
-            ));
-        }
-        out.push('\n');
-    }
-    out
 }
 
 fn counts(state: &State) -> Vec<u64> {

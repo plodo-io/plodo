@@ -929,12 +929,6 @@ fn an_ended_talk_leaves_a_recap_until_it_is_dismissed() {
         recap.timeline.moment(Some(0)).map(|m| (m.at, m.count)),
         Some((70, 3))
     );
-    let fx = apply(&mut s, Intent::CopyRecap);
-    let [AppEffect::CopyText(text)] = &fx[..] else {
-        panic!("{fx:?}")
-    };
-    assert!(text.starts_with("plodo: 3 reactions in 1:15\n"), "{text}");
-    assert!(text.contains("biggest burst 3 at 1:10"), "{text}");
     let fx = apply(&mut s, Intent::CloseRecap);
     assert!(s.recap.is_none());
     assert_eq!(fx, [AppEffect::SaveSession], "gone from the disk too");
@@ -1283,7 +1277,7 @@ fn a_whole_talk() -> Vec<Intent> {
         stream_ended(),
         Intent::EndSession { now: NOW },
         Intent::Session(Event::EndFailed { status: Some(500) }),
-        Intent::CopyRecap,
+        Intent::Copied(Copied::RecapPicture),
         Intent::Clock { now: NOW + DAY },
         Intent::ShowTour,
         Intent::EndTour,
@@ -2034,14 +2028,19 @@ fn event_invite_used() {
 #[test]
 fn event_recap_copied() {
     let mut s = sharing_session();
-    assert_eq!(events(&mut s, [Intent::CopyRecap]), [], "no recap yet");
+    let copied = Intent::Copied(Copied::RecapPicture);
     let end = [
         Intent::Session(Event::Vote { emoji: id(0) }),
         Intent::EndSession { now: NOW },
     ];
     assert_eq!(events(&mut s, end), []);
     assert_eq!(
-        wire(&events(&mut s, [Intent::CopyRecap])),
+        events(&mut s, [Intent::CopyRecapPicture]),
+        [],
+        "not yet on the clipboard"
+    );
+    assert_eq!(
+        wire(&events(&mut s, [copied])),
         serde_json::json!([{"name": "recap_copied", "props": {}}])
     );
 }
@@ -2354,4 +2353,16 @@ fn without_a_net_thread_the_pill_is_not_green() {
     let mut s = State::new();
     apply(&mut s, Intent::Session(Event::NetUnavailable));
     assert_eq!(s.pill(), Pill::Offline);
+}
+
+#[test]
+fn the_recap_picture_is_asked_of_the_app_only_when_there_is_a_recap() {
+    let mut s = State::new();
+    assert!(apply(&mut s, Intent::CopyRecapPicture).is_empty());
+    s.recap = Some(Recap::default());
+    assert_eq!(
+        apply(&mut s, Intent::CopyRecapPicture),
+        vec![AppEffect::CopyRecapPicture]
+    );
+    assert_eq!(s.copied(), None, "said only once it is on the clipboard");
 }

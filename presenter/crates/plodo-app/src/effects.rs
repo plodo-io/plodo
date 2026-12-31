@@ -70,6 +70,7 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
         }
         AppEffect::CopyText(_)
         | AppEffect::CopyJoinQr(_)
+        | AppEffect::CopyRecapPicture
         | AppEffect::OpenUrl(_)
         | AppEffect::ShowTourWindow
         | AppEffect::Telemetry(_)
@@ -96,6 +97,37 @@ pub fn clear_unhandled() {
     });
 }
 
+/// Pixels per point of the copied card: 1080 by 1350, the size social feeds take.
+const PICTURE_SCALE: f32 = 1080.0 / plodo_ui::screens::recap::CARD_W;
+
+/// Draws the recap's card on its own, at its own size whatever the window shows, and puts it on the clipboard.
+fn copy_recap_picture(tx: &mut Tx) {
+    let mut options = rune::SubtreeCaptureOptions::new();
+    options.scale = Some(PICTURE_SCALE);
+    tx.capture_subtree_with(
+        "recap-picture",
+        options,
+        |s: &mut State, captured, tx: &mut Tx| {
+            let copied = captured.and_then(|pixels| {
+                let (width, height, rgba) = pixels.to_rgba().ok_or("the picture has no pixels")?;
+                crate::qr::put(crate::qr::Picture {
+                    width,
+                    height,
+                    rgba,
+                })
+            });
+            match copied {
+                Ok(()) => {
+                    // No input causes this, so the toast needs asking for.
+                    tx.animated();
+                    dispatch(s, Intent::Copied(Copied::RecapPicture), tx);
+                }
+                Err(err) => log::warn(&format!("could not copy the picture: {err}")),
+            }
+        },
+    );
+}
+
 /// Applies an intent and carries out every effect, in order. Never panics, never blocks.
 pub fn dispatch(s: &mut State, intent: Intent, tx: &mut Tx) {
     let effects = apply(s, intent);
@@ -116,6 +148,7 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) -> Option<Intent> {
             Ok(()) => return Some(Intent::Copied(Copied::Qr)),
             Err(err) => log::warn(&format!("could not copy the QR code: {err}")),
         },
+        AppEffect::CopyRecapPicture => copy_recap_picture(tx),
         AppEffect::OpenUrl(url) => open_url(url, tx),
         AppEffect::ShowTourWindow => crate::app::show_tour_window(),
         AppEffect::Telemetry(event) => usage::record(event),

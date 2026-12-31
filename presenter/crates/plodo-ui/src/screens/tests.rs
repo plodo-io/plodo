@@ -500,7 +500,7 @@ fn every_toast_fits_in_the_footer() {
     let all = [
         (Copied::Code, st::COPIED_CODE),
         (Copied::Qr, st::COPIED_QR),
-        (Copied::Recap, st::COPIED_RECAP),
+        (Copied::RecapPicture, st::COPIED_PICTURE),
         (Copied::InstallId, st::COPIED_INSTALL_ID),
         (Copied::Thanks, st::THANKS),
         (Copied::SlowStart, st::SLOW_START),
@@ -1686,16 +1686,16 @@ fn the_recap_arrives_in_turn_and_counts_up() {
     assert_eq!(recap_count(&rt), 0);
     let mut tx_t = 10.0;
     rt.update(|_, tx| {
-        super::recap::poll(10.0, tx);
+        super::recap::poll(true, 10.0, tx);
     });
     tx_t += 0.3;
     rt.update(move |_, tx| {
-        super::recap::poll(tx_t, tx);
+        super::recap::poll(true, tx_t, tx);
     });
     let part = recap_count(&rt);
     assert!(part > 0 && part < 40, "{part}");
     rt.update(|_, tx| {
-        super::recap::poll(20.0, tx);
+        super::recap::poll(true, 20.0, tx);
     });
     assert_eq!(recap_count(&rt), 40);
 }
@@ -1946,7 +1946,7 @@ fn an_alert_does_not_push_the_recap_buttons_out_of_the_window() {
         frames(&mut rt, 2.0);
         assert!(rt.state.alert().is_some() && rt.state.recap.is_some());
         let [_, y, _, h] = rect_of(&rt, "content");
-        let [_, by, _, bh] = rect_of(&rt, "recap-copy");
+        let [_, by, _, bh] = rect_of(&rt, "recap-new");
         assert!(
             by + bh <= y + h,
             "{size:?}: ends at {} of {}",
@@ -1954,4 +1954,145 @@ fn an_alert_does_not_push_the_recap_buttons_out_of_the_window() {
             y + h
         );
     }
+}
+
+/// A talk that has ended, on screen and at rest.
+fn ended(size: (f32, f32)) -> Runtime<State> {
+    let mut s = session_live();
+    for i in [0, 0, 0, 1] {
+        apply(&mut s, vote(i));
+    }
+    let mut rt = moving(s, size);
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "session-end");
+    frames(&mut rt, 2.0);
+    rt
+}
+
+#[test]
+fn the_recap_card_holds_the_talk_and_can_be_copied() {
+    for size in SIZES {
+        let mut rt = ended(size);
+        let [x, y, w, h] = rect_of(&rt, "recap-card");
+        assert!(x >= 0.0 && x + w <= size.0, "{size:?}");
+        assert!((h / w - 1.25).abs() < 0.01, "4:5, not {w} x {h}");
+        for words in [
+            "reactions from your audience",
+            "crowd favourite",
+            "plodo.io",
+        ] {
+            let e = rt
+                .elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(words))
+                .unwrap_or_else(|| panic!("{words}"));
+            assert!(e.path.contains("recap-card") && e.rect[1] >= y && e.rect[1] < y + h);
+        }
+        // The signature stands clear of the figures.
+        let at = |words: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.text.as_deref() == Some(words) && e.path.contains("recap-card"))
+                .unwrap()
+                .rect
+        };
+        let [_, cy, _, ch] = at("crowd favourite");
+        let gap = at("plodo.io")[1] - (cy + ch);
+        assert!(gap >= 20.0, "{gap}");
+        assert!(shows(&rt, "Done"));
+        assert!(!shows(&rt, "Copy summary"));
+        let [_, top, _, height] = rect_of(&rt, "content");
+        let [_, by, _, bh] = rect_of(&rt, "recap-new");
+        assert!(by + bh <= top + height, "{size:?}: the buttons are in view");
+        let share = info(&rt, "recap-share").unwrap();
+        assert!(
+            !share.path.contains("recap-card"),
+            "the button is not part of the picture"
+        );
+        let [sx, sy, sw, _] = share.rect;
+        assert!(sx + sw <= x + w && sx > x + w / 2.0 && sy >= y, "{size:?}");
+        tap(&mut rt, "recap-share");
+        assert_eq!(rt.take_haptics().len(), 1);
+    }
+}
+
+/// Runs `seconds` with the app's poll, and counts the rings sent out while doing so.
+fn rings(rt: &mut Runtime<State>, t: &mut f64, seconds: f64) -> usize {
+    let (mut count, mut seen) = (0, false);
+    for _ in 0..(seconds * 60.0) as u32 {
+        *t += 1.0 / 60.0;
+        let now = *t;
+        rt.frame(1.0 / 60.0);
+        rt.update(move |s, tx| super::recap::poll(s.recap.is_some(), now, tx));
+        let out = info(rt, "recap-share-ring").is_some_and(|e| e.opacity > 0.2 && e.scale > 1.2);
+        count += usize::from(out && !seen);
+        seen = out;
+    }
+    count
+}
+
+#[test]
+fn the_share_button_keeps_drawing_the_eye_with_a_rest_between() {
+    let mut rt = ended(SIZES[0]);
+    let mut t = 10.0;
+    assert_eq!(
+        rings(&mut rt, &mut t, 4.0),
+        2,
+        "two, once the card is there"
+    );
+    assert_eq!(rings(&mut rt, &mut t, 2.0), 0, "then a rest");
+    assert_eq!(rings(&mut rt, &mut t, 10.0), 4, "and again, twice");
+
+    let mut rt = ended(SIZES[0]);
+    rt.set_system_reduced_motion(true);
+    frames(&mut rt, 0.5);
+    assert_eq!(rings(&mut rt, &mut t, 10.0), 0, "Reduce Motion");
+}
+
+#[test]
+fn the_share_button_stands_out_under_the_pointer() {
+    let mut rt = ended(SIZES[0]);
+    let rest = info(&rt, "recap-share").unwrap();
+    let [x, y, w, h] = rest.rect;
+    rt.pointer_move(x + w / 2.0, y + h / 2.0);
+    frames(&mut rt, 1.0);
+    let hovered = info(&rt, "recap-share").unwrap();
+    assert!(hovered.scale > 1.1, "{}", hovered.scale);
+}
+
+#[test]
+fn the_card_leans_and_catches_the_light_under_the_pointer() {
+    let mut rt = ended(SIZES[0]);
+    let [x, y, w, h] = rect_of(&rt, "recap-card");
+    assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "flat at rest");
+    // Low on the right: that corner gives way.
+    rt.pointer_move(x + w * 0.9, y + h * 0.9);
+    frames(&mut rt, 0.5);
+    let [lean_x, lean_y, light] = super::recap::tilted();
+    assert!(lean_x < -0.03 && lean_y > 0.03, "{lean_x} {lean_y}");
+    assert!(light > 0.5);
+    // A reflection lies over the whole card and slides a little the other way: it is not a spot under the pointer.
+    let [_, _, gw, gh] = rect_of(&rt, "recap-glare");
+    assert!(gw > 2.0 * w && gh > 2.0 * h, "{gw} x {gh}");
+    let [at_x, at_y] = super::recap::reflected();
+    assert!(at_x < 0.0 && at_y < 0.0, "{at_x} {at_y}");
+    assert!(
+        at_x.abs() < w / 2.0,
+        "it moves less than the pointer: {at_x}"
+    );
+    // The share button is on the card, not off it.
+    let [sx, sy, sw, sh] = rect_of(&rt, "recap-share");
+    rt.pointer_move(sx + sw / 2.0, sy + sh / 2.0);
+    frames(&mut rt, 0.5);
+    assert!(super::recap::tilted()[2] > 0.5, "still lit over the button");
+    rt.pointer_move(2.0, 2.0);
+    frames(&mut rt, 0.5);
+    assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "and settles again");
+
+    let mut rt = ended(SIZES[0]);
+    rt.set_system_reduced_motion(true);
+    frames(&mut rt, 0.5);
+    rt.pointer_move(x + w * 0.9, y + h * 0.9);
+    frames(&mut rt, 0.5);
+    assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "Reduce Motion");
 }

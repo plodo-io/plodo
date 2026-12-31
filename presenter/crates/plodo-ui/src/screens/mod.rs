@@ -265,7 +265,7 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
     match what {
         Copied::Code => (strings::COPIED_EMOJI, strings::COPIED_CODE),
         Copied::Qr => (strings::COPIED_EMOJI, strings::COPIED_QR),
-        Copied::Recap => (strings::COPIED_EMOJI, strings::COPIED_RECAP),
+        Copied::RecapPicture => (strings::COPIED_EMOJI, strings::COPIED_PICTURE),
         Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
         Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),
         Copied::ConnectedAgain => (strings::CONNECTED_AGAIN_EMOJI, strings::CONNECTED_AGAIN),

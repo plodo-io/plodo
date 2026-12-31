@@ -126,8 +126,6 @@ pub const ISSUE_TOOLTIP: &str = "Report a bug or idea on GitHub";
 pub const DISMISS_TOOLTIP: &str = "Hide this message";
 /// Notice after copying the session code.
 pub const COPIED_CODE: &str = "Code copied";
-/// Notice after copying the QR code.
-pub const COPIED_RECAP: &str = "Summary copied";
 /// Notice after the QR code was copied.
 pub const COPIED_QR: &str = "QR code copied";
 /// Notice after the installation ID was copied.
@@ -171,17 +169,23 @@ pub const SESSION_PACE_ONE: &str = "reaction in the last minute";
 /// Title of the busiest thirty seconds.
 pub const SESSION_MOMENT: &str = "Biggest moment";
 /// Title of the recap.
-pub const RECAP_TITLE: &str = "Your talk, in reactions";
-/// Caption over the recap's bursts.
-pub const RECAP_MOMENTS: &str = "Moments";
-/// One reaction's busiest thirty seconds.
-pub const RECAP_BURST: &str = "Biggest burst";
-/// Leaves the recap.
-pub const RECAP_NEW: &str = "New session";
-/// Copies the recap as text.
-pub const RECAP_COPY: &str = "Copy summary";
-/// Tooltip of [`RECAP_COPY`].
-pub const RECAP_COPY_TOOLTIP: &str = "Copy the totals and moments as text";
+pub const RECAP_TITLE: &str = "Take a bow";
+/// Under the total on the recap's card.
+pub const RECAP_CARD_REACTIONS: &str = "reactions from your audience";
+/// Captions of the three figures on the card.
+pub const RECAP_CARD_LENGTH: &str = "talk length";
+pub const RECAP_CARD_MOMENT: &str = "loudest moment";
+pub const RECAP_CARD_FAVOURITE: &str = "crowd favourite";
+/// The card's signature.
+pub const RECAP_CARD_SITE: &str = "plodo.io";
+/// Closes the recap.
+pub const RECAP_DONE: &str = "Done";
+/// The name of the share button on the card: it copies the card.
+pub const RECAP_PICTURE: &str = "Copy picture";
+/// Tooltip of [`RECAP_PICTURE`].
+pub const RECAP_PICTURE_TOOLTIP: &str = "Copy this card, to paste on a slide or in a message";
+/// Said when it is on the clipboard.
+pub const COPIED_PICTURE: &str = "Picture copied";
 
 // --- The tour of a new installation (wording approved as a mockup, 2026-12-27) ---
 pub const TOUR_SKIP: &str = "Skip";
