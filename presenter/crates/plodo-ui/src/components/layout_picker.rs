@@ -5,6 +5,7 @@ use plodo_core::layout::Layout;
 use rune::{Color, El, Tx, col, el, row, text};
 
 use super::dropdown::focus_ring;
+use super::feel;
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
 
@@ -54,7 +55,7 @@ fn miniature(layout: Layout) -> El {
 }
 
 fn tile<S: 'static>(
-    key: &str,
+    group: &str,
     layout: Layout,
     selected: bool,
     on_pick: impl Fn(&mut S, &mut Tx, Layout) + 'static,
@@ -75,17 +76,31 @@ fn tile<S: 'static>(
     };
     let frame = el()
         .radius(7.0)
-        .px(if selected { 2.0 } else { 1.0 })
-        .py(if selected { 2.0 } else { 1.0 })
-        .fill(ring)
+        .padding(2.0)
+        .child(if selected {
+            // One ring for the picker: it glides to the chosen tile.
+            el().key(format!("{group}-ring-{}", layout.index()))
+                .matched(format!("{group}-ring"))
+                .matched_in_place()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(7.0)
+                .border(2.0, ring)
+        } else {
+            el().pin(Some(1.0), Some(1.0), Some(1.0), Some(1.0))
+                .radius(6.0)
+                .border(1.0, ring)
+        })
         .child(miniature(layout));
     let label = text(layout.label().to_string())
         .font(style)
         .color(label_color)
         .nowrap();
+    // The ring passes under the other miniatures on its way here.
+    let order = if selected { 0 } else { 1 };
     focus_ring(
-        col()
-            .key(format!("{key}-{}", layout.index()))
+        feel::filled(col())
+            .paint_order(order)
+            .key(format!("{group}-{}", layout.index()))
             .role("radio")
             .label(layout.describe())
             .help(layout.describe())

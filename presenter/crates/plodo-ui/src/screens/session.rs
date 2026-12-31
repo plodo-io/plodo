@@ -9,10 +9,11 @@ use plodo_core::machine::Pill;
 use plodo_core::stats::RateHistory;
 use plodo_core::throttle::Density;
 use plodo_core::timeline::clock;
-use rune::{Cx, El, LiveRegion, Tx, col, el, row, text};
+use rune::{Cx, El, Haptic, LiveRegion, Tx, col, el, row, text};
 
 use super::{Dispatch, display_select, go};
 use crate::components::emoji::emoji;
+use crate::components::feel;
 use crate::components::icon::{Icons, icon};
 use crate::components::list::{card, grouped, list_row};
 use crate::components::qr::qr_card;
@@ -84,7 +85,7 @@ fn press(
 
 /// A small tinted button with a word in it.
 fn chip(label: &str) -> El {
-    row()
+    feel::filled(row())
         .px(rem(0.75))
         .py(rem(0.35))
         .radius(T.radius.control)
@@ -99,7 +100,7 @@ fn chip(label: &str) -> El {
 }
 
 fn square(i: Icons) -> El {
-    el().size(30.0, 30.0)
+    feel::filled(el().size(30.0, 30.0))
         .items_center()
         .justify_center()
         .radius(T.radius.control)
@@ -115,7 +116,7 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
         .items_center()
         .child(muted(format!("Join at {}", s.site_name()), Role::Body))
         .child(press(
-            el().px(rem(0.5)).radius(T.radius.control).child(
+            feel::quiet(el().px(rem(0.5)).radius(T.radius.control)).child(
                 text(id.to_string())
                     .font(fonts::style(Role::Code))
                     .color(T.colors.text_strong.color())
@@ -175,7 +176,7 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
 /// The warning after a gap in the stream; a press puts it away.
 fn missing(dispatch: Dispatch) -> El {
     press(
-        row().child(
+        feel::quiet(row()).child(
             text(format!("{} \u{00D7}", st::VOTES_MAY_BE_MISSING))
                 .font(fonts::style(Role::Tag))
                 .color(T.colors.danger_text.color())
@@ -197,7 +198,7 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
             .items_center()
             .gap(rem(0.5))
             .child(press(
-                col()
+                feel::quiet(col())
                     .radius(T.radius.control)
                     .child(muted(format!("Join at {}", s.site_name()), Role::Tag))
                     .child(
@@ -228,7 +229,9 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
                 go(dispatch, Intent::OpenJoinPage),
             ))
             .child(press(
-                el().radius(6.0).child(qr_card(url, QR_SMALL, 3.0)),
+                feel::filled(el())
+                    .radius(6.0)
+                    .child(qr_card(url, QR_SMALL, 3.0)),
                 "session-group-qr",
                 "Copy QR code for the join page".into(),
                 st::SESSION_QR_TOOLTIP,
@@ -331,6 +334,9 @@ fn density(s: &State, dispatch: Dispatch) -> El {
         },
         move |state: &mut State, to: usize, tx: &mut Tx| {
             if let Some(d) = Density::ALL.get(to) {
+                if *d != state.density {
+                    tx.haptic(Haptic::Selection);
+                }
                 dispatch(state, Intent::SetDensity(*d), tx);
             }
         },
@@ -384,7 +390,7 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let end = st::SESSION_END;
     c.child(
         row().w_full().justify_center().pt(rem(0.5)).child(press(
-            row()
+            feel::quiet(row())
                 .px(rem(1.0))
                 .py(rem(0.4))
                 .radius(T.radius.control)

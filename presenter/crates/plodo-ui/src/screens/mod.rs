@@ -9,11 +9,12 @@ use plodo_core::app::{Copied, Intent, Link, Route, State, display, strings};
 use plodo_core::layout::glow_rgb;
 use rune::tok::TextStyle;
 use rune::{
-    Color, Cx, El, LiveRegion, Pixels, ScrollSpec, Spring, SpringPair, SurfaceFit, Transition, Tx,
-    col, el, row, text,
+    Color, Cursor, Cx, El, LiveRegion, Pixels, ScrollSpec, Spring, SpringPair, SurfaceFit,
+    Transition, Tx, col, el, row, text,
 };
 
 use crate::components::emoji::decoration;
+use crate::components::feel;
 use crate::components::footer::{self, footer};
 use crate::components::glass;
 use crate::components::icon::{Icons, icon, logo, select_arrow};
@@ -166,6 +167,7 @@ pub(crate) fn flow(
                     .nowrap()
                     // The address is for the context menu and assistive technology; a press goes through `dispatch`.
                     .href(link.url())
+                    .cursor(Cursor::Pointer)
                     .on_press(go(dispatch, Intent::OpenLink(link)))
                     .label(label)
                     .focusable(true)
@@ -221,7 +223,8 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
                         .min_w(0.0),
                 )
                 .child(
-                    el().key("notice-dismiss")
+                    feel::quiet(el())
+                        .key("notice-dismiss")
                         .px(rem(0.4))
                         .py(rem(0.35))
                         .radius(T.radius.control)
@@ -389,7 +392,7 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
     } else {
         T.colors.muted.color()
     };
-    let mut b = el()
+    let b = el()
         .key("pin")
         .pin(
             None,
@@ -411,9 +414,10 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
         .on_press(go(dispatch, Intent::SetPinned(!on)))
         .child(icon(Icons::Thumbtack, ICON_PX, colour));
     if on {
-        b = b.fill(glass::ink((0, 0, 205, 34), (195, 211, 255, 60)));
+        feel::filled(b.fill(glass::ink((0, 0, 205, 34), (195, 211, 255, 60))))
+    } else {
+        feel::quiet(b)
     }
-    b
 }
 
 /// The whole window: tab bar, notice line, the scrollable screen of `s.route`, footer.
@@ -436,6 +440,9 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .is_some_and(|k| Some(k) != shown)
     {
         set_select_open(None);
+    }
+    if s.route != Route::Setup {
+        setup::rest();
     }
     let reduced = cx.system_reduced_transparency();
     glass::set_reduced(reduced);

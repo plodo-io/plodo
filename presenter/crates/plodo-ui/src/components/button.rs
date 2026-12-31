@@ -3,6 +3,7 @@
 
 use rune::{El, Tx, el, row, text};
 
+use super::feel;
 use crate::fonts::{self, Role};
 use crate::theme::T;
 
@@ -154,6 +155,7 @@ pub fn pill_button<S: 'static>(
             label_color,
             font_px,
         ));
+    let base = if enabled { feel::primary(base) } else { base };
     finish_with(base, key, label, None, enabled, false, font_px, on_press)
 }
 
@@ -206,6 +208,7 @@ pub fn square_button<S: 'static>(
         .items_center()
         .justify_center()
         .child(content);
+    let base = if enabled { feel::filled(base) } else { base };
     finish(base, key, name, tooltip, enabled, font_px, on_press)
 }
 

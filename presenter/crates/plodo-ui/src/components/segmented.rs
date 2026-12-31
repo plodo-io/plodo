@@ -1,8 +1,9 @@
 //! A segmented control, as the system draws it: a few named choices side by side, the chosen one raised. Pressed, or
 //! moved through with the arrow keys.
 
-use rune::{El, Shadow, Tx, row, text};
+use rune::{El, Shadow, Tx, el, row, text};
 
+use super::feel;
 use super::glass::ink;
 use super::tabs::SELECTED_DARK;
 use crate::fonts::{self, Role};
@@ -54,31 +55,47 @@ pub fn segmented<S: 'static>(
             .help(s.tooltip.to_string())
             .checked(chosen)
             // Tab comes in at the chosen one, so that Space or Return there changes nothing.
-            .focus_selected(chosen)
-            .child(
-                text((*label).to_string())
-                    .font(fonts::style(Role::Tag))
-                    .color(T.colors.text_strong.color())
-                    .nowrap()
-                    .a11y_hidden(),
-            );
+            .focus_selected(chosen);
+        // The raised face is its own element, one for the control, so that it glides to the next choice.
         if chosen {
-            segment = segment
-                .fill(ink((255, 255, 255, 255), SELECTED_DARK))
-                .box_shadow(Shadow {
-                    x: 0.0,
-                    y: 1.0,
-                    blur: 3.0,
-                    spread: 0.0,
-                    color: ink((20, 20, 60, 45), (0, 0, 0, 90)),
-                    inset: false,
-                });
+            segment = segment.child(
+                el().key(format!("{}-pill-{i}", s.key))
+                    .matched(format!("{}-pill", s.key))
+                    .matched_in_place()
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .radius(RADIUS - INSET)
+                    .fill(ink((255, 255, 255, 255), SELECTED_DARK))
+                    .box_shadow(Shadow {
+                        x: 0.0,
+                        y: 1.0,
+                        blur: 3.0,
+                        spread: 0.0,
+                        color: ink((20, 20, 60, 45), (0, 0, 0, 90)),
+                        inset: false,
+                    }),
+            );
+        } else {
+            // Above the chosen one, so that its pill passes under these words.
+            segment = segment.paint_order(1);
+            if s.enabled {
+                segment = feel::quiet(segment);
+            }
         }
+        segment = segment.child(
+            text((*label).to_string())
+                // Keyed: the pill comes and goes ahead of it, and unkeyed it would fade in anew.
+                .key(format!("{}-words-{i}", s.key))
+                .font(fonts::style(Role::Tag))
+                .color(T.colors.text_strong.color())
+                .nowrap()
+                .a11y_hidden(),
+        );
         if s.enabled {
             let choose = on_choose.clone();
             segment = segment
                 .focusable(true)
                 .press_on_return()
+                .press_scale(0.94)
                 .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
                 .on_press(move |state: &mut S, tx: &mut Tx| choose(state, i, tx));
         } else {

@@ -78,6 +78,7 @@ pub fn switch<S: 'static>(
         track = track
             .focusable(true)
             .press_on_return()
+            .press_scale(0.92)
             .on_press(move |s: &mut S, tx: &mut Tx| on_toggle(s, tx, !on));
         track = focus_ring_with(track, GLOW_RING, T.colors.switch_glow.color());
     } else {

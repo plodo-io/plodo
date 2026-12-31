@@ -9,6 +9,7 @@ use rune::{Cx, El, col, el, row, text};
 use super::session::{name_of, picture};
 use super::{Dispatch, go};
 use crate::components::button::{PillVariant, pill_button};
+use crate::components::feel;
 use crate::components::list::{grouped, list_row, section_header};
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
@@ -113,7 +114,7 @@ pub fn view(r: &Recap, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 go(dispatch, Intent::CloseRecap),
             ))
             .child(
-                row()
+                feel::quiet(row())
                     .key("recap-copy")
                     .px(rem(1.0))
                     .py(rem(0.4))

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rune::{Align, El, HasPopup, Key, KeyEvent, Side, Tx, col, row, text};
 
 use super::dropdown::focus_ring;
+use super::feel;
 use super::glass;
 use super::icon::SELECT_ARROW_BOX;
 use crate::fonts::{self, Role};
@@ -111,7 +112,7 @@ pub fn select_with<S: 'static>(
             PLACEHOLDER.color()
         })
         .a11y_hidden();
-    let trigger = row()
+    let trigger = feel::filled(row())
         .key(trigger_key.clone())
         .role("combobox")
         .label(name)

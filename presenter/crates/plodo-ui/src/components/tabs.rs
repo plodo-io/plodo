@@ -3,6 +3,7 @@
 use plodo_core::app::strings;
 use rune::{El, Shadow, Tx, col, el, row, text};
 
+use super::feel;
 use super::glass;
 use crate::fonts::{self, Role};
 use crate::theme::T;
@@ -39,6 +40,7 @@ pub(crate) const SELECTED_DARK: (u8, u8, u8, u8) = (99, 99, 104, 255);
 
 /// One segment of the control: icon, label and the optional tag; the selected one is a white pill.
 fn tab<S: 'static>(
+    group: &str,
     key: String,
     name: &str,
     selected: bool,
@@ -69,21 +71,34 @@ fn tab<S: 'static>(
         .gap(ICON_GAP_EM * body.size)
         .h(seg_h)
         .px(0.9 * body.size)
-        .radius(glass::capsule_radius(seg_h))
-        .child(icon)
-        .child(label);
+        .radius(glass::capsule_radius(seg_h));
+    // The raised pill is its own element, one for the bar, so that it glides to the other tab.
     if selected {
-        r = r
-            .fill(glass::ink((255, 255, 255, 235), SELECTED_DARK))
-            .box_shadow(Shadow {
-                x: 0.0,
-                y: 1.0,
-                blur: 4.0,
-                spread: 0.0,
-                color: glass::ink((20, 20, 60, 38), (0, 0, 0, 90)),
-                inset: false,
-            });
+        r = r.child(
+            el().key(format!("{group}-pill-{name}"))
+                .matched(format!("{group}-pill"))
+                .matched_in_place()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radius(glass::capsule_radius(seg_h))
+                .fill(glass::ink((255, 255, 255, 235), SELECTED_DARK))
+                .box_shadow(Shadow {
+                    x: 0.0,
+                    y: 1.0,
+                    blur: 4.0,
+                    spread: 0.0,
+                    color: glass::ink((20, 20, 60, 38), (0, 0, 0, 90)),
+                    inset: false,
+                }),
+        );
+    } else {
+        // Above the chosen one, so that its pill passes under these words.
+        r = feel::quiet(r).paint_order(1);
     }
+    // Keyed: the pill comes and goes ahead of them, and unkeyed they would be taken for new ones and fade in.
+    r = r
+        .child(icon.key(format!("{group}-icon-{name}")))
+        .child(label.key(format!("{group}-words-{name}")))
+        .press_scale(0.94);
     let tooltip = if name == strings::TAB_SESSION {
         strings::TAB_SESSION_TOOLTIP
     } else {
@@ -139,6 +154,7 @@ pub fn tab_bar<S: 'static>(
         .focus_group()
         .focus_follows()
         .child(tab(
+            key,
             format!("{key}-session"),
             strings::TAB_SESSION,
             active == Tab::Session,
@@ -147,6 +163,7 @@ pub fn tab_bar<S: 'static>(
             on_session,
         ))
         .child(tab(
+            key,
             format!("{key}-settings"),
             strings::TAB_SETTINGS,
             active == Tab::Settings,

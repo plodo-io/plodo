@@ -1275,3 +1275,311 @@ fn a_request_on_its_way_is_named_on_its_button() {
     let rt = runtime(s, SIZES[0]);
     assert!(texts(&rt).iter().any(|t| t == "Starting…"));
 }
+
+fn frames(rt: &mut Runtime<State>, seconds: f64) {
+    for _ in 0..(seconds * 60.0).round().max(1.0) as u32 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn tap(rt: &mut Runtime<State>, key: &str) {
+    rt.click(key);
+    frames(rt, 1.0 / 60.0);
+}
+
+fn centre(rt: &Runtime<State>, key: &str) -> (f32, f32) {
+    let r = info(rt, key).unwrap_or_else(|| panic!("{key}")).rect;
+    (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+}
+
+/// Whether holding the pointer down on `key` changes how it looks.
+fn answers_a_press(state: State, key: &str) -> bool {
+    let mut rt = moving(state, (400.0, 1800.0));
+    frames(&mut rt, 1.0);
+    let (x, y) = centre(&rt, key);
+    rt.pointer_move(x, y);
+    frames(&mut rt, 0.5);
+    let look = |rt: &Runtime<State>| {
+        let e = info(rt, key).unwrap();
+        (e.scale, format!("{:?}", e.effective_fill))
+    };
+    let hovered = look(&rt);
+    rt.pointer_down(x, y);
+    frames(&mut rt, 0.3);
+    look(&rt) != hovered
+}
+
+#[test]
+fn every_pressable_answers_while_held() {
+    const ROLES: [&str; 7] = [
+        "button", "tab", "radio", "checkbox", "switch", "link", "combobox",
+    ];
+    let mut poses = poses();
+    let mut waiting = session_live();
+    apply(&mut waiting, Intent::SetCelebrate(true));
+    poses.push(("sharing", sharing_settings()));
+    poses.push(("waiting", waiting));
+    let mut silent = Vec::new();
+    for (name, state) in poses {
+        let keys: Vec<String> = moving(state.clone(), (400.0, 1800.0))
+            .elements()
+            .into_iter()
+            .filter(|e| ROLES.contains(&e.role) && !e.disabled && !e.inert)
+            .filter_map(|e| e.key)
+            .collect();
+        for key in keys {
+            // A link inside a sentence stays as text is; the system gives it the pointing hand.
+            if key.contains("-link-terms")
+                || key.starts_with("setup-link")
+                || key == "settings-link-github"
+                || key == "settings-link-licenses"
+            {
+                continue;
+            }
+            if !answers_a_press(state.clone(), &key) {
+                silent.push(format!("{name}: {key}"));
+            }
+        }
+    }
+    assert!(silent.is_empty(), "no answer to a press: {silent:#?}");
+}
+
+#[test]
+fn the_selection_glides_to_the_pressed_tab_and_level() {
+    for (from, to, pill) in [
+        ("tabs-session", "tabs-settings", "tabs-pill"),
+        (
+            "session-density-2",
+            "session-density-0",
+            "session-density-pill",
+        ),
+    ] {
+        let mut s = session_live();
+        apply(&mut s, Intent::SetCelebrate(true));
+        let mut rt = moving(s, (400.0, 1800.0));
+        frames(&mut rt, 1.0);
+        let selected = |rt: &Runtime<State>| {
+            rt.elements()
+                .into_iter()
+                .find(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with(pill)))
+                .unwrap_or_else(|| panic!("no {pill}"))
+                .rect[0]
+        };
+        let start = selected(&rt);
+        tap(&mut rt, to);
+        frames(&mut rt, 0.05);
+        let under_way = selected(&rt);
+        frames(&mut rt, 1.0);
+        let end = selected(&rt);
+        assert!((start - end).abs() > 20.0, "{from} to {to}: {start} {end}");
+        assert!(
+            (under_way - end).abs() > 2.0,
+            "{from} to {to}: it jumped to {under_way}"
+        );
+    }
+}
+
+#[test]
+fn a_picked_reaction_and_its_number_pop_in() {
+    let mut rt = moving(State::new(), SIZES[0]);
+    frames(&mut rt, 0.5);
+    tap(&mut rt, "setup-emoji1");
+    frames(&mut rt, 0.03);
+    let badge = info(&rt, "setup-order1").unwrap();
+    assert!(badge.scale < 0.95, "{}", badge.scale);
+    frames(&mut rt, 1.5);
+    assert!((info(&rt, "setup-order1").unwrap().scale - 1.0).abs() < 0.01);
+}
+
+fn count_x(rt: &Runtime<State>) -> f32 {
+    rt.elements()
+        .into_iter()
+        .find(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.ends_with(" of 3")))
+        .unwrap()
+        .rect[0]
+}
+
+/// How far the count strays sideways in the next 0.4 s.
+fn shake(rt: &mut Runtime<State>, rest: f32) -> f32 {
+    let mut most: f32 = 0.0;
+    for _ in 0..24 {
+        frames(rt, 1.0 / 60.0);
+        most = most.max((count_x(rt) - rest).abs());
+    }
+    most
+}
+
+#[test]
+fn a_fourth_pick_shakes_the_count_and_picks_nothing() {
+    let mut s = State::new();
+    choose(&mut s, 3);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let rest = count_x(&rt);
+    let ids = rt.state.setup.chosen_ids();
+    let (x, y) = centre(&rt, "setup-emoji3");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    assert!(shake(&mut rt, rest) > 2.0, "the count did not move");
+    assert_eq!(rt.state.setup.chosen_ids(), ids);
+    assert!(info(&rt, "setup-emoji3").unwrap().disabled);
+    // Back on the screen later, it stands still.
+    tap(&mut rt, "tabs-settings");
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "tabs-session");
+    assert!(shake(&mut rt, rest) < 0.5, "it shook again by itself");
+}
+
+#[test]
+fn picks_and_levels_tap_the_trackpad() {
+    let mut s = State::new();
+    let mut rt = moving(s.clone(), SIZES[0]);
+    tap(&mut rt, "setup-emoji1");
+    assert_eq!(rt.take_haptics(), vec![rune::Haptic::Selection]);
+    s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    let mut rt = moving(s, (400.0, 1800.0));
+    frames(&mut rt, 0.5);
+    tap(&mut rt, "session-density-0");
+    assert_eq!(rt.take_haptics(), vec![rune::Haptic::Selection]);
+    frames(&mut rt, 0.5);
+    tap(&mut rt, "session-density-0");
+    assert!(rt.take_haptics().is_empty(), "nothing changed");
+}
+
+#[test]
+fn a_reaction_picked_before_the_screen_showed_stands_still() {
+    let mut s = State::new();
+    choose(&mut s, 3);
+    let rt = moving(s, SIZES[0]);
+    let face = info(&rt, "setup-face0").unwrap();
+    assert!((face.scale - 1.0).abs() < 0.001, "{}", face.scale);
+}
+
+#[test]
+fn support_comes_before_reporting_a_bug() {
+    let mut s = State::new();
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    s.support_link = true;
+    let rt = runtime(s, (400.0, 1800.0));
+    let y = |key: &str| info(&rt, key).unwrap().rect[1];
+    assert!(y("settings-tour") < y("settings-link-support"));
+    assert!(y("settings-link-support") < y("settings-issue"));
+}
+
+#[test]
+fn a_gliding_pill_passes_under_the_words_it_leaves() {
+    for (from, to, pill) in [
+        ("tabs-session", "tabs-settings", "tabs-pill"),
+        (
+            "session-density-0",
+            "session-density-2",
+            "session-density-pill",
+        ),
+    ] {
+        let mut s = session_live();
+        apply(&mut s, Intent::SetCelebrate(true));
+        if from == "session-density-0" {
+            apply(
+                &mut s,
+                Intent::SetDensity(plodo_core::throttle::Density::ALL[0]),
+            );
+        }
+        let mut rt = moving(s, (400.0, 1800.0));
+        frames(&mut rt, 1.0);
+        tap(&mut rt, to);
+        let mut covered = 0;
+        for _ in 0..30 {
+            frames(&mut rt, 1.0 / 60.0);
+            let (x, y) = centre(&rt, from);
+            let stack: Vec<String> = rt
+                .elements_at(x, y)
+                .into_iter()
+                .filter_map(|p| p.key.as_deref().map(str::to_string))
+                .collect();
+            let at = |want: &str| stack.iter().position(|k| k.starts_with(want));
+            if let (Some(p), Some(f)) = (at(pill), at(from)) {
+                covered += 1;
+                assert!(f < p, "{from}: the pill is on top: {stack:?}");
+            }
+        }
+        assert!(covered > 0, "{from}: the pill never passed over it");
+    }
+}
+
+#[test]
+fn links_show_a_pointing_hand() {
+    let mut settings = State::new();
+    apply(&mut settings, Intent::GoTab(Route::Settings));
+    settings.support_link = true;
+    let mut setup = State::new();
+    setup.support_link = true;
+    for (state, keys) in [
+        (
+            settings,
+            &[
+                "settings-link-privacy",
+                "settings-issue",
+                "settings-link-support",
+                "settings-link-github",
+                "settings-link-licenses",
+            ][..],
+        ),
+        (
+            setup,
+            &["setup-link-terms", "setup-link-site", "setup-link-support"][..],
+        ),
+    ] {
+        let mut rt = runtime(state, (400.0, 1800.0));
+        for key in keys {
+            let (x, y) = centre(&rt, key);
+            rt.pointer_move(x, y);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.cursor(), rune::Cursor::Pointer, "{key}");
+        }
+    }
+}
+
+#[test]
+fn the_words_of_a_choice_never_fade_as_the_pill_arrives() {
+    for (to, word) in [
+        ("tabs-settings", "Settings"),
+        ("tabs-settings", "Session"),
+        ("session-density-0", "Calm"),
+        ("session-density-0", "Full"),
+    ] {
+        let mut s = session_live();
+        apply(&mut s, Intent::SetCelebrate(true));
+        let mut rt = moving(s, (400.0, 1800.0));
+        frames(&mut rt, 1.0);
+        tap(&mut rt, to);
+        for frame in 0..20 {
+            let seen: Vec<f32> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| e.text.as_deref() == Some(word))
+                .map(|e| e.opacity)
+                .collect();
+            assert_eq!(seen, [1.0], "{to}, {word}, frame {frame}");
+            frames(&mut rt, 1.0 / 60.0);
+        }
+    }
+}
+
+#[test]
+fn the_start_button_rises_under_the_pointer() {
+    let mut s = State::new();
+    choose(&mut s, 1);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let (x, y) = centre(&rt, "setup-start");
+    let at_rest = info(&rt, "setup-start").unwrap();
+    rt.pointer_move(x, y);
+    frames(&mut rt, 0.5);
+    let hovered = info(&rt, "setup-start").unwrap();
+    assert!(hovered.scale > 1.01, "{}", hovered.scale);
+    assert_ne!(
+        format!("{:?}", at_rest.effective_fill),
+        format!("{:?}", hovered.effective_fill)
+    );
+}
