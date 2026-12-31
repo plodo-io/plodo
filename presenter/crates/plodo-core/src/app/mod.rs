@@ -244,6 +244,11 @@ impl Default for State {
 }
 
 impl State {
+    /// Seconds on the clock of the last sample: what moves at most once a sample goes by it.
+    pub fn clock(&self) -> f64 {
+        self.clock
+    }
+
     /// The state at launch: setup screen, nothing chosen, celebration off.
     pub fn new() -> Self {
         Self {

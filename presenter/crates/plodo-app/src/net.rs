@@ -245,12 +245,32 @@ pub fn finish() {
     }
 }
 
+thread_local! {
+    /// The sample in which a reaction last moved the room.
+    static MOVED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 /// One event of the driver, on the UI thread. No input caused it, so Rune would show a toast, an alert or a screen it brings
 /// without its transition unless asked to animate.
 fn deliver_event(s: &mut State, event: Event, tx: &mut Tx) {
-    let shown = (s.copied(), s.alert().is_some(), view_of(s));
+    let shown = (
+        s.copied(),
+        s.alert().is_some(),
+        view_of(s),
+        std::mem::discriminant(&s.pill()),
+    );
+    let vote = matches!(event, Event::Vote { .. });
     dispatch(s, Intent::Session(event), tx);
-    if (s.copied(), s.alert().is_some(), view_of(s)) != shown {
+    // Reactions move the numbers and the bars at most once in a sample, however many there are.
+    let moves = vote && MOVED.replace(Some(s.clock().to_bits())) != Some(s.clock().to_bits());
+    if moves
+        || (
+            s.copied(),
+            s.alert().is_some(),
+            view_of(s),
+            std::mem::discriminant(&s.pill()),
+        ) != shown
+    {
         tx.animated();
     }
 }
@@ -407,7 +427,7 @@ mod tests {
         deliver_event(&mut s, ok, &mut Tx::default());
         let mut tx = Tx::default();
         deliver_event(&mut s, Event::StreamOpened, &mut tx);
-        assert!(!tx.requested().animated(), "no toast, nothing to animate");
+        assert!(tx.requested().animated(), "the dot changes colour");
         let mut tx = Tx::default();
         deliver_event(&mut s, Event::StreamEnded { jitter: 0.5 }, &mut tx);
         assert_eq!(s.alert(), None, "not yet: it may be back in a moment");
@@ -445,6 +465,11 @@ mod tests {
             emoji: e.id.to_string(),
         };
         assert!(asked(&mut s, vote()), "the first reaction");
-        assert!(!asked(&mut s, vote()), "the same screen");
+        // One in a sample moves; a flood does not animate every one of them.
+        apply(&mut s, Intent::Sample { t: 1.0 });
+        assert!(asked(&mut s, vote()), "the numbers move");
+        assert!(!asked(&mut s, vote()), "not twice in one sample");
+        apply(&mut s, Intent::Sample { t: 1.5 });
+        assert!(asked(&mut s, vote()), "again in the next");
     }
 }

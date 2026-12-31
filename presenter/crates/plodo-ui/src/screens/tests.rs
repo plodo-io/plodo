@@ -1731,3 +1731,227 @@ fn a_screen_that_is_left_is_gone_at_once() {
         frames(&mut rt, 1.0);
     }
 }
+
+fn vote(i: usize) -> Intent {
+    Intent::Session(Event::Vote {
+        emoji: PALETTE[i].id.to_string(),
+    })
+}
+
+/// A live session on screen, at rest, with the sample clock running.
+fn live_room() -> Runtime<State> {
+    let mut s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    // Reacted to, so that it is the room and not the invitation; two, so that a third does not move the others.
+    for i in [0, 0, 0, 1, 1] {
+        apply(&mut s, vote(i));
+    }
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    rt
+}
+
+/// A second goes by.
+fn later(rt: &mut Runtime<State>) {
+    let t = rt.state.clock() + 1.0;
+    arrives(rt, Intent::Sample { t });
+}
+
+fn first_text(rt: &Runtime<State>, prefix: &str) -> rune::ElementInfo {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.text.is_some() && e.key.as_deref().is_some_and(|k| k.starts_with(prefix)))
+        .unwrap_or_else(|| panic!("{prefix}"))
+}
+
+#[test]
+fn a_number_that_changes_rolls_up_into_place() {
+    let mut rt = live_room();
+    for prefix in ["session-pace-n", "session-total0-n"] {
+        let rest = first_text(&rt, prefix).rect[1];
+        arrives(&mut rt, vote(0));
+        let rolling = first_text(&rt, prefix);
+        assert!(
+            rolling.rect[1] > rest + 2.0,
+            "{prefix}: {} {rest}",
+            rolling.rect[1]
+        );
+        assert_eq!(rolling.opacity, 1.0, "{prefix} would flicker in a burst");
+        // Inside its own box: the box stays, the new number comes from just under it and the old one leaves over it.
+        let frame = prefix.trim_end_matches("-n");
+        let frame = if frame == "session-pace" {
+            "session-pace-number"
+        } else {
+            frame
+        };
+        let [_, y, _, h] = rect_of(&rt, frame);
+        assert!((y - rest).abs() < 0.5, "{prefix}: the box moved");
+        assert!(
+            rolling.rect[1] > y + h * 0.5,
+            "{prefix} did not come from below the box"
+        );
+        let left = rt
+            .elements()
+            .into_iter()
+            .find(|e| {
+                e.exiting
+                    && e.text.is_some()
+                    && e.key.as_deref().is_some_and(|k| k.starts_with(prefix))
+            })
+            .unwrap_or_else(|| panic!("{prefix}: the old one is gone at once"));
+        assert!(
+            left.rect[1] < rest,
+            "{prefix}: the old one did not leave upwards"
+        );
+        frames(&mut rt, 1.0);
+        assert!((first_text(&rt, prefix).rect[1] - rest).abs() < 0.5);
+    }
+}
+
+#[test]
+fn the_reaction_that_came_in_hops() {
+    let mut rt = live_room();
+    let face = |rt: &Runtime<State>, key: &str| rect_of(rt, key)[1];
+    let (a, b) = (face(&rt, "session-face0"), face(&rt, "session-face1"));
+    let sample = rt.state.clock() + 0.5;
+    arrives(&mut rt, Intent::Sample { t: sample });
+    arrives(&mut rt, vote(0));
+    let mut low = [a, b];
+    for _ in 0..24 {
+        low[0] = low[0].min(face(&rt, "session-face0"));
+        low[1] = low[1].min(face(&rt, "session-face1"));
+        frames(&mut rt, 1.0 / 60.0);
+    }
+    assert!(a - low[0] > 2.0, "no hop: {} from {a}", low[0]);
+    assert!(b - low[1] < 0.5, "the other one hopped too");
+    // Coming back to the screen does not replay it.
+    tap(&mut rt, "tabs-settings");
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "tabs-session");
+    frames(&mut rt, 1.0);
+    let rest = face(&rt, "session-face0");
+    for _ in 0..24 {
+        frames(&mut rt, 1.0 / 60.0);
+        assert!((face(&rt, "session-face0") - rest).abs() < 0.5);
+    }
+}
+
+#[test]
+fn the_newest_bar_grows() {
+    let mut rt = live_room();
+    // The quieter lane: the loudest one is already as tall as a lane gets.
+    let bar = |rt: &Runtime<State>| rect_of(rt, "session-bar1-0")[3];
+    let before = bar(&rt);
+    arrives(&mut rt, vote(1));
+    let under_way = bar(&rt);
+    frames(&mut rt, 1.0);
+    let after = bar(&rt);
+    assert!(
+        before < after && under_way < after - 1.0,
+        "{before} {under_way} {after}"
+    );
+}
+
+#[test]
+fn the_content_eases_down_under_an_alert() {
+    let mut rt = live_room();
+    let top = rect_of(&rt, "session-pace")[1];
+    for t in 0..14 {
+        later(&mut rt);
+        if t == 0 {
+            arrives(&mut rt, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+        }
+        if rt.state.alert().is_some() {
+            break;
+        }
+    }
+    assert!(rt.state.alert().is_some());
+    let under_way = rect_of(&rt, "session-pace")[1];
+    frames(&mut rt, 1.0);
+    let after = rect_of(&rt, "session-pace")[1];
+    assert!(
+        after > top + 10.0 && under_way < after - 1.0,
+        "{top} {under_way} {after}"
+    );
+}
+
+#[test]
+fn the_connection_dot_changes_through_the_colours_between() {
+    let mut rt = live_room();
+    let colour = |rt: &Runtime<State>| {
+        let e = info(rt, "pill-mark").expect("the dot");
+        format!("{:?} {:?}", e.effective_fill, e.border_color)
+    };
+    let before = colour(&rt);
+    arrives(&mut rt, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+    for _ in 0..14 {
+        later(&mut rt);
+    }
+    frames(&mut rt, 1.0);
+    let down = colour(&rt);
+    assert_ne!(before, down);
+    arrives(&mut rt, Intent::Session(Event::StreamOpened));
+    let under_way = colour(&rt);
+    frames(&mut rt, 1.0);
+    let back = colour(&rt);
+    assert!(
+        under_way != down && under_way != back,
+        "{down} {under_way} {back}"
+    );
+}
+
+#[test]
+fn the_pin_tilts_in_when_it_is_stuck() {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let mut rt = moving(State::new(), SIZES[0]);
+    frames(&mut rt, 1.0);
+    let width = |rt: &Runtime<State>| rect_of(rt, "pin-icon")[2];
+    let upright = width(&rt);
+    tap(&mut rt, "pin");
+    frames(&mut rt, 3.0 / 60.0);
+    let under_way = width(&rt);
+    frames(&mut rt, 1.0);
+    let stuck = width(&rt);
+    assert!(
+        stuck > upright + 2.0 && under_way < stuck - 0.2,
+        "{upright} {under_way} {stuck}"
+    );
+}
+
+#[test]
+fn a_reaction_picked_again_pops_again() {
+    let mut rt = moving(State::new(), SIZES[0]);
+    frames(&mut rt, 0.5);
+    for round in 0..3 {
+        tap(&mut rt, "setup-emoji1");
+        frames(&mut rt, 2.0 / 60.0);
+        let face = info(&rt, "setup-face1").unwrap().scale;
+        assert!(face < 0.95, "round {round}: no pop, {face}");
+        frames(&mut rt, 1.5);
+        tap(&mut rt, "setup-emoji1");
+        frames(&mut rt, 1.5);
+    }
+}
+
+#[test]
+fn an_alert_does_not_push_the_recap_buttons_out_of_the_window() {
+    for size in SIZES {
+        let mut s = session_live();
+        apply(&mut s, vote(0));
+        let mut rt = moving(s, size);
+        frames(&mut rt, 1.0);
+        arrives(&mut rt, Intent::Session(Event::Terminate));
+        frames(&mut rt, 2.0);
+        assert!(rt.state.alert().is_some() && rt.state.recap.is_some());
+        let [_, y, _, h] = rect_of(&rt, "content");
+        let [_, by, _, bh] = rect_of(&rt, "recap-copy");
+        assert!(
+            by + bh <= y + h,
+            "{size:?}: ends at {} of {}",
+            by + bh,
+            y + h
+        );
+    }
+}

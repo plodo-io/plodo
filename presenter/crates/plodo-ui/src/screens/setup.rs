@@ -1,14 +1,12 @@
 //! Setup screen: title, the reactions to pick from (all of them on screen, up to three), "Start session", the terms
 //! line and two small links.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{Intent, Link, MAX_OPTIONS, State};
 use plodo_core::emoji::PALETTE;
-use rune::{
-    Beat, Cx, El, Haptic, Sequence, Spring, SpringPair, Transition, Tx, col, el, row, text,
-};
+use rune::{Beat, El, Haptic, Sequence, Spring, SpringPair, Transition, Tx, col, el, row, text};
 
 use super::{Dispatch, Seg, flow, go};
 use crate::components::button::{PillVariant, pill_button};
@@ -35,6 +33,8 @@ thread_local! {
     static FULL_PRESSES: Cell<u32> = const { Cell::new(0) };
     /// The reaction last picked on this screen: the only one that bounces.
     static JUST_PICKED: Cell<Option<usize>> = const { Cell::new(None) };
+    /// How often each reaction has been picked, never reset.
+    static PICKS: RefCell<[u32; PALETTE.len()]> = const { RefCell::new([0; PALETTE.len()]) };
 }
 
 /// Forgets the presses, so that the count does not shake again when the screen comes back.
@@ -84,6 +84,7 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
         .fill(T.colors.surface.color())
         .border(T.control.border, T.colors.border.color())
         .child({
+            let picks = PICKS.with_borrow(|p| p[i]);
             let face = el()
                 .key(format!("setup-face{i}"))
                 .a11y_hidden()
@@ -94,11 +95,15 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
             } else {
                 face
             };
-            if picked.is_some() && JUST_PICKED.with(Cell::get) == Some(i) {
+            let face = if picked.is_some() && JUST_PICKED.with(Cell::get) == Some(i) {
                 face.sequence(Sequence::new(&POP))
             } else {
                 face
-            }
+            };
+            // A new slot for each pick, so that the face bounces every time it is picked and not only the first.
+            el().key(format!("setup-pop{i}-{picks}"))
+                .transition(Transition::none())
+                .child(face)
         });
     if let Some(n) = picked {
         t = t
@@ -145,6 +150,7 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
                 rest();
                 if picked.is_none() {
                     JUST_PICKED.with(|p| p.set(Some(i)));
+                    PICKS.with_borrow_mut(|p| p[i] += 1);
                 }
                 tx.haptic(Haptic::Selection);
                 dispatch(state, intent.clone(), tx);
@@ -178,7 +184,7 @@ fn site_links(support: bool) -> Vec<Seg<'static>> {
     line
 }
 
-pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
+pub fn view(s: &State, dispatch: Dispatch) -> El {
     let mut grid = row()
         .key("setup-grid")
         .w(COLUMNS * TILE + (COLUMNS - 1.0) * TILE_GAP)
@@ -240,7 +246,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         .key("setup")
         .w_full()
         // Centred between the bars when the content is shorter than the window.
-        .min_h(super::content_height(cx))
+        .grow(1.0)
         .justify_center()
         .items_center()
         .child(

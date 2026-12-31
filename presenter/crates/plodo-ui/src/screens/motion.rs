@@ -1,10 +1,10 @@
 //! How one screen gives way to the next. What both show (the picked reactions, the code, the QR) travels; the rest
 //! arrives, and what leaves is gone at once, so that two screens are never seen through each other.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use plodo_core::app::{Route, State};
-use rune::{El, Spring, SpringPair, Transition};
+use rune::{Beat, Edge, El, Sequence, Spring, SpringPair, Transition, el, text};
 
 /// What the window shows between its two bars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,5 +84,70 @@ pub(crate) fn part(e: El, i: u8, staged: bool) -> El {
             .enter_delay(FIRST_S + STEP_S * f32::from(i))
     } else {
         e.transition(Transition::none())
+    }
+}
+
+/// A number that changes inside its own box, like a counter: the new one slides up into it as the old one slides out.
+pub(crate) fn number(key: &str, value: String, name: &str, style: impl FnOnce(El) -> El) -> El {
+    let words = text(value.clone()).key(format!("{name}-n{value}"));
+    let turn = Spring::new(0.3, 0.0);
+    el().key(key.to_string()).clip_y().child(
+        style(words).transition(
+            Transition::asymmetric(
+                Transition::move_edge(Edge::Bottom),
+                Transition::move_edge(Edge::Top),
+            )
+            .springs(SpringPair::new(turn, turn)),
+        ),
+    )
+}
+
+/// A short hop: up, past its place a little, and back.
+const HOP: [Beat; 3] = [
+    Beat::new(0.0),
+    Beat::new(0.12).translate(0.0, -6.0),
+    Beat::new(0.32),
+];
+
+/// One reaction's total as last seen, how many hops it has made, and the sample it last hopped in.
+#[derive(Default)]
+struct Hops {
+    seen: Option<u64>,
+    made: u32,
+    at: f64,
+}
+
+thread_local! {
+    static HOPS: RefCell<Vec<Hops>> = RefCell::default();
+}
+
+/// Forgets the hops: coming back to the room does not replay them.
+pub(crate) fn rest() {
+    HOPS.with_borrow_mut(Vec::clear);
+}
+
+/// `e` hops when the total of lane `i` has grown, at most once in a sample: a flood must not keep it in the air.
+pub(crate) fn hopping(e: El, i: usize, count: u64, clock: f64) -> El {
+    let made = HOPS.with_borrow_mut(|hops| {
+        if hops.len() <= i {
+            hops.resize_with(i + 1, Hops::default);
+        }
+        let h = &mut hops[i];
+        if h.seen.is_some_and(|seen| count > seen) && (h.made == 0 || h.at != clock) {
+            h.made += 1;
+            h.at = clock;
+        }
+        h.seen = Some(count);
+        h.made
+    });
+    // A new key for each hop, so that the sequence plays again.
+    let slot = el()
+        .key(format!("hop{i}-{made}"))
+        .transition(Transition::none())
+        .child(e);
+    if made > 0 {
+        slot.sequence(Sequence::new(&HOP))
+    } else {
+        slot
     }
 }

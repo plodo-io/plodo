@@ -34,7 +34,11 @@ pub fn status_pill<S: 'static>(
     on_reconnect: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let style = fonts::style(Role::Tag);
-    let mark = el().size(DOT, DOT).radius(DOT / 2.0);
+    // Keyed, so that it changes through the colours between.
+    let mark = el()
+        .key(format!("{key}-mark"))
+        .size(DOT, DOT)
+        .radius(DOT / 2.0);
     let mark = match pill {
         Pill::Ready | Pill::Connected => mark.fill(T.colors.success.color()),
         // On its way is not a fault: red is kept for a connection that has to be tried again.

@@ -159,7 +159,8 @@ pub fn view(r: &Recap, cx: &mut Cx<State>, dispatch: Dispatch, ending: bool) -> 
     let mut c = col()
         .key("recap")
         .w_full()
-        .min_h(super::content_height(cx))
+        // What is left of the window, less whatever an alert above has taken.
+        .grow(1.0)
         .child(el().grow(1.0))
         .child(part(
             col()

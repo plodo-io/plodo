@@ -251,13 +251,6 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
     live
 }
 
-/// Height of the scrolling content's visible area, less the screen's own padding: the window less the two floating bars.
-pub(crate) fn content_height(cx: &Cx<State>) -> f32 {
-    let top = tabs::BAR_TOP + tabs::BAR_HEIGHT + rem(0.5);
-    let bottom = footer::FOOTER_HEIGHT + footer::FOOTER_MARGIN + rem(0.5);
-    (cx.window_size().1 - top - bottom - 2.0 * T.space.section).max(0.0)
-}
-
 /// Size of the emoji of a toast and of the notice line.
 const TOAST_EMOJI: f32 = rem(1.25);
 
@@ -415,7 +408,12 @@ fn pin_button(on: bool, dispatch: Dispatch) -> El {
         .press_on_return()
         .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
         .on_press(go(dispatch, Intent::SetPinned(!on)))
-        .child(icon(Icons::Thumbtack, ICON_PX, colour));
+        // Tilted when it is stuck in.
+        .child(
+            el().key("pin-icon")
+                .rotate(if on { std::f32::consts::FRAC_PI_4 } else { 0.0 })
+                .child(icon(Icons::Thumbtack, ICON_PX, colour)),
+        );
     if on {
         feel::filled(b.fill(glass::ink((0, 0, 205, 34), (195, 211, 255, 60))))
     } else {
@@ -491,6 +489,9 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     );
     LIFTED.with(|l| l.borrow_mut().clear());
     let now = view_of(s);
+    if now != View::Live {
+        motion::rest();
+    }
     let before = motion::show(now);
     let (view_key, arrival) = motion::screen(now, before);
     let screen = match s.route {
@@ -500,7 +501,7 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 let ending = matches!(before, Some(View::Waiting | View::Live));
                 recap::view(r, cx, dispatch, ending)
             }
-            None => setup::view(s, cx, dispatch),
+            None => setup::view(s, dispatch),
         },
         Route::Session => session::view(s, cx, dispatch, before == Some(View::Waiting)),
         Route::Settings => settings::view(s, cx, dispatch),
@@ -517,12 +518,15 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             col()
                 .key("screen")
                 .w_full()
+                // At least the window between the bars, so that a screen can fill what an alert leaves of it.
+                .min_h(cx.window_size().1 - top_inset - bottom_inset)
                 .padding(T.space.section)
                 .child(notice(s, dispatch))
                 .child(
                     col()
                         .key(view_key)
                         .w_full()
+                        .grow(1.0)
                         .transition(arrival)
                         .child(screen),
                 ),

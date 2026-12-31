@@ -11,7 +11,7 @@ use plodo_core::throttle::Density;
 use plodo_core::timeline::clock;
 use rune::{Cx, El, Haptic, LiveRegion, Transition, Tx, col, el, row, text};
 
-use super::motion::part;
+use super::motion::{hopping, number, part};
 use super::{Dispatch, display_select, go};
 use crate::components::emoji::emoji;
 use crate::components::feel;
@@ -275,12 +275,16 @@ fn hero(s: &State) -> El {
             row()
                 .items_center()
                 .gap(rem(0.6))
-                .child(
-                    text(format_count(last))
-                        .font(fonts::style(Role::Hero))
-                        .color(T.colors.text_strong.color())
-                        .nowrap(),
-                )
+                .child(number(
+                    "session-pace-number",
+                    format_count(last),
+                    "session-pace",
+                    |t| {
+                        t.font(fonts::style(Role::Hero))
+                            .color(T.colors.text_strong.color())
+                            .nowrap()
+                    },
+                ))
                 .child(muted(words, Role::Body)),
         );
     if let Some(before) = before.filter(|&b| b > 0 && b != last) {
@@ -306,7 +310,7 @@ fn hero(s: &State) -> El {
 }
 
 /// The bars of one lane, all lanes on one scale; the tallest of this lane stands out.
-fn bars(values: &[u32], max: u32) -> El {
+fn bars(lane: usize, values: &[u32], max: u32) -> El {
     let top = values.iter().copied().max().unwrap_or(0);
     let mut r = row()
         .grow(1.0)
@@ -314,7 +318,7 @@ fn bars(values: &[u32], max: u32) -> El {
         .items_end()
         .gap(BAR_GAP)
         .a11y_hidden();
-    for &v in values {
+    for (j, &v) in values.iter().enumerate() {
         let h = if v == 0 {
             2.0
         } else {
@@ -325,7 +329,13 @@ fn bars(values: &[u32], max: u32) -> El {
         } else {
             T.colors.secondary.color()
         };
-        let mut bar = el().grow(1.0).h(h).radius(2.0).fill(colour);
+        // Keyed, so that it grows from what it was.
+        let mut bar = el()
+            .key(format!("session-bar{lane}-{j}"))
+            .grow(1.0)
+            .h(h)
+            .radius(2.0)
+            .fill(colour);
         if v != 0 && v != top {
             bar = bar.layer_opacity(0.55);
         }
@@ -468,17 +478,23 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
                         name_of(&opt.emoji),
                         opt.count
                     ))
-                    .child(face(format!("session-face{i}"), &opt.emoji, 28.0))
-                    .child(bars(values, max))
-                    .child(
-                        row().w(total_w).justify_end().child(
-                            text(format_count(opt.count))
-                                .key(format!("session-total{i}"))
-                                .font(fonts::style(Role::Title5))
+                    .child(hopping(
+                        face(format!("session-face{i}"), &opt.emoji, 28.0),
+                        i,
+                        opt.count,
+                        s.clock(),
+                    ))
+                    .child(bars(i, values, max))
+                    .child(row().w(total_w).justify_end().child(number(
+                        &format!("session-total{i}"),
+                        format_count(opt.count),
+                        &format!("session-total{i}"),
+                        |t| {
+                            t.font(fonts::style(Role::Title5))
                                 .color(T.colors.text_strong.color())
-                                .nowrap(),
-                        ),
-                    ),
+                                .nowrap()
+                        },
+                    ))),
             );
         }
         // The axis, with the warning about lost votes in it, so that nothing moves when it appears.
