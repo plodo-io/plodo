@@ -172,6 +172,8 @@ fn expire_copy_notice(s: &mut State, t: f64, tx: &mut Tx) -> bool {
 fn poll(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     // The logo's glint runs with or without a session; it needs no state.
     plodo_ui::components::glint::poll(t, tx);
+    // The totals of the recap, while they count up.
+    plodo_ui::screens::recap::poll(t, tx);
     let expired = expire_copy_notice(s, t, tx);
     // The tick also times a Start that is slow to be answered.
     if s.session().is_none() && !s.is_starting() {

@@ -19,6 +19,7 @@ use plodo_api::telemetry::{EVERY, QUIT_LIMIT, Sender, Usage};
 use plodo_core::app::{AppEffect, Intent, State};
 use plodo_core::machine::{Event, NetCmd};
 use plodo_core::persist::PendingEnd;
+use plodo_ui::screens::view_of;
 use rune::Tx;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
@@ -244,12 +245,12 @@ pub fn finish() {
     }
 }
 
-/// One event of the driver, on the UI thread. No input caused it, so Rune would show a toast or an alert it brings without
-/// its transition unless asked to animate.
+/// One event of the driver, on the UI thread. No input caused it, so Rune would show a toast, an alert or a screen it brings
+/// without its transition unless asked to animate.
 fn deliver_event(s: &mut State, event: Event, tx: &mut Tx) {
-    let shown = (s.copied(), s.alert().is_some());
+    let shown = (s.copied(), s.alert().is_some(), view_of(s));
     dispatch(s, Intent::Session(event), tx);
-    if (s.copied(), s.alert().is_some()) != shown {
+    if (s.copied(), s.alert().is_some(), view_of(s)) != shown {
         tx.animated();
     }
 }
@@ -418,5 +419,32 @@ mod tests {
         deliver_event(&mut s, Event::StreamOpened, &mut tx);
         assert_eq!(s.alert(), None);
         assert!(tx.requested().animated());
+    }
+
+    #[test]
+    fn a_new_screen_brought_by_the_network_asks_to_be_animated() {
+        let mut s = State::new();
+        let e = &plodo_core::emoji::PALETTE[0];
+        let choose = Intent::ChooseEmoji {
+            slot: 0,
+            id: e.id.to_string(),
+        };
+        apply(&mut s, choose);
+        apply(&mut s, Intent::Start);
+        let asked = |s: &mut State, event| {
+            let mut tx = Tx::default();
+            deliver_event(s, event, &mut tx);
+            tx.requested().animated()
+        };
+        let ok = Event::CreateOk {
+            session_id: "ABC-DEF".into(),
+            token: "t".into(),
+        };
+        assert!(asked(&mut s, ok), "the waiting screen");
+        let vote = || Event::Vote {
+            emoji: e.id.to_string(),
+        };
+        assert!(asked(&mut s, vote()), "the first reaction");
+        assert!(!asked(&mut s, vote()), "the same screen");
     }
 }

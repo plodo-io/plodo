@@ -1397,6 +1397,7 @@ fn count_x(rt: &Runtime<State>) -> f32 {
         .find(|e| !e.exiting && e.text.as_deref().is_some_and(|t| t.ends_with(" of 3")))
         .unwrap()
         .rect[0]
+        - info(rt, "setup-title").unwrap().rect[0]
 }
 
 /// How far the count strays sideways in the next 0.4 s.
@@ -1582,4 +1583,151 @@ fn the_start_button_rises_under_the_pointer() {
         format!("{:?}", at_rest.effective_fill),
         format!("{:?}", hovered.effective_fill)
     );
+}
+
+/// What the network does: no input caused it, so the app asks for it to be animated.
+fn arrives(rt: &mut Runtime<State>, intent: Intent) {
+    rt.update(move |s, tx| {
+        tx.animated();
+        apply(s, intent);
+    });
+    frames(rt, 1.0 / 60.0);
+}
+
+fn rect_of(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+    info(rt, key).unwrap_or_else(|| panic!("{key}")).rect
+}
+
+#[test]
+fn the_tabs_bring_their_screen_in_from_their_side() {
+    let mut rt = moving(session_live(), SIZES[0]);
+    frames(&mut rt, 1.0);
+    for (tab, key, sign) in [
+        ("tabs-settings", "settings", 1.0),
+        ("tabs-session", "session", -1.0),
+    ] {
+        tap(&mut rt, tab);
+        let under_way = rect_of(&rt, key)[0];
+        frames(&mut rt, 1.0);
+        let rest = rect_of(&rt, key)[0];
+        assert!((under_way - rest) * sign > 3.0, "{tab}: {under_way} {rest}");
+    }
+}
+
+#[test]
+fn the_picked_reactions_travel_to_the_waiting_screen() {
+    let mut s = State::new();
+    choose(&mut s, 2);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let tile = rect_of(&rt, "setup-face0");
+    tap(&mut rt, "setup-start");
+    arrives(
+        &mut rt,
+        Intent::Session(Event::CreateOk {
+            session_id: "ZIT-JH7".into(),
+            token: TOKEN.into(),
+        }),
+    );
+    let setting_out = rect_of(&rt, "session-pick0")[1];
+    frames(&mut rt, 1.5);
+    let there = rect_of(&rt, "session-pick0")[1];
+    assert!(
+        (setting_out - tile[1]).abs() < (there - tile[1]).abs(),
+        "from {} by {setting_out} to {there}",
+        tile[1]
+    );
+}
+
+#[test]
+fn the_first_reaction_folds_the_invitation_into_the_strip() {
+    let mut s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    let big = rect_of(&rt, "join-qr");
+    arrives(
+        &mut rt,
+        Intent::Session(Event::Vote {
+            emoji: PALETTE[0].id.to_string(),
+        }),
+    );
+    let setting_out = rect_of(&rt, "join-qr")[2];
+    frames(&mut rt, 1.5);
+    let small = rect_of(&rt, "join-qr")[2];
+    assert!(
+        small < setting_out - 20.0 && setting_out <= big[2],
+        "{big:?} {setting_out} {small}"
+    );
+}
+
+fn recap_count(rt: &Runtime<State>) -> u64 {
+    super::recap::counted().first().copied().unwrap_or_else(|| {
+        panic!("nothing counted: {:?}", texts(rt));
+    })
+}
+
+#[test]
+fn the_recap_arrives_in_turn_and_counts_up() {
+    let mut s = session_live();
+    for _ in 0..40 {
+        apply(
+            &mut s,
+            Intent::Session(Event::Vote {
+                emoji: PALETTE[0].id.to_string(),
+            }),
+        );
+    }
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "session-end");
+    let title = info(&rt, "recap-title").unwrap();
+    assert!(title.opacity < 0.9);
+    assert_eq!(recap_count(&rt), 0);
+    let mut tx_t = 10.0;
+    rt.update(|_, tx| {
+        super::recap::poll(10.0, tx);
+    });
+    tx_t += 0.3;
+    rt.update(move |_, tx| {
+        super::recap::poll(tx_t, tx);
+    });
+    let part = recap_count(&rt);
+    assert!(part > 0 && part < 40, "{part}");
+    rt.update(|_, tx| {
+        super::recap::poll(20.0, tx);
+    });
+    assert_eq!(recap_count(&rt), 40);
+}
+
+#[test]
+fn the_screen_list_grows_from_its_button() {
+    let mut s = State::new();
+    apply(&mut s, Intent::GoTab(Route::Settings));
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    tap(&mut rt, "settings-select-trigger");
+    let list = info(&rt, "settings-select-list").unwrap();
+    assert!(list.scale < 0.99, "{}", list.scale);
+}
+
+#[test]
+fn a_screen_that_is_left_is_gone_at_once() {
+    let mut s = session_live();
+    apply(&mut s, Intent::SetCelebrate(true));
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 1.0);
+    for press in ["tabs-settings", "tabs-session", "session-end"] {
+        tap(&mut rt, press);
+        frames(&mut rt, 2.0 / 60.0);
+        let left: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.exiting && e.opacity > 0.01 && e.path.contains("content/screen/"))
+            .map(|e| (e.path, e.opacity))
+            .take(3)
+            .collect();
+        assert!(left.is_empty(), "{press}: {left:?}");
+        frames(&mut rt, 1.0);
+    }
 }

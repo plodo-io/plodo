@@ -25,6 +25,7 @@ use crate::fonts::{self, Role};
 use crate::overlay::glow::{self, Side};
 use crate::theme::{T, rem};
 
+mod motion;
 pub mod recap;
 pub mod session;
 pub mod settings;
@@ -32,6 +33,8 @@ pub mod setup;
 #[cfg(test)]
 mod tests;
 pub mod tour;
+
+pub use motion::{View, view_of};
 
 /// What a screen calls to change the state. The app passes its own; it applies the intent and carries out the
 /// effects.
@@ -487,12 +490,19 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
         },
     );
     LIFTED.with(|l| l.borrow_mut().clear());
+    let now = view_of(s);
+    let before = motion::show(now);
+    let (view_key, arrival) = motion::screen(now, before);
     let screen = match s.route {
         Route::Setup => match &s.recap {
-            Some(r) => recap::view(r, cx, dispatch),
+            Some(r) => {
+                // Only as the talk ends, not on coming back to it.
+                let ending = matches!(before, Some(View::Waiting | View::Live));
+                recap::view(r, cx, dispatch, ending)
+            }
             None => setup::view(s, cx, dispatch),
         },
-        Route::Session => session::view(s, cx, dispatch),
+        Route::Session => session::view(s, cx, dispatch, before == Some(View::Waiting)),
         Route::Settings => settings::view(s, cx, dispatch),
     };
     // The content scrolls between the two floating glass bars and is clipped at their edges: a native material blurs the
@@ -509,7 +519,13 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                 .w_full()
                 .padding(T.space.section)
                 .child(notice(s, dispatch))
-                .child(screen),
+                .child(
+                    col()
+                        .key(view_key)
+                        .w_full()
+                        .transition(arrival)
+                        .child(screen),
+                ),
         );
     // As over the slides, there is no glow with reduced motion; and none with reduced transparency.
     let glowing = s

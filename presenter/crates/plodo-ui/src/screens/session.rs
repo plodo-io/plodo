@@ -9,8 +9,9 @@ use plodo_core::machine::Pill;
 use plodo_core::stats::RateHistory;
 use plodo_core::throttle::Density;
 use plodo_core::timeline::clock;
-use rune::{Cx, El, Haptic, LiveRegion, Tx, col, el, row, text};
+use rune::{Cx, El, Haptic, LiveRegion, Transition, Tx, col, el, row, text};
 
+use super::motion::part;
 use super::{Dispatch, display_select, go};
 use crate::components::emoji::emoji;
 use crate::components::feel;
@@ -63,6 +64,14 @@ pub(crate) fn picture(id: &str, size: f32) -> El {
             )
         })
         .a11y_hidden()
+}
+
+/// A reaction of this session, which travels to where the next screen has it.
+pub(crate) fn face(key: String, id: &str, size: f32) -> El {
+    el().key(key)
+        .matched(format!("face-{id}"))
+        .a11y_hidden()
+        .child(picture(id, size))
 }
 
 /// A pressable thing with a name and a tooltip.
@@ -118,6 +127,8 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
         .child(press(
             feel::quiet(el().px(rem(0.5)).radius(T.radius.control)).child(
                 text(id.to_string())
+                    .key("join-code")
+                    .matched("join-code")
                     .font(fonts::style(Role::Code))
                     .color(T.colors.text_strong.color())
                     .nowrap()
@@ -128,7 +139,10 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
             st::SESSION_COPY_TOOLTIP,
             go(dispatch, Intent::CopySessionId),
         ))
-        .child(el().pt(rem(0.5)).child(qr_card(url, QR_BIG, 8.0)))
+        .child(
+            el().pt(rem(0.5))
+                .child(qr_card(url, QR_BIG, 8.0).key("join-qr").matched("join-qr")),
+        )
         .child(
             row()
                 .gap(rem(0.5))
@@ -155,18 +169,17 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
                     go(dispatch, Intent::OpenJoinPage),
                 )),
         );
-    if s.pill() == Pill::Connected {
-        let mut picks = row().gap(rem(0.75)).pt(rem(0.5));
-        for e in ids {
-            picks = picks.child(picture(e, 24.0));
-        }
-        c = c
-            .child(
-                el().pt(rem(1.0))
-                    .child(muted(st::SESSION_WAITING, Role::Body)),
-            )
-            .child(picks);
+    let mut picks = row().gap(rem(0.75)).pt(rem(0.5));
+    for (i, e) in ids.iter().enumerate() {
+        picks = picks.child(face(format!("session-pick{i}"), e, 24.0));
     }
+    // The words wait for the connection; their room and the reactions do not, so that nothing moves and the picked ones
+    // have somewhere to travel to.
+    let mut words = col().pt(rem(1.0)).h(rem(1.0) + rem(1.5)).items_center();
+    if s.pill() == Pill::Connected {
+        words = words.child(muted(st::SESSION_WAITING, Role::Body));
+    }
+    c = c.child(words).child(picks);
     if s.machine.votes_may_be_missing() {
         c = c.child(el().pt(rem(1.0)).child(missing(dispatch)));
     }
@@ -203,6 +216,8 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
                     .child(muted(format!("Join at {}", s.site_name()), Role::Tag))
                     .child(
                         text(id.to_string())
+                            .key("join-code")
+                            .matched("join-code")
                             .font(fonts::style(Role::CodeSmall))
                             .color(T.colors.text_strong.color())
                             .nowrap()
@@ -229,9 +244,11 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
                 go(dispatch, Intent::OpenJoinPage),
             ))
             .child(press(
-                feel::filled(el())
-                    .radius(6.0)
-                    .child(qr_card(url, QR_SMALL, 3.0)),
+                feel::filled(el()).radius(6.0).child(
+                    qr_card(url, QR_SMALL, 3.0)
+                        .key("join-qr")
+                        .matched("join-qr"),
+                ),
                 "session-group-qr",
                 "Copy QR code for the join page".into(),
                 st::SESSION_QR_TOOLTIP,
@@ -412,7 +429,7 @@ fn controls(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
 }
 
 /// The session screen. Without a session it shows nothing (the route follows the state).
-pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> El {
     let (Some(session), Some(url)) = (s.session(), s.join_url()) else {
         return col().key("session").w_full();
     };
@@ -421,7 +438,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     let mut c = col().key("session").w_full().gap(T.space.card_gap);
 
     if quiet {
-        c = c.child(invitation(s, &session.id, &url, &ids, dispatch));
+        c = c
+            .child(invitation(s, &session.id, &url, &ids, dispatch).transition(Transition::none()));
     } else {
         let t = &s.timeline;
         let empty = RateHistory::new();
@@ -450,7 +468,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
                         name_of(&opt.emoji),
                         opt.count
                     ))
-                    .child(picture(&opt.emoji, 28.0))
+                    .child(face(format!("session-face{i}"), &opt.emoji, 28.0))
                     .child(bars(values, max))
                     .child(
                         row().w(total_w).justify_end().child(
@@ -477,10 +495,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             axis.child(muted("Now", Role::Tag).a11y_hidden())
                 .pr(total_w + rem(0.6)),
         );
+        // As the first reaction comes, the room arrives under the strip.
         c = c
             .child(strip(s, &session.id, &url, dispatch))
-            .child(hero(s))
-            .child(lanes);
+            .child(part(hero(s), 0, first))
+            .child(part(lanes, 1, first));
         if let Some(m) = t.moment(None) {
             let emoji_id = ids.get(m.option).cloned().unwrap_or_default();
             c = c.child(
@@ -514,5 +533,6 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
             );
         }
     }
-    c.child(controls(s, cx, dispatch))
+    // Keyed, so that they stay the same controls when what is above them changes.
+    c.child(controls(s, cx, dispatch).key("session-controls"))
 }

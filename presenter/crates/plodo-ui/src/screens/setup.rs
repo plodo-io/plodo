@@ -88,6 +88,12 @@ fn tile(s: &State, i: usize, dispatch: Dispatch) -> El {
                 .key(format!("setup-face{i}"))
                 .a11y_hidden()
                 .child(emoji(e.id, EMOJI_PX).unwrap_or_else(|| el().size(EMOJI_PX, EMOJI_PX)));
+            // A picked one goes on to the session with you.
+            let face = if picked.is_some() {
+                face.matched(format!("face-{}", e.id))
+            } else {
+                face
+            };
             if picked.is_some() && JUST_PICKED.with(Cell::get) == Some(i) {
                 face.sequence(Sequence::new(&POP))
             } else {
