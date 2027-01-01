@@ -45,5 +45,5 @@ owner's yes first: rebasing means a force-push.
 
 ## Rules that hold in every answer
 - Site first: the site is in production before an app that needs it is released.
-- Never re-run a release or deploy job. Cancelling a stale or stuck run is allowed (`CLAUDE.md`).
+- You never re-run a release or deploy job (the owner may, where a message or `RELEASING.md` says "Re-run failed jobs"). Cancelling a stale or stuck run is allowed (`CLAUDE.md`).
 - To change the pipeline itself, the rules in `.claude/rules/release-pipeline.md` apply.

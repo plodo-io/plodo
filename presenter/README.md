@@ -20,9 +20,10 @@ runner under `xtask/`, and experiments under `spikes/` (their own workspace).
 
 ## Checks
 
-- `cargo xtask ci` is the acceptance command. It runs, in order, and stops at the first failure:
-  `cargo fmt --check`, clippy with `-D warnings` (all targets), `cargo test --workspace`, the store build (no updater linked, its
-  clippy and tests), the Rune check, the Rune pin check
+- `cargo xtask ci` is the acceptance command, and CI runs it: locally, run only what covers your change (`CLAUDE.md`). It runs,
+  in order, and stops at the first failure:
+  `cargo fmt --check`, clippy with `-D warnings` (all targets), `cargo test --workspace`, a check of the app with the features it
+  ships with, the store build (its clippy and tests, no updater linked or in the binary), the Rune check, the Rune pin check
   (`cargo xtask pins`), `cargo deny check licenses` (install with `cargo install cargo-deny --locked`) and `cargo xtask notices --check`.
 - The Rune check reads the members from `cargo metadata`: only `plodo-ui` and `plodo-app` may have a `rune*` package in
   their normal dependency tree, and `plodo-api` must not depend on `plodo-mock` (normal dependency).

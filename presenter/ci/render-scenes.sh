@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders every scene of the app to a PNG, light and dark, for a person to look at (CI uploads the folder as an artifact).
+# Renders every scene of the app to a PNG, light and dark, for a person to look at. Run by hand: CI renders nothing.
 # Not a test: nothing is compared. The pictures come from the built binary, without a display.
 #   usage (from presenter/): ci/render-scenes.sh OUT_DIR [path/to/plodo]
 set -euo pipefail

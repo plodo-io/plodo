@@ -17,7 +17,7 @@ A value that is not an http(s) URL is an error naming the variable. A trailing s
 ## Against plodo-mock
 
     cargo run -p plodo-mock            # prints a line PLODO_API=... PLODO_STREAM=...
-    cargo test -p plodo-api            # unit tests, plus tests/contract_rest.rs which starts the mock itself
+    cargo test -p plodo-api            # unit tests, plus tests/it/contract_rest.rs which starts the mock itself
 
 In a test: `plodo_mock::start(Config::default())`, then `Endpoints { api: mock.api_url(), stream: mock.stream_url() }`.
 

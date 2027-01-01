@@ -8,6 +8,8 @@ mod applesign;
 mod assets;
 mod ci;
 mod macapp;
+#[cfg(test)]
+mod mockup;
 mod msix;
 mod notices;
 mod pins;

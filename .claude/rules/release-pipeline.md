@@ -19,8 +19,11 @@ How the app ships: `docs/presenter/RELEASING.md`. How the site ships: `docs/web/
   (`sign-mac`, `sign-exe`, `sign-setup`, `mac-store`, `store`) must never run cargo, npm or rune code. In `web-deploy.yml` the
   build has no secrets and the deploy runs no install scripts. macOS builds are signed ad hoc unless `MAC_SIGNING` is set;
   Windows builds are signed only once the Azure Artifact Signing variables are set.
+- **A pull request answers fast.** Tests only: no release build, no macOS. What can break a release is found on `master`, where
+  nothing is published without approval; nothing is run twice when it was already run on the same content.
 - **macOS runners are scarce.** No macOS job on pull requests, and a merge takes two (`build-mac`, `sign-mac`). Do not add more.
-  There are no nightly runs.
+  There are no nightly runs. What a run does not need it does not build: store packages only when wanted, no screen renders, and
+  no Linux or Windows tests again on a merge whose content the pull request tested (`ci/plan.sh`). When in doubt, test.
 - **Logic lives in scripts** (`presenter/ci/plan.sh`, `presenter/ci/build-mac.sh`), not inline in workflow YAML, so it can be tested.
 - **Think through the run:** what if a step fails halfway, is re-run, is approved late or in part, or two runs overlap?
 - A change to how releases are built, signed or published needs an independent review (a fresh agent) before it is pushed.

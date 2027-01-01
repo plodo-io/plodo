@@ -45,10 +45,13 @@ personal data and local paths. Keep those privately (`.private/` or `.strategy/`
   footer (owner). This overrides the tool's default.
 
 ## How to work (owner rules)
-- **A new feature starts with a suggestion, not code:** show a mockup or a sketch of the screens and the flow, and build after
-  the owner's yes. Show renders of changed screens. The owner tries the app locally before it is committed (skill
+- **Mockup first, then build** (skill `mockup`): a new or rearranged screen, a new component, motion or new wording is shown as a
+  mockup and built after the owner's yes; no Rust or Vue before. A large change nobody sees (workflows, architecture) starts
+  with a short proposal. Then show renders of changed screens. The owner tries the app locally before it is committed (skill
   `run-presenter-app`, which also covers running beside the installed app).
 - Work on a branch and a pull request unless the owner says to work directly on `master`.
+- **Everything is released from `master`; there are no release branches** (owner). So merge no unfinished work that a user can
+  reach. Keep the release process simple: one person runs this project in their spare time.
 - Do not invent or reword product wording, or invent layout numbers, without saying so.
 - Report honestly what is verified and what is not; record anything unverified on a GitHub issue.
 - When you say why something is not collected or not allowed (analytics above all), say whether it is law, a grey legal
@@ -69,7 +72,17 @@ forgotten place, add it.
 
 ## The local inner loop is sacred (firm owner rule)
 Edit, check, repeat must stay as short and fast as possible. **CI is allowed to be slower; your machine is not.**
-- Run only what covers the change, incrementally: `cargo test -p <crate>`, `cargo clippy -p <crate>`, one web test file.
+Use the cheapest step that can answer the question, and go down only when it says yes (commands: `presenter/CLAUDE.md`,
+`web/CLAUDE.md`):
+
+| When | What | Costs |
+| --- | --- | --- |
+| Is this what we want? | a mockup (skill `mockup`) | seconds |
+| While editing | clippy of the crate, **one** filtered test or test file | seconds |
+| Before a commit | fmt; tests and clippy of the changed crates; for the web, typecheck and both suites | under two minutes |
+| In CI only | `cargo xtask ci`, release builds, the other platforms | |
+
+- A test that takes more than a few seconds, or a step that makes the loop slower, is a defect: fix it or move it to CI.
 - Never require a release build, a second architecture, packaging, signing or a full-suite run locally before a commit or a push.
   Those belong to CI. Do not add such a step to local hooks, scripts or these instructions.
 - A new check goes where it costs the loop nothing: in seconds locally, or else in CI. If a local check gets slow, fix or move it.

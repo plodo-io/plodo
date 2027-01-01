@@ -1,5 +1,5 @@
 # web-deploy.yml: deploys web/ to Cloudflare (docs/web/ARCHITECTURE.md). Nothing is tagged by hand.
-# Every push to master that touches web/ runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
+# Every push to master that touches web/ (not only Markdown files or web/design/) runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
 # once approved it deploys the same commit that QA just passed. The run's summary page says which commit and pull request that is, and
 # a newer run cancels an older production job, whether it waits for approval or is already deploying. A web deploy is NOT a GitHub release and creates no tag: the releases of
@@ -23,7 +23,7 @@ name: web-deploy
 on:
   push:
     branches: [master]
-    paths: ['web/**', '.github/workflows/web-deploy.yml']
+    paths: ['web/**', '!web/**/*.md', '!web/design/**', '.github/workflows/web-deploy.yml']
   workflow_dispatch:
 
 permissions:
@@ -51,6 +51,29 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:client
+
+  app:
+    # The app's client, as it is and as released, against this server (web/scripts/app-compat.sh). No secrets here. A pull
+    # request runs it too, but its check is not required: this one stops production. QA does not wait for it.
+    name: the app against this server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: web
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+        working-directory: presenter
+      - run: web/scripts/app-compat.sh
 
   build-qa:
     needs: test
@@ -181,7 +204,7 @@ jobs:
   build-production:
     # After QA has passed on this very commit. Not for manual runs of the workflow: those stop at QA.
     if: ${{ github.event_name == 'push' }}
-    needs: qa
+    needs: [qa, app]
     runs-on: ubuntu-latest
     defaults:
       run:

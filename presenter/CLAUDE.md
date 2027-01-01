@@ -6,8 +6,13 @@ The repository's rules (`../CLAUDE.md`) apply here too. The crates and what each
 
 ## Commands (from `presenter/`)
 ```sh
-cargo test -p <crate> && cargo clippy -p <crate> && cargo fmt   # the inner loop: only the crates you changed
-cargo xtask ci                # the full suite of the Linux job (steps: README.md, "Checks")
+# While editing: seconds. Keep --all-targets: without it cargo picks other features and builds Rune once more.
+cargo clippy -p <crate> --all-targets
+cargo test -p <crate> --lib <part of a test name>
+cargo test -p <crate> --test it <module or test name>   # an integration test (tests/it/)
+# Before a commit: the crates you changed
+cargo test -p <crate> && cargo clippy -p <crate> --all-targets -- -D warnings && cargo fmt
+cargo xtask ci                # the full suite of the Linux job (steps: README.md, "Checks"): CI's job
 cargo xtask notices           # after a dependency change (ci runs it with --check)
 cargo xtask assets --check    # the vendored assets; `cargo xtask --help` lists the rest
 cargo run -p plodo-mock -- --demo-votes 2                # the stub; prints PLODO_API=... PLODO_STREAM=...
@@ -16,10 +21,20 @@ PLODO_API=... PLODO_STREAM=... cargo run -p plodo-app    # the app against it
 `cargo xtask ci` is the full suite: CI runs it, you do not have to before a push (the inner loop rule). `cargo deny` may not
 be installed: install it, or skip and say so.
 
+## Keeping the loop fast
+- Logic goes in `plodo-core`, whose tests take milliseconds, not in a headless UI test. A UI test simulates only the frames it
+  needs; one that takes seconds is a defect.
+- Integration tests go in the crate's one test binary (`tests/it/`), not in a new file under `tests/`: each binary is another
+  200 MB to link, and macOS scans it (seconds) the first time it starts.
+- The crates that Rune paints and lays out with are optimised in test builds (`Cargo.toml`, `profile.test.package`): headless UI tests
+  run several times faster. Do not remove it to save a first build.
+- A new worktree would compile every dependency again. Clone the main checkout's build instead (macOS, instant, no disk), while
+  nothing is building there: `cp -c -R <main>/presenter/target <worktree>/presenter/target`
+
 ## Checking your work
 - The tests check behaviour (state machine, flows through the real runtime, accessibility, overlay motion, persistence), not
   pixels or layout numbers. After a change to a screen, look at it: skill `render-screens`.
-- Check the CI results and renders of the other platforms, not only that the tests pass on yours.
+- Check the CI results of the other platforms, not only that the tests pass on yours. CI renders no screens.
 - To try something in the running app, also beside the installed one: skill `run-presenter-app`. An update: skill
   `try-update-locally`.
 - A new or changed setting has many places to be wired through, and the compiler misses some: skill `add-presenter-setting`.

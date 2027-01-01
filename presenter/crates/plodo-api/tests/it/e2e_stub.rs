@@ -1,6 +1,6 @@
 //! End to end against plodo-mock on 127.0.0.1 (port 0): the scripted run of `common`, plus two cases of the stub.
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

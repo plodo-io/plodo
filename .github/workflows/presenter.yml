@@ -1,9 +1,13 @@
 # presenter.yml: everything for the Rust presenter, from a pull request to the released app.
 #
-# PULL REQUEST: Linux and Windows only, no macOS (its runners are scarce). `presenter ok` sums the results up; make it required.
-#   A pull request that changes this workflow or the packaging also builds the Windows files as a rehearsal (nothing published).
-# MERGE TO MASTER: the same tests, and the release is built: one macOS job (release files, Mac App Store app, then the macOS tests)
-#   beside the Windows jobs, then signing. With nothing new in the app since the last release, only the tests run.
+# PULL REQUEST: Linux and Windows tests only. No macOS (its runners are scarce) and no release build: those run on master, where
+#   nothing is published without approval. To try a change to the release steps first: "Run workflow" with "Dry run" on the branch.
+#   `presenter ok` sums the results up; make it required.
+# MERGE TO MASTER: the release is built: one macOS job (release files, then the macOS tests) beside the Windows jobs, then signing.
+#   The Linux and Windows tests run again only when the pull request did not test this very content (ci/plan.sh, `tested`).
+#   With nothing new in the app since the last release, nothing is built.
+# STORE PACKAGES are built only when they can be wanted: a manual run, the store's publish variable set to `true`, or a change to how
+#   the package is made (ci/plan.sh, `ms_store` and `mac_store`).
 # TO RELEASE: open that run, "Review deployments", approve `presenter-release` (the GitHub release). Then the stores that are switched
 #   on (`microsoft-store`, `mac-app-store`) ask together. What is published is what that run built. Nothing is released without it.
 #   - Site first: the app's links need the site of the same commit or a newer one. Each publishing job asks the site before it publishes
@@ -24,12 +28,12 @@
 #                   app's fallback (it opens the download page).
 #   *.zip           the update payloads, *.dmg and *-setup.exe the installers.
 # While PUBLIC_KEY_HEX in update.rs is empty the builds still run (a broken release shows up early) but nothing is published.
-# Microsoft Store: job `msix` builds the store variant of the app (no self-updater) as an unsigned MSIX, in dry runs too (artifact
-# `store-msix`; the Store signs it). It is not part of the GitHub release, and `publish` does not wait for it. Setup:
+# Microsoft Store: job `msix` builds the store variant of the app (no self-updater) as an unsigned MSIX, when it is wanted (above;
+# artifact `store-msix`; the Store signs it). It is not part of the GitHub release, and `publish` does not wait for it. Setup:
 # docs/presenter/RELEASING.md.
 #
 # Mac App Store: job `build-mac` also makes the store variant for both architectures (artifact `store-mac`: the app and an
-# unsigned package), in dry runs too; it cannot hold back the GitHub release. Only with the repository variable MAC_STORE_PUBLISH set
+# unsigned package), when it is wanted (above); it cannot hold back the GitHub release. Only with the repository variable MAC_STORE_PUBLISH set
 # to `true`: `Mac App Store` waits for an approval (environment `mac-app-store`, which alone holds the Apple credentials), signs that
 # app with Apple's tools and uploads it to App Store Connect. That job runs nothing that cargo built. Setup:
 # docs/presenter/RELEASING.md.
@@ -90,8 +94,13 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      checks: read # were this content's tests already run on the pull request?
+      actions: read # are the Rust caches still there?
     outputs:
       test: ${{ steps.v.outputs.test }}
+      tested: ${{ steps.v.outputs.tested }}
+      ms_store: ${{ steps.v.outputs.ms_store }}
+      mac_store: ${{ steps.v.outputs.mac_store }}
       run: ${{ steps.v.outputs.run }}
       mac: ${{ steps.v.outputs.mac }}
       version: ${{ steps.v.outputs.version }}
@@ -110,6 +119,8 @@ jobs:
         env:
           DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
           EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
           MS_STORE_PUBLISH: ${{ vars.MS_STORE_PUBLISH }}
           MAC_STORE_PUBLISH: ${{ vars.MAC_STORE_PUBLISH }}
           MAC_SIGNING: ${{ vars.MAC_SIGNING }}
@@ -146,7 +157,7 @@ jobs:
   ubuntu:
     name: Linux tests
     needs: plan
-    if: ${{ needs.plan.outputs.test == 'true' }}
+    if: ${{ needs.plan.outputs.test == 'true' && needs.plan.outputs.tested != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -169,26 +180,11 @@ jobs:
           tool: cargo-deny
       - run: cargo xtask ci
       - run: cargo xtask assets --check
-      - name: System packages for running the app
-        working-directory: .
-        run: sudo apt-get install -y --no-install-recommends libxkbcommon0 libwayland-client0
-      - name: Render the scenes to PNG (for review)
-        run: |
-          cargo build -p plodo-app --locked
-          ci/render-scenes.sh "$RUNNER_TEMP/screens"
-      - name: Upload the scene pictures
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          overwrite: true # a re-run of a failed job uploads it again
-          name: screens-ubuntu-24.04
-          path: ${{ runner.temp }}/screens/
-          if-no-files-found: warn
 
   windows:
     name: Windows tests
     needs: plan
-    if: ${{ needs.plan.outputs.test == 'true' }}
+    if: ${{ needs.plan.outputs.test == 'true' && needs.plan.outputs.tested != 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -243,6 +239,8 @@ jobs:
           cargo "+$toolchain" install --quiet --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-cli --locked
       - name: Release files
         run: ci/build-mac.sh download "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/out"
+      - name: Does the built app start?
+        run: ci/smoke.sh "$RUNNER_TEMP/out" "${{ needs.plan.outputs.version }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
@@ -252,6 +250,7 @@ jobs:
       # From here on the Mac App Store variant. It may fail without holding back the release: the GitHub downloads are done.
       - name: Mac App Store app (both architectures, sandboxed)
         id: macstore
+        if: ${{ needs.plan.outputs.mac_store == 'true' }}
         continue-on-error: true
         timeout-minutes: 40 # a hang here must not use up the job's time
         run: ci/build-mac.sh store "${{ needs.plan.outputs.store_version }}" "$RUNNER_TEMP/macstore"
@@ -270,10 +269,6 @@ jobs:
           path: ${{ runner.temp }}/macstore/out/
           if-no-files-found: error
 
-  # Windows signing, in two passes, because the setup carries plodo.exe inside it: sign the program, pack it, sign the setup. The two
-  # jobs that sign can mint the GitHub token Azure trusts, so no cargo, npm or rune code runs in them: only the repository's own
-  # script (presenter/ci/sign-windows.ps1), signtool and Microsoft's plug-in. No approval of their own: the environment is limited
-  # to master, and nothing is released without the approval of `publish`.
       # The tests come last: the release files are uploaded, and a failure here still stops the signing and the release. They are
       # in this job, and not in one of their own, because every macOS job waits for a runner.
       - name: Back to the committed version
@@ -283,25 +278,7 @@ jobs:
         # debug builds, that nothing here can act on.
         env:
           RUSTFLAGS: -A linker-messages
-        run: cargo test --workspace --exclude xtask
-      - name: Render the scenes to PNG (for review)
-        # Not a test: the pictures are uploaded below so that a person can look at them. Made even when a test above failed.
-        if: ${{ !cancelled() }}
-        env:
-          RUSTFLAGS: -A linker-messages
-        # The same packages and targets as the tests above, so that their build is reused: a plain build of the app resolves
-        # other features (Rune without `test-support`) and compiles Rune again.
-        run: |
-          cargo build --workspace --exclude xtask --all-targets --locked
-          ci/render-scenes.sh "$RUNNER_TEMP/screens"
-      - name: Upload the scene pictures
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          overwrite: true # a re-run of a failed job uploads it again
-          name: screens-macos-latest
-          path: ${{ runner.temp }}/screens/
-          if-no-files-found: warn
+        run: ci/test-mac.sh
 
   build-windows:
     needs: plan
@@ -341,6 +318,8 @@ jobs:
             --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
             --format win-zip,win-setup --out-dir "$RUNNER_TEMP/out"
           ls -l "$RUNNER_TEMP/out"
+      - name: Does the built app start?
+        run: ci/smoke.sh "$RUNNER_TEMP/out" "${{ needs.plan.outputs.version }}"
       - name: Hand rune to the packaging job (Windows, when signing)
         if: ${{ needs.plan.outputs.sign != 'none' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -356,6 +335,10 @@ jobs:
           path: ${{ runner.temp }}/out/
           if-no-files-found: error
 
+  # Windows signing, in two passes, because the setup carries plodo.exe inside it: sign the program, pack it, sign the setup. The two
+  # jobs that sign can mint the GitHub token Azure trusts, so no cargo, npm or rune code runs in them: only the repository's own
+  # script (presenter/ci/sign-windows.ps1), signtool and Microsoft's plug-in. No approval of their own: the environment is limited
+  # to master, and nothing is released without the approval of `publish`.
   sign-exe:
     name: sign plodo.exe
     needs: [plan, build-windows]
@@ -435,6 +418,8 @@ jobs:
             --resource THIRD_PARTY_LICENSES.txt --resource ../LICENSE:LICENSE.txt \
             --format win-zip,win-setup --out-dir "$RUNNER_TEMP/out"
           ls -l "$RUNNER_TEMP/out"
+      - name: Does the signed app start?
+        run: ci/smoke.sh "$RUNNER_TEMP/out" "$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
@@ -575,7 +560,7 @@ jobs:
   msix:
     # The Microsoft Store package. A job of its own, which `publish` does not need: trouble here never holds back a release.
     needs: plan
-    if: ${{ needs.plan.outputs.run == 'true' }}
+    if: ${{ needs.plan.outputs.ms_store == 'true' }}
     name: store package ${{ needs.plan.outputs.store_version }}
     runs-on: windows-latest
     timeout-minutes: 90
@@ -611,6 +596,8 @@ jobs:
             --format win-dir --out-dir "$RUNNER_TEMP/store"
       - name: Lay out the package
         run: cargo xtask msix --version "$VERSION" --app "$RUNNER_TEMP/store/plodo-windows-x86_64" --out "$RUNNER_TEMP/stage"
+      - name: Does the store app start?
+        run: ci/smoke.sh "$RUNNER_TEMP/stage" "$VERSION"
       - name: Check the executable
         run: |
           exe="$RUNNER_TEMP/stage/plodo.exe"
@@ -668,7 +655,9 @@ jobs:
     # The signing jobs are skipped without signing, hence the explicit results: with signing set up, a failed signature stops the release.
     if: >-
       ${{ !cancelled() && needs.plan.outputs.run == 'true' && needs.plan.outputs.publish == 'true'
-      && needs.lint.result == 'success' && needs.ubuntu.result == 'success' && needs.windows.result == 'success'
+      && needs.lint.result == 'success'
+      && (needs.ubuntu.result == 'success' || (needs.ubuntu.result == 'skipped' && needs.plan.outputs.tested == 'true'))
+      && (needs.windows.result == 'success' || (needs.windows.result == 'skipped' && needs.plan.outputs.tested == 'true'))
       && needs.build-mac.result == 'success' && needs.build-windows.result == 'success' && needs.signer.result == 'success'
       && (needs.sign-setup.result == 'success' || needs.plan.outputs.sign == 'none')
       && (needs.sign-mac.result == 'success' || needs.plan.outputs.mac_sign != 'true') }}
@@ -713,13 +702,26 @@ jobs:
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.plan.outputs.version }}
     permissions:
       contents: write
+      actions: read # is a web deploy waiting?
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
+      - name: Is a store switched on that this run has no package for?
+        # A store's variable may have been set after `plan` decided. Its job is then skipped, without a word.
+        env:
+          MS_MISSING: ${{ vars.MS_STORE_PUBLISH == 'true' && needs.plan.outputs.ms_store != 'true' }}
+          MAC_MISSING: ${{ vars.MAC_STORE_PUBLISH == 'true' && needs.plan.outputs.mac_store != 'true' }}
+        run: |
+          [[ "$MS_MISSING" != true ]] || echo "::warning::this run has no Microsoft Store package: nothing goes to that store."
+          [[ "$MAC_MISSING" != true ]] || echo "::warning::this run has no Mac App Store app: nothing goes to that store."
       - name: Is the site the app needs in production?
         run: presenter/ci/check-site.sh
+      - name: Is the latest site in production?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: presenter/ci/check-deploy.sh
       - name: Is the version number still free?
         env:
           GH_TOKEN: ${{ github.token }}
@@ -963,7 +965,7 @@ jobs:
   ok:
     # The one check to require on master.
     name: presenter ok
-    needs: [plan, lint, ubuntu, windows, build-windows, sign-exe, package-signed, sign-setup, msix]
+    needs: [plan, lint, ubuntu, windows]
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     permissions: {}

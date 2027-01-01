@@ -27,7 +27,7 @@ tokio = "1.54.2"
 
 # Rune pin (plan 4.1). Every Rune crate shares one URL and one rev.
 # RUNE-L0 passed on 2026-12-20; enabled by the PM before wave 08b. Only plodo-ui and plodo-app may use them
-# (`cargo xtask ci`, step rune). Feature lists are set here and nowhere else, so that every member builds one Rune.
+# (`cargo xtask ci`, step rune). Feature lists are set here; only a member's dev-dependencies add `test-support`.
 rune        = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
 rune-update = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
 rune-kit    = { git = "https://github.com/anomalyco/rune", rev = "eb4f479589ca25ded8e15c0324ee300c4e393581" }
@@ -38,6 +38,39 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Line numbers in backtraces, no variable info: target/ a quarter smaller.
+[profile.dev]
+debug = "line-tables-only"
+
 # dependencies without debug info: keeps target/ small
 [profile.dev.package."*"]
 debug = false
+
+# The headless UI tests spend their time in Rune's layout, text and paint code: unoptimised, `test -p plodo-ui` ran for over a
+# minute, optimised for seconds. In the test profile only, so that `cargo build` and `cargo run` do not pay for it (tests compile
+# Rune apart anyway, with `test-support`). The macOS job of presenter.yml turns these off (ci/test-mac.sh): it builds without a cache, and there
+# the compiling costs more than the running saves.
+[profile.test.package.rune-el]
+opt-level = 2
+[profile.test.package.rune-font]
+opt-level = 2
+[profile.test.package.rune-layout]
+opt-level = 2
+[profile.test.package.rune-motion]
+opt-level = 2
+[profile.test.package.rune-paint]
+opt-level = 2
+[profile.test.package.rune-runtime]
+opt-level = 2
+[profile.test.package.rune-runtime-a11y]
+opt-level = 2
+[profile.test.package.rune-runtime-paint]
+opt-level = 2
+[profile.test.package.rune-text]
+opt-level = 2
+[profile.test.package.rune-text-raster]
+opt-level = 2
+[profile.test.package.tiny-skia]
+opt-level = 2
+[profile.test.package.tiny-skia-path]
+opt-level = 2

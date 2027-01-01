@@ -1,0 +1,80 @@
+<!doctype html>
+<!--
+  Mockup template for a screen of the presenter app: light and dark side by side at the window's size. Not a render: a quick
+  verdict before any Rust is written (skill `mockup`). Copy it to `wip-<name>.html` beside it (git-ignored; the font link stays
+  good there), change the <template>, and look at it in a browser.
+  The colours are the app's (`presenter/crates/plodo-ui/src/theme.rs`), not the site's; `cargo test -p xtask mockup` (presenter/)
+  keeps them in step. The wording and the layout below are the setup screen as it is.
+-->
+<html lang="en">
+<meta charset="utf-8">
+<title>plodo app mockup</title>
+<style>
+  @font-face { font-family: Quicksand; font-weight: 700; src: url("../../src/client/assets/fonts/quicksand-700-latin.woff2") format("woff2"); }
+
+  .light {
+    --primary: #06064f; --secondary: #0000cd; --success: #22d56d; --danger: #f02b5c; --lightblue: #e6efff;
+    --lightblue-darker: #d0defb; --bg: #fafafa; --surface: #ffffff; --footer: #f5f5f5; --switch-off: #b5b5b5;
+    --text: #4a4a4a; --text-strong: #363636; --good-text: #0c8a50; --danger-text: #d12a52; --border: #dbdbdb;
+    --muted: #7a7a7a; --footnote: #86868b; --placeholder: #6e6e73;
+    --button: #0000cd; --tab-selected: #ffffff;
+  }
+  .dark {
+    --primary: #c3d3ff; --secondary: #c3d3ff; --success: #22d56d; --danger: #f02b5c; --lightblue: #1c305e;
+    --lightblue-darker: #2b4788; --bg: #1c1c1e; --surface: #2c2c2e; --footer: #38383a; --switch-off: #636366;
+    --text: #e5e5ea; --text-strong: #f5f5f7; --good-text: #35d98a; --danger-text: #ff6b8b; --border: #48484a;
+    --muted: #a1a1a6; --footnote: #98989d; --placeholder: #a1a1a6;
+    --button: #3737d6; --tab-selected: #636368;
+  }
+
+  body { margin: 0; padding: 24px; display: flex; gap: 24px; background: #888; font: 14.667px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .window { width: 382px; height: 674px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--bg); color: var(--text); border-radius: 12px; overflow: hidden; }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 14px; text-align: center; }
+
+  h1 { font: 700 26px/1.125 Quicksand, ui-rounded, sans-serif; color: var(--text-strong); margin: 0; }
+  p { margin: 0; color: var(--muted); }
+  .footnote { color: var(--footnote); font-size: 11px; }
+  .card { align-self: stretch; background: var(--surface); border-radius: 16px; box-shadow: 0 7px 15px -2px rgba(6, 6, 79, .1); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; }
+  .row + .row { border-top: 1px solid var(--border); }
+  .button { background: var(--button); color: #fff; border-radius: 999px; padding: 8px 24px; font-weight: 600; font-size: 17px; }
+  .chip { background: var(--lightblue); color: var(--secondary); border-radius: 10px; padding: 5px 12px; font-weight: 600; }
+  .end { color: var(--danger-text); font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 62px); gap: 9px; font-size: 38px; }
+  .tile { height: 62px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+  .tile.on { border: 2px solid var(--primary); background: var(--lightblue); }
+
+  header { padding: 8px 0 0; display: flex; justify-content: center; }
+  .tabs { display: flex; gap: 2px; padding: 3px; background: var(--surface); border-radius: 999px; box-shadow: 0 2px 10px rgba(0, 0, 0, .08); }
+  .tabs span { padding: 3px 14px; border-radius: 999px; color: var(--muted); }
+  .tabs .on { background: var(--tab-selected); color: var(--primary); box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+  footer { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; font: 700 15px Quicksand, sans-serif; color: var(--primary); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+</style>
+
+<body>
+<template id="screen">
+  <header><div class="tabs"><span class="on">Session</span><span>Settings</span></div></header>
+  <main>
+    <h1>New session</h1>
+    <p>Pick up to three reactions</p>
+    <div class="tiles">
+      <div class="tile">👍</div><div class="tile on">❤️</div><div class="tile on">👏</div><div class="tile">🎉</div>
+      <div class="tile on">😂</div><div class="tile">🤯</div><div class="tile">🤔</div><div class="tile">👎</div>
+    </div>
+    <p class="footnote">3 of 3</p>
+    <div class="button">▶ Start session</div>
+    <p class="footnote">By starting a session you accept the terms</p>
+  </main>
+  <footer><span>plodo<small>.io</small></span><span class="dot"></span></footer>
+</template>
+
+<script>
+  for (const look of ["light", "dark"]) {
+    const window_ = document.body.appendChild(document.createElement("div"));
+    window_.className = `window ${look}`;
+    window_.append(document.getElementById("screen").content.cloneNode(true));
+  }
+</script>
+</body>
+</html>

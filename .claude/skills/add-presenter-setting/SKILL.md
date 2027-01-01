@@ -17,7 +17,7 @@ Wording goes in `plodo-core/src/app/strings.rs`.
 | `plodo-core/src/app/mod.rs` | `State` field and default, the `Intent`, its arm (`SavePrefs`, then `setting(..)`), the `Restored` field and its assignment on restore |
 | `plodo-app/src/persist.rs` | `PrefsJob`, `on_effect`, `write_job`, `read_restored`, **and both lists `KEYS` and `OWNED`** (raise the array lengths; keep `install` last in `OWNED`, `write_order` relies on it) |
 | `plodo-ui/src/screens/` | the control (`session.rs` or `settings.rs`; a new control under `components/`) |
-| `plodo-app/src/overlay_wire.rs` | only if the overlay needs it: `OverlayCmd` (in the core), `OverlayControl`, `carry_out`, also on `Show`; the fake in `plodo-app/tests/overlay_trace.rs` |
+| `plodo-app/src/overlay_wire.rs` | only if the overlay needs it: `OverlayCmd` (in the core), `OverlayControl`, `carry_out`, also on `Show`; the fake in `plodo-app/tests/it/overlay_trace.rs` |
 
 **The trap:** the compiler and the core's tests do not notice a key missing from `KEYS` or `OWNED` in
 `plodo-app/src/persist.rs`: the setting then works until the app restarts. The app crate's test

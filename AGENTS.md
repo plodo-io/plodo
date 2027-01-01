@@ -20,6 +20,7 @@ The instructions were written for Claude Code, which loads them by itself. Any o
 
    | Skill | For |
    | --- | --- |
+   | [`mockup`](.claude/skills/mockup/SKILL.md) | a quick mockup and a verdict before building anything people see |
    | [`render-screens`](.claude/skills/render-screens/SKILL.md) | rendering the app's screens and looking at them |
    | [`run-presenter-app`](.claude/skills/run-presenter-app/SKILL.md) | running and driving the app locally |
    | [`try-update-locally`](.claude/skills/try-update-locally/SKILL.md) | trying the self-update with a throwaway key |
@@ -27,3 +28,4 @@ The instructions were written for Claude Code, which loads them by itself. Any o
    | [`add-usage-event`](.claude/skills/add-usage-event/SKILL.md) | adding or changing a usage analytics event |
    | [`add-presenter-setting`](.claude/skills/add-presenter-setting/SKILL.md) | adding or changing a setting of the app |
    | [`release-guide`](.claude/skills/release-guide/SKILL.md) | finding the release and signing steps (it publishes nothing) |
+   | [`release-notes`](.claude/skills/release-notes/SKILL.md) | drafting the notes for the next release of the app |
