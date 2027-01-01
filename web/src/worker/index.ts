@@ -278,13 +278,16 @@ const NOT_FOUND = () =>
 /**
  * A file of the site, or index.html for an address that is no file: the single page app's pages. A file of the build
  * (`/assets/*`, hashed names) that is not there, such as an older or newer build's around a deploy, is a 404 that nothing
- * keeps: `_headers` calls everything there immutable, so anything else would be kept as that file for a year.
+ * keeps: `_headers` calls everything there immutable, so anything else would be kept as that file for a year. A missing
+ * text, JSON or XML file, or anything under `/.well-known/`, is a 404 too: crawlers and agents ask for those by name, and
+ * would read the page as a broken one.
  */
 async function siteFile(request: Request, env: Env): Promise<Response> {
   const res = await env.ASSETS.fetch(request);
   // Only a GET or HEAD gets the app's page: a request with a body has used it up on the first look.
   if (res.status !== 404 || (request.method !== "GET" && request.method !== "HEAD")) return res;
-  if (new URL(request.url).pathname.startsWith("/assets/")) return NOT_FOUND();
+  const { pathname } = new URL(request.url);
+  if (pathname.startsWith("/assets/") || pathname.startsWith("/.well-known/") || /\.(txt|json|xml)$/i.test(pathname)) return NOT_FOUND();
   return env.ASSETS.fetch(new Request(new URL("/", request.url), request));
 }
 

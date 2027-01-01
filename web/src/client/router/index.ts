@@ -13,7 +13,8 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
     scrollBehavior: (to, from) =>
       to.name !== from.name || (to.params.id && to.params.id !== from.params.id) ? { top: 0 } : false,
     routes: [
-      { path: "/start/:id?", name: "Start", component: Start, props: true },
+      // "/" is the home page and stays "/", the address the canonical link names. A code is /start/<code>.
+      { path: "/start/:id?", alias: "/", name: "Start", component: Start, props: true },
       { path: "/session/:id?", name: "Session", component: Session, props: true },
       { path: "/privacy", name: "Privacy", component: Privacy },
       { path: "/terms", name: "Terms", component: Terms },
