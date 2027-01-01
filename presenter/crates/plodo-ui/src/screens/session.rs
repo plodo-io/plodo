@@ -28,7 +28,7 @@ const ICON_PX: f32 = rem(1.0);
 const QR_BIG: f32 = 170.0;
 const QR_SMALL: f32 = 44.0;
 /// A lane: its height, and the width one character of its total takes. The bars get the rest of the row.
-const LANE_H: f32 = 40.0;
+const LANE_H: f32 = 34.0;
 const DIGIT_W: f32 = 12.0;
 const BAR_GAP: f32 = 2.0;
 
@@ -265,7 +265,34 @@ fn hero(s: &State) -> El {
     } else {
         st::SESSION_PACE
     };
-    let mut c = col()
+    let compared = before.filter(|&b| b > 0 && b != last);
+    let up = compared.is_some_and(|b| last > b);
+    let line = compared.map_or_else(
+        // Nothing to compare: the place stays, so that the words above do not move.
+        || " ".to_string(),
+        |b| {
+            format!(
+                "{} {} than the minute before",
+                format_count(last.abs_diff(b)),
+                if up { "more" } else { "fewer" }
+            )
+        },
+    );
+    let trend = text(line)
+        .key("session-trend")
+        .font(fonts::style(Role::Strong))
+        .color(if up {
+            T.colors.good_text.color()
+        } else {
+            T.colors.muted.color()
+        })
+        .nowrap();
+    let trend = if compared.is_some() {
+        trend
+    } else {
+        trend.a11y_hidden()
+    };
+    col()
         .key("session-pace")
         .w_full()
         .px(rem(0.25))
@@ -285,28 +312,8 @@ fn hero(s: &State) -> El {
                             .nowrap()
                     },
                 ))
-                .child(muted(words, Role::Body)),
-        );
-    if let Some(before) = before.filter(|&b| b > 0 && b != last) {
-        let up = last > before;
-        let line = format!(
-            "{} {} than the minute before",
-            format_count(last.abs_diff(before)),
-            if up { "more" } else { "fewer" }
-        );
-        c = c.child(
-            text(line)
-                .key("session-trend")
-                .font(fonts::style(Role::Strong))
-                .color(if up {
-                    T.colors.good_text.color()
-                } else {
-                    T.colors.muted.color()
-                })
-                .nowrap(),
-        );
-    }
-    c
+                .child(col().child(muted(words, Role::Body)).child(trend)),
+        )
 }
 
 /// The bars of one lane, all lanes on one scale; the tallest of this lane stands out.
@@ -516,7 +523,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
             .child(strip(s, &session.id, &url, dispatch))
             .child(part(hero(s), 0, first))
             .child(part(lanes, 1, first));
-        if let Some(m) = t.moment(None) {
+        // Under an alert its place is needed: ending the session stays in view.
+        if let Some(m) = t.moment(None).filter(|_| s.alert().is_none()) {
             let emoji_id = ids.get(m.option).cloned().unwrap_or_default();
             c = c.child(
                 row()
@@ -525,12 +533,16 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
                     .items_center()
                     .gap(rem(0.75))
                     .px(rem(0.9))
-                    .py(rem(0.6))
+                    .py(rem(0.4))
                     .radius(T.radius.card)
                     .fill(T.colors.lightblue.color())
                     .child(picture(&emoji_id, 28.0))
                     .child(
-                        col()
+                        row()
+                            .grow(1.0)
+                            .flex_wrap()
+                            .items_center()
+                            .gaps(0.0, rem(0.5))
                             .child(
                                 text(st::SESSION_MOMENT)
                                     .font(fonts::style(Role::Strong))
@@ -539,7 +551,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
                             )
                             .child(muted(
                                 format!(
-                                    "{} into the talk · {} reactions in 30 s",
+                                    "{} into the talk · {} in 30 s",
                                     clock(m.at),
                                     format_count(m.count.into())
                                 ),

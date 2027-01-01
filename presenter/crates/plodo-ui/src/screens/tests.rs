@@ -5,7 +5,8 @@ use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{
-    AppEffect, Copied, DisplayInfo, Intent, Link, Restored, Route, Share, State, apply,
+    AppEffect, Copied, DisplayInfo, Intent, Link, OverlayStatus, Restored, Route, Share, State,
+    apply,
 };
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
@@ -2095,4 +2096,87 @@ fn the_card_leans_and_catches_the_light_under_the_pointer() {
     rt.pointer_move(x + w * 0.9, y + h * 0.9);
     frames(&mut rt, 0.5);
     assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "Reduce Motion");
+}
+
+#[test]
+fn end_session_is_in_view_without_scrolling() {
+    for size in SIZES {
+        for lost in [false, true] {
+            let mut s = session_live();
+            for i in [0, 0, 1] {
+                apply(&mut s, vote(i));
+            }
+            if lost {
+                // The overlay cannot be shown: a line more under the controls.
+                s.overlay_status = OverlayStatus::Unavailable("No screen for the overlay".into());
+            }
+            let mut rt = moving(s, size);
+            frames(&mut rt, 2.0);
+            let [_, y, _, h] = rect_of(&rt, "session-end");
+            let [_, footer, _, _] = rect_of(&rt, "footer");
+            assert!(y + h <= footer, "{size:?} {lost}: {} of {footer}", y + h);
+        }
+    }
+}
+
+#[test]
+fn end_session_stays_in_view_under_an_alert() {
+    for size in SIZES {
+        let mut s = session_live();
+        for i in [0, 0, 1] {
+            apply(&mut s, vote(i));
+        }
+        apply(&mut s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+        for half_second in 0..240 {
+            let t = 1000.0 + f64::from(half_second) / 2.0;
+            apply(&mut s, Intent::Sample { t });
+        }
+        assert!(s.alert().is_some(), "no alert to test under");
+        let mut rt = moving(s, size);
+        frames(&mut rt, 2.0);
+        let [_, y, _, h] = rect_of(&rt, "session-end");
+        let [_, footer, _, _] = rect_of(&rt, "footer");
+        assert!(y + h <= footer, "{size:?}: {} of {footer}", y + h);
+    }
+}
+
+#[test]
+fn the_pace_does_not_move_when_the_comparison_comes_and_goes() {
+    let words = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("in the last minute"))
+            })
+            .expect("the pace")
+            .rect
+    };
+    let mut without = session_live();
+    apply(&mut without, vote(0));
+    assert!(without.pace().1.is_none_or(|b| b == 0));
+    let mut without = moving(without, SIZES[1]);
+    frames(&mut without, 2.0);
+
+    // Two whole minutes watched, with reactions in the first of them.
+    let mut with = session_live();
+    for second in 0..=130 {
+        apply(
+            &mut with,
+            Intent::Sample {
+                t: 1000.0 + f64::from(second),
+            },
+        );
+        if second == 50 || second == 125 {
+            apply(&mut with, vote(0));
+            apply(&mut with, vote(0));
+        }
+    }
+    apply(&mut with, vote(0));
+    assert!(with.pace().1.is_some_and(|b| b > 0), "{:?}", with.pace());
+    let mut with = moving(with, SIZES[1]);
+    frames(&mut with, 2.0);
+    assert!(info(&with, "session-trend").is_some());
+    assert_eq!(words(&without)[1], words(&with)[1]);
 }

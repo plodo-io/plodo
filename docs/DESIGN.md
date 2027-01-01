@@ -69,6 +69,9 @@ Rules:
   slider. How reactions are sampled under load: `presenter/REACTIONS.md`.
 - **One primary button per screen**, accent blue. Secondary actions are tinted chips (`lightblue` fill, accent text) or plain
   accent text. The action that ends something is quiet red text at the bottom, never a filled button.
+- **A screen's main button is in view without scrolling** (owner): keep the content short enough; no bar or band that
+  cuts it off. A screen too short for the window gets the whole window drawn smaller. Nothing moves when a line comes or
+  goes: keep its place.
 - **Controls live at the bottom**, under the content they act on. The connection
   status is a dot, never a coloured pill (see below).
 - **Alerts and toasts** are one design (owner): an emoji that pops in like a reaction, a few words in body text,

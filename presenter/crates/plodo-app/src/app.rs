@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use plodo_core::app::placement::{Os, window_origin};
+use plodo_core::app::placement::{Os, fit, window_origin};
 use plodo_core::app::{DisplayInfo, Intent, State};
 use rune::{
     App, AppHandle, AppSpec, CloseResponse, Display, Tray, TrayEvent, TraySpec, Tx, WakeKey,
@@ -32,14 +32,9 @@ const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray.png");
 #[cfg(target_os = "macos")]
 const TITLEBAR_HEIGHT: f32 = 28.0;
 
-/// Content size in logical points: 382x674 inside the OS frame on Windows and Linux; on macOS the plan's 400x715 (plan 4.2)
-/// at `view::UI_ZOOM` (13/14.667, D39), rounded: 354x634. The OS display scale is applied by Rune on top.
-pub const CONTENT: (f32, f32) = if cfg!(target_os = "macos") {
-    (354.0, 634.0)
-} else {
-    (382.0, 674.0)
-};
-const OS: Os = if cfg!(target_os = "macos") {
+/// Content size in logical points, inside the OS frame on Windows and Linux (`view::sizing`).
+pub const CONTENT: (f32, f32) = crate::view::sizing(OS).0;
+pub(crate) const OS: Os = if cfg!(target_os = "macos") {
     Os::MacOs
 } else if cfg!(target_os = "windows") {
     Os::Windows
@@ -343,8 +338,7 @@ pub(crate) fn show_tour_window() {
     // `displays()` answers on the UI thread only, so the placement is computed there.
     app.update(move |_, _| {
         window_shown(true);
-        handle.set_position(origin_for(None));
-        handle.open();
+        open_at(&handle, None, None);
     });
     let handle = app.clone();
     let started = rune::task::spawn("plodo-tour", move || {
@@ -416,20 +410,24 @@ pub fn build_app() -> App<State> {
     app
 }
 
-/// Window origin for a tray click: next to the icon, or centred in the primary work area.
-fn origin_for(anchor: Option<[i32; 4]>) -> (i32, i32) {
+/// Window origin for a tray click, next to the icon or centred in the primary work area, and the content size that fits
+/// there: on a screen too short for the window, it and everything in it are drawn smaller.
+fn placement_for(anchor: Option<[i32; 4]>) -> ((i32, i32), (f32, f32)) {
     let displays = rune::displays();
     let primary = displays.iter().find(|d| d.primary).or(displays.first());
     let (work, scale) = primary.map_or(([0, 0, 1920, 1080], 1.0), |d| {
         let ((x, y), (w, h)) = d.work_area();
         ([x, y, w as i32, h as i32], d.scale)
     });
+    let k = fit(CONTENT.1, work[3].try_into().unwrap_or(0), scale);
+    crate::view::set_fit(k);
+    let content = (CONTENT.0 * k, CONTENT.1 * k);
     // OPEN: the size is the content size in physical pixels; the OS frame is not added.
     let size = (
-        (f64::from(CONTENT.0) * scale).round() as u32,
-        (f64::from(CONTENT.1) * scale).round() as u32,
+        (f64::from(content.0) * scale).round() as u32,
+        (f64::from(content.1) * scale).round() as u32,
     );
-    window_origin(OS, anchor, size, work)
+    (window_origin(OS, anchor, size, work), content)
 }
 
 /// Shows the window next to the tray icon, or hides it when it shows.
@@ -460,14 +458,22 @@ fn toggle_window(
             // `displays()` answers on the UI thread only, so the placement is computed there.
             app.update(move |_, _| {
                 window_shown(true);
-                handle.set_position(origin_for(anchor));
-                match token {
-                    Some(token) => handle.activate(token),
-                    None => handle.open(),
-                }
+                open_at(&handle, anchor, token);
             });
         }
     }
+}
+
+/// Places the window and opens it. Call it on the UI thread.
+fn open_at(app: &AppHandle<State>, anchor: Option<[i32; 4]>, token: Option<String>) {
+    let (origin, content) = placement_for(anchor);
+    app.set_position(origin);
+    match token {
+        Some(token) => app.activate(token),
+        None => app.open(),
+    }
+    // Once the window is there: on the first opening it is only made now.
+    app.update(move |_, tx| tx.resize_window(content));
 }
 
 /// The tray menu before anything is known.
