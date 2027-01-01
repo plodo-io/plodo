@@ -30,7 +30,7 @@
             <rect width="37" height="28" fill="#c8102e" />
             <path d="M12 0h4v12h21v4H16v12h-4V16H0v-4h12z" fill="#fff" />
           </svg>
-          by Lars Baunwall · © 2019–2026 thinkability ApS
+          by Lars Baunwall · © 2019–2027 thinkability ApS
         </p>
       </div>
     </footer>
