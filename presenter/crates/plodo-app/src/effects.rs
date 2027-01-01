@@ -75,7 +75,8 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
         | AppEffect::ShowTourWindow
         | AppEffect::Telemetry(_)
         | AppEffect::ForgetInstall
-        | AppEffect::AnswerUpdate(_) => None,
+        | AppEffect::AnswerUpdate(_)
+        | AppEffect::ShowJoinWindow(_) => None,
     }
 }
 
@@ -154,6 +155,7 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) -> Option<Intent> {
         AppEffect::ShowTourWindow => crate::app::show_tour_window(),
         AppEffect::Telemetry(event) => usage::record(event),
         AppEffect::ForgetInstall => usage::forget(),
+        AppEffect::ShowJoinWindow(show) => crate::join_window::set(*show),
         #[cfg(feature = "self-update")]
         AppEffect::AnswerUpdate(accept) => crate::update::answer(*accept),
         #[cfg(not(feature = "self-update"))]

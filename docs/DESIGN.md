@@ -98,9 +98,9 @@ Rules:
   lead and the invitation shrinks to a strip; after it, a recap.
 - **Motion answers and connects** (presenter app): a control answers the pointer and the press, screens and tabs move
   into each other, and during a talk a new vote rolls the number, hops the face and grows its bar. Springs, short, and
-  nothing moves under reduced motion. At rest the window is still, save the logo's glint and the recap's share button.
+  nothing moves under reduced motion. At rest the window is still, save the logo's glint and the recap's copy button.
 - **The recap is a moment, not a task** (owner): the title *Take a bow*, one 4:5 card to keep, and *Done* as the only
-  button. The card is navy in light and dark. A share icon on its corner copies it as a 1080 × 1350 picture with its
+  button. The card is navy in light and dark, and signed bottom right with the logo's dark variant. A copy icon on its corner copies it as a 1080 × 1350 picture with its
   rounded corners, and asks to be seen every few seconds. Under the pointer the card leans in 3D with a broad reflection,
   which are not part of the picture.
 - **Data**: the number is the hero. One blue: the peak at full strength, the other bars softened, nothing as a hairline stub.
@@ -111,3 +111,9 @@ Rules:
 Where the tokens live: the site in `web/src/client/styles/plodo.css` (`:root` and the dark block), the app in
 `presenter/crates/plodo-ui/src/theme.rs` (light tokens, and `Rgba::in_dark` for the dark ones) plus the glass tints in
 `components/glass.rs` (window veil, popovers), `tabs.rs` and `button.rs` (the dark button). Change a colour in both places, or neither, and update this table.
+- **Sharing the join code** (owner). Before the first reaction: the code, large, with *Show on screen*, *Copy link* and
+  *Copy QR*. After it, the strip has one copy button in two halves (*Link*, *QR*) and *Show* / *Hide* with a QR code icon,
+  filled while the code is on screen. No thumbnail too small to scan.
+- **The code on screen** (owner): a floating card, not a system window: no title bar or frame, rounded corners, a shadow,
+  above the slides, dragged by any part, resized, closed with its own ×. White in light and dark, so that a phone reads it,
+  with a faint reflection now and then (none with Reduce Motion). The QR code is the branded one everywhere, as copied.

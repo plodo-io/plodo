@@ -414,10 +414,10 @@ fn app_vote_spawns_only_when_celebrating() {
 }
 
 #[test]
-fn app_copy_and_open_url() {
+fn app_copy_the_code_the_link_and_the_qr() {
     let mut s = State::new();
     assert!(apply(&mut s, Intent::CopySessionId).is_empty());
-    assert!(apply(&mut s, Intent::OpenJoinPage).is_empty());
+    assert!(apply(&mut s, Intent::CopyJoinLink).is_empty());
     assert!(apply(&mut s, Intent::CopyJoinQr).is_empty());
     let mut s = running();
     assert_eq!(
@@ -431,11 +431,12 @@ fn app_copy_and_open_url() {
         )]
     );
     assert_eq!(
-        apply(&mut s, Intent::OpenJoinPage),
-        vec![AppEffect::OpenUrl(
+        apply(&mut s, Intent::CopyJoinLink),
+        vec![AppEffect::CopyText(
             "https://www.plodo.io/start/ZIT-JH7".into()
         )]
     );
+    assert!(matches!(s.copied(), Some((Copied::Link, _))));
 }
 
 #[test]
@@ -688,7 +689,7 @@ fn all_intents() -> Vec<Intent> {
         Intent::CopyJoinQr,
         Intent::SetLayout(Layout::AllSides),
         Intent::SetGlow(true),
-        Intent::OpenJoinPage,
+        Intent::CopyJoinLink,
         Intent::SetCelebrate(true),
         Intent::SetCelebrate(false),
         Intent::ChooseDisplay(two_displays()[1].key()),
@@ -1272,7 +1273,8 @@ fn a_whole_talk() -> Vec<Intent> {
         Intent::Session(Event::StreamOpened),
         Intent::CopySessionId,
         Intent::CopyJoinQr,
-        Intent::OpenJoinPage,
+        Intent::CopyJoinLink,
+        Intent::ToggleJoinWindow,
         Intent::Session(Event::Vote { emoji: id(0) }),
         stream_ended(),
         Intent::EndSession { now: NOW },
@@ -1296,7 +1298,7 @@ fn nothing_is_emitted_without_a_yes() {
     }
     // The same talk does have something to tell.
     let told = events(&mut started(Share::Yes), a_whole_talk());
-    assert_eq!(told.len(), 19, "{told:?}");
+    assert_eq!(told.len(), 20, "{told:?}");
 }
 
 #[test]
@@ -1624,7 +1626,9 @@ fn every_event() -> Vec<AppEvent> {
         ]
         .map(AppEvent::SettingChanged),
     );
-    all.extend(every!(Invite: Code, Qr, Page).map(|how| AppEvent::InviteUsed { how }));
+    all.extend(
+        every!(Invite: Code, Link, Qr, Screen, Page).map(|how| AppEvent::InviteUsed { how }),
+    );
     all.push(AppEvent::RecapCopied {});
     all.extend(
         [
@@ -2010,14 +2014,20 @@ fn event_setting_changed() {
     }
 }
 
+/// Putting the code on screen is an invitation; taking it away is not.
+#[test]
+fn only_showing_the_code_on_screen_is_counted() {
+    let mut s = sharing_session();
+    assert_eq!(events(&mut s, [Intent::ToggleJoinWindow]).len(), 1);
+    assert!(events(&mut s, [Intent::ToggleJoinWindow]).is_empty());
+    assert!(events(&mut s, [Intent::ToggleJoinWindow]).len() == 1);
+    assert!(events(&mut s, [Intent::JoinWindowClosed]).is_empty());
+}
+
 #[test]
 fn event_invite_used() {
     let mut s = sharing_session();
-    for (intent, how) in [
-        (Intent::CopySessionId, "code"),
-        (Intent::CopyJoinQr, "qr"),
-        (Intent::OpenJoinPage, "page"),
-    ] {
+    for (intent, how) in [(Intent::CopySessionId, "code"), (Intent::CopyJoinQr, "qr")] {
         assert_eq!(
             wire(&events(&mut s, [intent])),
             serde_json::json!([{"name": "invite_used", "props": {"how": how}}])
@@ -2365,4 +2375,34 @@ fn the_recap_picture_is_asked_of_the_app_only_when_there_is_a_recap() {
         vec![AppEffect::CopyRecapPicture]
     );
     assert_eq!(s.copied(), None, "said only once it is on the clipboard");
+}
+
+#[test]
+fn the_join_window_is_shown_and_hidden_during_a_session_only() {
+    let mut idle = State::new();
+    assert!(apply(&mut idle, Intent::ToggleJoinWindow).is_empty());
+    assert!(!idle.join_window);
+
+    let mut s = running();
+    assert_eq!(
+        apply(&mut s, Intent::ToggleJoinWindow),
+        [AppEffect::ShowJoinWindow(true)]
+    );
+    assert_eq!(
+        apply(&mut s, Intent::ToggleJoinWindow),
+        [AppEffect::ShowJoinWindow(false)]
+    );
+    apply(&mut s, Intent::ToggleJoinWindow);
+    assert!(apply(&mut s, Intent::JoinWindowClosed).is_empty());
+    assert!(!s.join_window, "its own close button");
+}
+
+#[test]
+fn the_join_window_closes_when_the_session_ends() {
+    let mut s = running();
+    apply(&mut s, Intent::ToggleJoinWindow);
+    let fx = apply(&mut s, Intent::EndSession { now: NOW });
+    assert!(s.session().is_none(), "ended at once");
+    assert!(fx.contains(&AppEffect::ShowJoinWindow(false)));
+    assert!(!s.join_window);
 }

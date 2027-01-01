@@ -159,9 +159,13 @@ pub enum DisplayChange {
 pub enum Invite {
     /// The session code was copied.
     Code,
+    /// The link to the join page was copied.
+    Link,
     /// The QR code was copied.
     Qr,
-    /// The join page was opened.
+    /// The join code was put on screen, in its own window.
+    Screen,
+    /// The join page was opened. Releases up to 2.0.x send this; kept so that the server stays tested with it.
     Page,
 }
 

@@ -94,6 +94,8 @@ pub enum Copied {
     RecapPicture,
     /// The session code.
     Code,
+    /// The link to the join page.
+    Link,
     /// The picture of the join QR code.
     Qr,
     /// The installation ID.
@@ -207,6 +209,8 @@ pub struct State {
     pub timeline: Timeline,
     /// The talk that just ended, until it is dismissed.
     pub recap: Option<Recap>,
+    /// The join code is on screen in a window of its own.
+    pub join_window: bool,
     /// A newer version of the app, as the updater reports it.
     pub update: Option<UpdateOffer>,
     /// The version whose line the presenter put away.
@@ -284,6 +288,7 @@ impl State {
             histories: Vec::new(),
             timeline: Timeline::default(),
             recap: None,
+            join_window: false,
             update: None,
             update_dismissed: None,
             site: strings::SITE_URL.to_string(),
@@ -495,8 +500,8 @@ pub enum Intent {
     Copied(Copied),
     /// The notice has been up long enough.
     CopyExpired,
-    /// Open the join page.
-    OpenJoinPage,
+    /// Copy the link to the join page.
+    CopyJoinLink,
     /// Copy the recap of the talk as text.
     /// Copies the recap's card as a picture.
     CopyRecapPicture,
@@ -571,6 +576,10 @@ pub enum Intent {
     UpdateOutcome(UpdateOutcome),
     /// The updater has something to offer, or no longer.
     UpdateOffered(Option<UpdateOffer>),
+    /// Show the join code in its own window, or take it away.
+    ToggleJoinWindow,
+    /// The presenter closed that window.
+    JoinWindowClosed,
     /// The presenter pressed *Update* (or *Download*, or *Restart*).
     TakeUpdate,
     /// The presenter put the update line away.
@@ -667,6 +676,8 @@ pub enum OverlayCmd {
 /// What the shell carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEffect {
+    /// Open the window with the join code, or close it.
+    ShowJoinWindow(bool),
     /// The presenter's answer to the update offered: take it, or not now.
     AnswerUpdate(bool),
     /// Put the recap's card on the clipboard as a picture.
@@ -761,10 +772,11 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
                 emit(state, AppEvent::InviteUsed { how: Invite::Qr }, &mut fx);
             }
         }
-        Intent::OpenJoinPage => {
+        Intent::CopyJoinLink => {
             if let Some(url) = state.join_url() {
-                fx.push(AppEffect::OpenUrl(url));
-                emit(state, AppEvent::InviteUsed { how: Invite::Page }, &mut fx);
+                fx.push(AppEffect::CopyText(url));
+                state.note_copy(Copied::Link);
+                emit(state, AppEvent::InviteUsed { how: Invite::Link }, &mut fx);
             }
         }
         Intent::CopyRecapPicture => {
@@ -986,11 +998,32 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
         }
         Intent::UpdateOutcome(outcome) => emit(state, outcome.into(), &mut fx),
         Intent::UpdateOffered(offer) => state.update = offer,
+        Intent::ToggleJoinWindow => {
+            if state.join_window || state.session().is_some() {
+                state.join_window = !state.join_window;
+                fx.push(AppEffect::ShowJoinWindow(state.join_window));
+                if state.join_window {
+                    emit(
+                        state,
+                        AppEvent::InviteUsed {
+                            how: Invite::Screen,
+                        },
+                        &mut fx,
+                    );
+                }
+            }
+        }
+        Intent::JoinWindowClosed => state.join_window = false,
         Intent::TakeUpdate => fx.push(AppEffect::AnswerUpdate(true)),
         Intent::DismissUpdate => {
             state.update_dismissed = state.update.as_ref().map(|u| u.version.clone());
             fx.push(AppEffect::AnswerUpdate(false));
         }
+    }
+    // A code that leads nowhere is not left on screen.
+    if state.join_window && state.session().is_none() {
+        state.join_window = false;
+        fx.push(AppEffect::ShowJoinWindow(false));
     }
     fx
 }

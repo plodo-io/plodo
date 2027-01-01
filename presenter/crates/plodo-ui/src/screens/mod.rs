@@ -27,6 +27,7 @@ use crate::fonts::{self, Role};
 use crate::overlay::glow::{self, Side};
 use crate::theme::{T, rem};
 
+pub mod join;
 mod motion;
 pub mod recap;
 pub mod session;
@@ -329,6 +330,7 @@ fn toast_says(what: Copied) -> (&'static str, &'static str) {
     match what {
         Copied::Code => (strings::COPIED_EMOJI, strings::COPIED_CODE),
         Copied::Qr => (strings::COPIED_EMOJI, strings::COPIED_QR),
+        Copied::Link => (strings::COPIED_EMOJI, strings::COPIED_LINK),
         Copied::RecapPicture => (strings::COPIED_EMOJI, strings::COPIED_PICTURE),
         Copied::InstallId => (strings::COPIED_EMOJI, strings::COPIED_INSTALL_ID),
         Copied::Thanks => (strings::THANKS_EMOJI, strings::THANKS),

@@ -121,6 +121,11 @@ pub(crate) fn show_window() {
     });
 }
 
+/// The running app, once `run` has built it.
+pub(crate) fn handle() -> Option<&'static AppHandle<State>> {
+    APP.get()
+}
+
 /// Writes what is pending, then stops the net thread, once per quit: both run the first time only.
 fn flush_once(done: &AtomicBool, flush: fn(), stop_net: fn()) {
     if !done.swap(true, Ordering::AcqRel) {

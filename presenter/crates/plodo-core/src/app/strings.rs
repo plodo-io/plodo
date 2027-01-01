@@ -36,8 +36,8 @@ pub const SETUP_TERMS_URL: &str = "https://www.plodo.io/terms";
 pub const SESSION_COPY_TOOLTIP: &str = "Copy session code";
 /// Tooltip of the button that copies the join QR code as a picture.
 pub const SESSION_QR_TOOLTIP: &str = "Copy QR code for your slides";
-/// Tooltip of the open button.
-pub const SESSION_OPEN_TOOLTIP: &str = "Open the join page";
+/// The link's half of the copy button, and its chip on the invitation.
+pub const SESSION_LINK_TOOLTIP: &str = "Copy the link to the join page";
 /// Row label of the display select.
 pub const SESSION_SCREEN_LABEL: &str = "Screen";
 /// Row label of the celebration switch.
@@ -126,6 +126,8 @@ pub const ISSUE_TOOLTIP: &str = "Report a bug or idea on GitHub";
 pub const DISMISS_TOOLTIP: &str = "Hide this message";
 /// Notice after copying the session code.
 pub const COPIED_CODE: &str = "Code copied";
+/// The toast after the link to the join page was copied.
+pub const COPIED_LINK: &str = "Link copied";
 /// Notice after the QR code was copied.
 pub const COPIED_QR: &str = "QR code copied";
 /// Notice after the installation ID was copied.
@@ -155,6 +157,14 @@ pub const NOT_RESUMED: &str = "Couldn't bring back your last session";
 /// The warning about a gap can be put away: its accessible name and tooltip.
 pub const DISMISS_MISSING: &str = "Dismiss the warning";
 /// The emoji beside a message that something went wrong.
+pub const JOIN_SHOW: &str = "Show on screen";
+/// The same two on the live row, beside a QR code icon.
+pub const JOIN_SHOW_SHORT: &str = "Show";
+pub const JOIN_HIDE_SHORT: &str = "Hide";
+pub const JOIN_HIDE: &str = "Hide from screen";
+pub const JOIN_SHOW_TOOLTIP: &str = "Show the join code in a window of its own";
+pub const JOIN_HIDE_TOOLTIP: &str = "Close the window with the join code";
+pub const JOIN_WINDOW_TITLE: &str = "plodo join code";
 pub const UPDATE_EMOJI: &str = "\u{1F381}";
 /// Beside the version in the update line.
 pub const UPDATE_NOW: &str = "Update";

@@ -1563,6 +1563,7 @@ dependencies = [
  "plodo-core",
  "qrcode",
  "rune",
+ "tiny-skia",
 ]
 
 [[package]]
