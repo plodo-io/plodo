@@ -15,13 +15,18 @@ stop() {
   rm -rf "$work" || true
 }
 trap stop EXIT
-fail() { echo "::error::smoke: $*"; exit 1; }
+fail() { echo "::error title=Start check failed::$*"; exit 1; }
 
 shopt -s nullglob
 zips=("$dir"/*.zip)
 shopt -u nullglob
 # Always a copy: what is released must be as it was built.
-if [[ "${#zips[@]}" == 1 ]]; then unzip -q "${zips[0]}" -d "$work/app"
+native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+# Git Bash on a Windows runner has no unzip; 7-Zip is installed there.
+unpack() {
+  if command -v unzip >/dev/null; then unzip -q "$1" -d "$2"; else 7z x -bso0 -bsp0 "-o$(native "$2")" "$(native "$1")"; fi
+}
+if [[ "${#zips[@]}" == 1 ]]; then unpack "${zips[0]}" "$work/app" || fail "could not unpack ${zips[0]}"
 elif [[ "${#zips[@]}" == 0 ]]; then cp -R "$dir" "$work/app"
 else fail "more than one .zip in $dir: ${zips[*]}"; fi
 from="$work/app"
@@ -55,7 +60,6 @@ fi
 # screen. Its server is a closed
 # port; it is normally killed before the update check (30 s after the start), which asks GitHub for the latest version.
 mkdir -p "$work/ready" "$work/prefs"
-native() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 RUNE_READY_DIR="$(native "$work/ready")" RUNE_PREFS_DIR="$(native "$work/prefs")" RUNE_CPU_FIRST=only PLODO_SHOW_WINDOW=1 \
   PLODO_API=http://127.0.0.1:9 PLODO_STREAM=http://127.0.0.1:9/session-stream "$app" > "$work/run.log" 2>&1 & pid=$!
 up=""
@@ -74,3 +78,6 @@ if [[ "$up" != *'"source":"presented"'* || "$alive" != true ]]; then
   tail -n 50 "${LOCALAPPDATA:-${HOME:-}/.local/share}/plodo-presenter/logs/plodo.log" 2>/dev/null || true
   fail "the built app did not open its window and stay up."
 fi
+ms="$(sed -n 's/.*"ready_ms":\([0-9]*\).*/\1/p' <<< "$up")"
+[[ -z "${GITHUB_STEP_SUMMARY:-}" ]] ||
+  echo "✅ ${RUNNER_OS:-} app starts: \`$banner\`, window drawn${ms:+ after $ms ms}." >> "$GITHUB_STEP_SUMMARY"

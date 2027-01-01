@@ -144,7 +144,7 @@ repository variables:
 
 The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packaging/msix/make-assets.py`).
 
-Publishing from CI is off until the repository variable `MS_STORE_PUBLISH` is `true`; then job `Microsoft Store` waits for approval
+Publishing from CI is off until the repository variable `MS_STORE_PUBLISH` is `true`; then job `submit to Microsoft Store` waits for approval
 after the GitHub release and submits the same version. The owner's set-up and submission steps are kept privately.
 
 ## Mac App Store
@@ -159,7 +159,7 @@ joins the two architectures and refuses a binary with the updater or a private A
 `packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. The store
 build compiles twice more, for Apple silicon and for Intel, about 12 minutes of macOS time.
 
-Publishing from CI is off until the repository variable `MAC_STORE_PUBLISH` is `true`; then job `Mac App Store` waits for approval
+Publishing from CI is off until the repository variable `MAC_STORE_PUBLISH` is `true`; then job `submit to Mac App Store` waits for approval
 after the GitHub release, signs the app and uploads it. The owner's set-up and submission steps are kept privately.
 
 ## When a store package is built

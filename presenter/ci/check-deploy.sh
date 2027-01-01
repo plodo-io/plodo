@@ -8,6 +8,6 @@ last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow web-deploy.yml --bran
   --json status,conclusion --jq '.[] | "\(.status) \(.conclusion)"')"
 case "$last" in
   "completed success") ;;
-  "") echo "::warning::No deploy of the site is on record; not checked." ;;
-  *) echo "::error::The latest web-deploy run has not reached production ($last). Approve it, or fix it, until it has succeeded; then choose Re-run failed jobs here and approve again. This job has published nothing."; exit 1 ;;
+  "") echo "::warning title=Site not checked::No deploy of the site is on record; not checked." ;;
+  *) echo "::error title=The site is not in production::The latest web-deploy run has not reached production ($last). Approve it, or fix it, until it has succeeded; then choose Re-run failed jobs here and approve again. This job has published nothing."; exit 1 ;;
 esac

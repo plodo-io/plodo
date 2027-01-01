@@ -15,12 +15,15 @@ up=false
 for _ in $(seq 60); do curl -s -m 2 -o /dev/null "$base/" && { up=true; break; }; sleep 1; done
 [[ "$up" == true ]] || { cat "$work/vite.log"; echo "::error::the local Worker did not start"; exit 1; }
 
+say() { echo "$1"; [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
 run() { # $1: the checkout whose client runs, $2: what to call it
   echo "== the app $2"
   ( cd "$1/presenter" && PLODO_API="$base" PLODO_STREAM="$base/session-stream" CARGO_TARGET_DIR="$root/presenter/target" \
-    cargo test --locked -p plodo-api --features live -- --ignored live_scripted_run ) 2>&1 | tee "$work/run.log"
+    cargo test --locked -p plodo-api --features live -- --ignored live_scripted_run ) 2>&1 | tee "$work/run.log" ||
+    { say "❌ The check of the app $2 against this server failed (see the log)."; echo "::error title=App against the server::the check of the app $2 failed"; exit 1; }
   # A filter that matches nothing also succeeds.
   grep -q 'test result: ok. 1 passed' "$work/run.log" || { echo "::error::the app $2 was not run"; exit 1; }
+  say "✅ The app $2 works against this server."
 }
 run "$root" "in this checkout"
 released="$(git -C "$root" tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)"

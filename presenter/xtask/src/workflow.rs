@@ -182,7 +182,7 @@ fn an_older_or_silent_site_stops_a_release_and_says_why() {
         let (passed, printed, requests) = check_site(answers);
         assert!(!passed, "{answers:?}");
         assert!(
-            printed.contains("::error::") && printed.contains(why),
+            printed.contains("::error ") && printed.contains(why),
             "{printed}"
         );
         assert_eq!(requests, 6);
@@ -250,10 +250,7 @@ fn a_built_app_that_does_not_start_stops_the_run() {
         ),
     ] {
         let (passed, printed) = smoke(name, &fake_app(version, &run));
-        assert!(
-            !passed && printed.contains("::error::"),
-            "{name}: {printed}"
-        );
+        assert!(!passed && printed.contains("::error "), "{name}: {printed}");
     }
     // Every build that can be released is started, and a failure is never waved through.
     for job in ["build-mac", "build-windows", "package-signed", "msix"] {
@@ -667,6 +664,43 @@ fn the_macos_tests_switch_every_optimised_crate_off() {
         "{printed}"
     );
     assert!(jobs()["build-mac"].contains("run: ci/test-mac.sh"));
+}
+
+#[test]
+fn the_actions_tab_reads_well() {
+    let dir = crate::ci::workspace_root().join("../.github/workflows");
+    for file in fs::read_dir(dir).unwrap() {
+        let text = fs::read_to_string(file.unwrap().path()).unwrap();
+        // Every job says what it is: without a name GitHub shows its id.
+        let jobs = text.split_once("\njobs:\n").unwrap().1;
+        let is_job = |l: &str| {
+            l.starts_with("  ")
+                && !l.starts_with("   ")
+                && l.ends_with(':')
+                && !l.starts_with("  #")
+        };
+        let named = jobs.lines().filter(|l| l.starts_with("    name: ")).count();
+        assert_eq!(
+            jobs.lines().filter(|l| is_job(l)).count(),
+            named,
+            "a job without a name in {jobs:.200}"
+        );
+        // Without a name GitHub shows the command, or the action and its commit.
+        for line in text.lines() {
+            if line.starts_with("      - ") && !line.starts_with("      - name: ") {
+                // A list item elsewhere (paths under `on:`) is quoted.
+                assert!(
+                    line.starts_with("      - '"),
+                    "a step without a name: {line}"
+                );
+            }
+            // A skipped job shows its name as written, expressions and all.
+            if let Some(name) = line.strip_prefix("    name: ") {
+                let dynamic = name.contains("${{") && !name.contains("matrix.");
+                assert!(!dynamic, "a job name with an expression: {name}");
+            }
+        }
+    }
 }
 
 #[test]

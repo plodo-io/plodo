@@ -34,7 +34,7 @@
 #
 # Mac App Store: job `build-mac` also makes the store variant for both architectures (artifact `store-mac`: the app and an
 # unsigned package), when it is wanted (above); it cannot hold back the GitHub release. Only with the repository variable MAC_STORE_PUBLISH set
-# to `true`: `Mac App Store` waits for an approval (environment `mac-app-store`, which alone holds the Apple credentials), signs that
+# to `true`: `submit to Mac App Store` waits for an approval (environment `mac-app-store`, which alone holds the Apple credentials), signs that
 # app with Apple's tools and uploads it to App Store Connect. That job runs nothing that cargo built. Setup:
 # docs/presenter/RELEASING.md.
 #
@@ -91,6 +91,7 @@ env:
 
 jobs:
   plan:
+    name: plan the run
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -111,11 +112,13 @@ jobs:
       sign: ${{ steps.v.outputs.sign }}
       mac_sign: ${{ steps.v.outputs.mac_sign }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: v
+      - name: Decide what this run does
+        id: v
         env:
           DRY_RUN: ${{ github.event_name == 'pull_request' || inputs.dry_run }}
           EVENT: ${{ github.event_name }}
@@ -139,7 +142,8 @@ jobs:
       ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
       SHELLCHECK_OPTS: --severity=error
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: actionlint
@@ -164,22 +168,27 @@ jobs:
       run:
         working-directory: presenter
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore the Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: presenter
           # A new Rune rev in presenter/Cargo.toml gives a new cache.
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-deny
-      - run: cargo xtask ci
-      - run: cargo xtask assets --check
+      - name: Format, lint, tests and dependency checks
+        run: cargo xtask ci
+      - name: Vendored assets are unchanged
+        run: cargo xtask assets --check
 
   windows:
     name: Windows tests
@@ -191,24 +200,27 @@ jobs:
       run:
         working-directory: presenter
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install the toolchain from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Restore the Rust cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: presenter
           key: rune-${{ hashFiles('presenter/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/master' }}
-      - run: cargo test --workspace --exclude xtask
+      - name: Tests
+        run: cargo test --workspace --exclude xtask
       - name: The store build (no self-updater)
         run: cargo test -p plodo-app --no-default-features
 
   build-mac:
     needs: plan
     if: ${{ needs.plan.outputs.mac == 'true' }}
-    name: macOS build and tests v${{ needs.plan.outputs.version }}
+    name: macOS build and tests
     runs-on: macos-latest
     timeout-minutes: 150
     # What is built here is signed and shipped: nothing comes from the Actions cache, which other runs can write.
@@ -225,7 +237,8 @@ jobs:
         shell: bash
         working-directory: presenter
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # the run's own commit, the one `plan` looked at
       - name: Install the toolchain from rust-toolchain.toml
@@ -241,7 +254,8 @@ jobs:
         run: ci/build-mac.sh download "${{ needs.plan.outputs.version }}" "$RUNNER_TEMP/out"
       - name: Does the built app start?
         run: ci/smoke.sh "$RUNNER_TEMP/out" "${{ needs.plan.outputs.version }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload bundle-macos-arm64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
           name: bundle-macos-arm64
@@ -259,7 +273,8 @@ jobs:
         run: |
           echo "::warning::the Mac App Store app was not built; the GitHub release is not affected."
           echo "Mac App Store: **the app was not built** (see the macOS build)." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload store-mac
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: storeupload
         if: ${{ steps.macstore.outcome == 'success' }}
         continue-on-error: true
@@ -283,7 +298,7 @@ jobs:
   build-windows:
     needs: plan
     if: ${{ needs.plan.outputs.run == 'true' }}
-    name: Windows build v${{ needs.plan.outputs.version }}
+    name: Windows build
     runs-on: windows-latest
     timeout-minutes: 90
     cache-mode: none
@@ -292,7 +307,8 @@ jobs:
         shell: bash
         working-directory: presenter
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # the run's own commit, the one `plan` looked at
       - name: Install the toolchain from rust-toolchain.toml
@@ -328,7 +344,8 @@ jobs:
           name: rune-windows
           path: ~/.cargo/bin/rune.exe
           if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload bundle-windows-x64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
           name: bundle-windows-x64
@@ -340,7 +357,7 @@ jobs:
   # script (presenter/ci/sign-windows.ps1), signtool and Microsoft's plug-in. No approval of their own: the environment is limited
   # to master, and nothing is released without the approval of `publish`.
   sign-exe:
-    name: sign plodo.exe
+    name: sign Windows app
     needs: [plan, build-windows]
     if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.plan.outputs.sign != 'none' }}
     runs-on: windows-latest
@@ -357,15 +374,18 @@ jobs:
       SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
       REHEARSAL: ${{ needs.plan.outputs.sign == 'rehearsal' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: presenter/ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download bundle-windows-x64
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bundle-windows-x64
           path: ${{ runner.temp }}/bundle
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x # what the signing plug-in asks for
       - name: Sign
@@ -377,7 +397,8 @@ jobs:
           New-Item -ItemType Directory "$env:RUNNER_TEMP\signed" | Out-Null
           Copy-Item $exe.FullName "$env:RUNNER_TEMP\signed\plodo.exe"
           ./presenter/ci/sign-windows.ps1 -File "$env:RUNNER_TEMP\signed\plodo.exe" -Rehearsal:($env:REHEARSAL -eq 'true')
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload signed-exe
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
           name: signed-exe
@@ -385,7 +406,7 @@ jobs:
           if-no-files-found: error
 
   package-signed:
-    name: package the signed plodo.exe
+    name: package signed Windows app
     needs: [plan, sign-exe]
     if: ${{ !cancelled() && needs.sign-exe.result == 'success' }}
     runs-on: windows-latest
@@ -398,14 +419,17 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download signed-exe
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-exe
           path: ${{ runner.temp }}/signed
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download rune-windows
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rune-windows
           path: ${{ runner.temp }}/rune
@@ -420,7 +444,8 @@ jobs:
           ls -l "$RUNNER_TEMP/out"
       - name: Does the signed app start?
         run: ci/smoke.sh "$RUNNER_TEMP/out" "$VERSION"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload unsigned-setup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
           name: unsigned-setup
@@ -428,7 +453,7 @@ jobs:
           if-no-files-found: error
 
   sign-setup:
-    name: sign setup
+    name: sign Windows installer
     needs: [plan, package-signed]
     if: ${{ !cancelled() && needs.package-signed.result == 'success' }}
     runs-on: windows-latest
@@ -445,15 +470,18 @@ jobs:
       SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
       REHEARSAL: ${{ needs.plan.outputs.sign == 'rehearsal' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: presenter/ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download unsigned-setup
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-setup
           path: ${{ runner.temp }}/out
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 8.0.x
       - name: Sign, and bring the receipt up to date
@@ -489,7 +517,8 @@ jobs:
             "$($e.FullName): $($signature.SignerCertificate.Subject)"
             if (-not $signature.SignerCertificate) { throw "$($e.FullName) is not signed" }
           }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload the Windows files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # The signed files take the place of the unsigned ones for `publish`; a rehearsal stays apart.
           name: ${{ needs.plan.outputs.sign == 'azure' && 'bundle-windows-x64' || 'rehearsal-windows-x64' }}
@@ -514,13 +543,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
             presenter/ci
             presenter/packaging
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download bundle-macos-arm64
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bundle-macos-arm64
           path: ${{ runner.temp }}/bundle
@@ -550,7 +581,8 @@ jobs:
           base64 --decode <<< "$APPLE_NOTARY_KEY_P8_BASE64" > "$RUNNER_TEMP/notary-key.p8"
           APPLE_SIGN_IDENTITY="$identity" APPLE_NOTARY_KEY="$RUNNER_TEMP/notary-key.p8" \
             presenter/ci/sign-mac-download.sh "$RUNNER_TEMP/bundle" presenter/packaging/plodo.icns
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload bundle-macos-arm64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-macos-arm64 # the signed files take the place of the ad hoc ones for `publish`
           path: ${{ runner.temp }}/bundle/
@@ -561,7 +593,7 @@ jobs:
     # The Microsoft Store package. A job of its own, which `publish` does not need: trouble here never holds back a release.
     needs: plan
     if: ${{ needs.plan.outputs.ms_store == 'true' }}
-    name: store package ${{ needs.plan.outputs.store_version }}
+    name: Microsoft Store package
     runs-on: windows-latest
     timeout-minutes: 90
     cache-mode: none
@@ -572,7 +604,8 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.store_version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false # the run's own commit, the one `plan` looked at
       - name: Install the toolchain from rust-toolchain.toml
@@ -623,7 +656,8 @@ jobs:
           & "$bin\makepri.exe" new /pr $stage /cf $config /mn "$stage\AppxManifest.xml" /of "$stage\resources.pri" /o
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\msix" | Out-Null
           & "$bin\makeappx.exe" pack /d $stage /p "$env:RUNNER_TEMP\msix\plodo-$env:VERSION-x64.msix" /o
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload store-msix
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
           name: store-msix
@@ -631,6 +665,7 @@ jobs:
           if-no-files-found: error
 
   signer:
+    name: update manifest signer
     # The tool that signs the manifest is built here, before the approval is asked for, and handed on: a cold cache must not make the
     # approved publish wait for minutes, nor a toolchain surprise fail it. Built from source every time: it is run with the signing key.
     needs: plan
@@ -642,7 +677,8 @@ jobs:
         env:
           RUSTFLAGS: --cap-lints=allow
         run: cargo install --quiet --git https://github.com/anomalyco/rune --rev "${{ needs.plan.outputs.rune_rev }}" rune-update --features manifest-sign --bin rune-update-sign --locked
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload rune-update-sign
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           overwrite: true # a re-run of a failed job uploads it again
           name: rune-update-sign
@@ -650,7 +686,7 @@ jobs:
           if-no-files-found: error
 
   ready:
-    name: ready to release v${{ needs.plan.outputs.version }}
+    name: ready to release
     needs: [plan, lint, ubuntu, windows, build-mac, build-windows, signer, sign-setup, sign-mac]
     # The signing jobs are skipped without signing, hence the explicit results: with signing set up, a failed signature stops the release.
     if: >-
@@ -690,7 +726,7 @@ jobs:
             done
 
   publish:
-    name: publish v${{ needs.plan.outputs.version }}
+    name: publish release
     needs: [plan, ready]
     # `!cancelled()` and the result, because a skipped signing job further up would otherwise skip this one.
     if: ${{ !cancelled() && needs.ready.result == 'success' }}
@@ -704,7 +740,8 @@ jobs:
       contents: write
       actions: read # is a web deploy waiting?
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
@@ -732,11 +769,13 @@ jobs:
           # A release tag points at the commit it was built from: the same commit may go on (a store after the GitHub release).
           refs="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")"
           [[ -z "$refs" || "$refs" == "$SHA" ]] || { echo "::error::$TAG was released from another commit. Run the workflow again."; exit 1; }
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download the built downloads
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: bundle-*
           path: ${{ runner.temp }}/bundles
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download rune-update-sign
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rune-update-sign
           path: ${{ runner.temp }}/signer
@@ -752,7 +791,7 @@ jobs:
         run: |
           [ -n "$UPDATE_SIGNING_KEY" ] || { echo "UPDATE_SIGNING_KEY is not set in the environment presenter-release (presenter/ci/setup-update-key.sh)"; exit 1; }
           presenter/ci/make-release-files.sh "$RUNNER_TEMP/bundles" "$RUNNER_TEMP/release" "$VERSION" "$TAG" "$GITHUB_REPOSITORY"
-      - name: Create the release
+      - name: Create release v${{ needs.plan.outputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.plan.outputs.version }}
@@ -768,9 +807,10 @@ jobs:
           # at the commit that was tested.
           gh release create "$TAG" "$RUNNER_TEMP"/release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --latest --generate-notes --title "plodo $TAG" \
             --notes "$notes"
+          echo "## ✅ Released [plodo $TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
 
   store:
-    name: Microsoft Store
+    name: submit to Microsoft Store
     needs: [plan, msix, publish]
     # Off until the owner has submitted the app by hand once (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
@@ -801,7 +841,8 @@ jobs:
             echo "::warning::Microsoft Store step skipped: the secrets of the environment microsoft-store are not all set."
             echo "Microsoft Store: **skipped**, the secrets of the environment \`microsoft-store\` are not all set." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
           persist-credentials: false
@@ -811,12 +852,14 @@ jobs:
         if: ${{ steps.creds.outputs.ready == 'true' }}
         shell: bash
         run: presenter/ci/check-site.sh
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download store-msix
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
           name: store-msix
           path: ${{ runner.temp }}/msix
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
           dotnet-version: 9.0.x # what msstore asks for
@@ -854,7 +897,7 @@ jobs:
           msstore publish $msix --appId $env:STORE_PRODUCT_ID --replacePackages
 
   mac-store:
-    name: Mac App Store
+    name: submit to Mac App Store
     needs: [plan, build-mac, publish]
     # Off until the owner has the certificates, the profile and the App Store Connect record (docs/presenter/RELEASING.md).
     # `!cancelled()` and the results, because a skipped signing job further up would otherwise skip this one.
@@ -893,7 +936,8 @@ jobs:
             echo "::warning::Mac App Store step skipped: the secrets of the environment mac-app-store are not all set."
             echo "Mac App Store: **skipped**, the secrets of the environment \`mac-app-store\` are not all set." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
           persist-credentials: false # the run's own commit, the one `plan` looked at
@@ -904,7 +948,8 @@ jobs:
         # Again: this approval can come weeks after the GitHub release. One request when all is well, two minutes at most.
         if: ${{ steps.creds.outputs.ready == 'true' }}
         run: presenter/ci/check-site.sh
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download store-mac
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ steps.creds.outputs.ready == 'true' }}
         with:
           name: store-mac
@@ -970,8 +1015,12 @@ jobs:
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
-      - env:
+      - name: Did every check pass?
+        env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
+          read -r plan lint linux windows <<< "$RESULTS"
+          printf '| Check | Result |\n|---|---|\n| Plan | %s |\n| Lint | %s |\n| Linux tests | %s |\n| Windows tests | %s |\n' \
+            "$plan" "$lint" "$linux" "$windows" >> "$GITHUB_STEP_SUMMARY"
           [[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]
