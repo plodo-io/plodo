@@ -35,7 +35,7 @@ const items = [
   },
   {
     title: "Windows warns me about the app. What do I do?",
-    text: "SmartScreen may show &ldquo;Windows protected your PC&rdquo;: click More info, then Run anyway. You do this once: later updates are fetched by the app itself.",
+    text: "The installer is signed by thinkability ApS. While the app is new, SmartScreen may still show &ldquo;Windows protected your PC&rdquo;: click More info, check the publisher, then Run anyway. Later updates are fetched by the app itself.",
   },
   {
     title: "What happens to the data?",

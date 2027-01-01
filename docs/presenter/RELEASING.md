@@ -401,6 +401,6 @@ You need an Azure subscription of thinkability ApS and the Azure CLI.
    look at *Properties, Digital Signatures* of the setup, then run it on a PC with Smart App Control on. After that, release as
    usual.
 
-Until the variables are set, releases are unsigned, and the run's summary says so. A dry run then rehearses the same
-steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
+The variables are set, so releases are signed. Without them (a fork, say) they are not, the run's summary says so, and a dry run
+rehearses the same steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
 receipt, and that the signed setup installs a signed `plodo.exe`. It says nothing about Azure.
