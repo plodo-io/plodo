@@ -74,7 +74,8 @@ pub fn group_of(effect: &AppEffect) -> Option<Group> {
         | AppEffect::OpenUrl(_)
         | AppEffect::ShowTourWindow
         | AppEffect::Telemetry(_)
-        | AppEffect::ForgetInstall => None,
+        | AppEffect::ForgetInstall
+        | AppEffect::AnswerUpdate(_) => None,
     }
 }
 
@@ -153,6 +154,10 @@ fn carry_out(effect: &AppEffect, s: &State, tx: &mut Tx) -> Option<Intent> {
         AppEffect::ShowTourWindow => crate::app::show_tour_window(),
         AppEffect::Telemetry(event) => usage::record(event),
         AppEffect::ForgetInstall => usage::forget(),
+        #[cfg(feature = "self-update")]
+        AppEffect::AnswerUpdate(accept) => crate::update::answer(*accept),
+        #[cfg(not(feature = "self-update"))]
+        AppEffect::AnswerUpdate(_) => {}
         _ => {
             if let Some(group) = group_of(effect) {
                 run_handler(group, effect, s, tx);

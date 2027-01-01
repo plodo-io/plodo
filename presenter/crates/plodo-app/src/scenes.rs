@@ -1,6 +1,8 @@
 //! Named poses of the app state for the headless flags (`--snap --scene NAME`, `--list-scenes`).
 
-use plodo_core::app::{DisplayInfo, Intent, Restored, Route, Share, State, apply};
+use plodo_core::app::{
+    DisplayInfo, Intent, Restored, Route, Share, State, UpdateOffer, UpdateStage, apply,
+};
 use plodo_core::emoji::PALETTE;
 use plodo_core::layout::Layout;
 use plodo_core::machine::Event;
@@ -17,6 +19,7 @@ pub type Scene = (&'static str, fn(&mut State));
 pub const SCENES: &[Scene] = &[
     ("setup-empty", setup_empty),
     ("setup-3", setup_3),
+    ("update-ready", update_ready),
     ("session-waiting", session_waiting),
     ("session-live", session_live),
     ("session-reconnecting", session_reconnecting),
@@ -171,6 +174,18 @@ const SHOT_EMOJI: [usize; 3] = [1, 4, 2];
 fn setup_3(s: &mut State) {
     reset(s);
     choose(s, &SHOT_EMOJI);
+}
+
+/// The start screen with a newer version waiting.
+fn update_ready(s: &mut State) {
+    setup_3(s);
+    apply(
+        s,
+        Intent::UpdateOffered(Some(UpdateOffer {
+            version: "2.1.0".into(),
+            stage: UpdateStage::Ready,
+        })),
+    );
 }
 
 /// Reactions of each option in every half minute of a talk of a little over nine minutes.

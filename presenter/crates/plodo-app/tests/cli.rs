@@ -48,3 +48,37 @@ fn snap_and_tree_write_a_picture_of_the_asked_size_and_the_scene_s_controls() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Runs the binary with one of the updater's questions and gives its output. It must end by itself: an app that starts
+/// instead is killed, and fails the test.
+fn asked(arg: &str) -> std::process::Output {
+    let dir = work_dir("plodo-cli-asked");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_plodo"))
+        .env("RUNE_PREFS_DIR", dir.join("prefs"))
+        .arg(arg)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the binary runs");
+    let began = std::time::Instant::now();
+    while child.try_wait().expect("the child is ours").is_none() {
+        if began.elapsed() > std::time::Duration::from_secs(8) {
+            let _ = child.kill();
+            panic!("{arg} did not end: the app started");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    child.wait_with_output().expect("its output")
+}
+
+#[test]
+fn the_updater_s_questions_are_answered_without_starting_the_app() {
+    let version = asked("--version");
+    assert!(version.status.success());
+    let banner = String::from_utf8_lossy(&version.stdout);
+    let expected = format!("plodo {} (", env!("CARGO_PKG_VERSION"));
+    assert!(banner.trim().starts_with(&expected), "{banner}");
+    // Rune answers the staging flag on macOS only; Linux and Windows are asked for the version.
+    #[cfg(target_os = "macos")]
+    assert!(asked("--stage-warm").status.success());
+}

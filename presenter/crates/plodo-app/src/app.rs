@@ -20,7 +20,7 @@ use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 
 use crate::effects::dispatch;
 use crate::tray::{self, Presence, ToggleAction, ToggleInput, UpdateMenuState};
-use crate::{log, scenes, view};
+use crate::{early, log, scenes, view};
 
 /// Single-instance name and update application id.
 pub(crate) const APP_ID: &str = "io.plodo.presenter";
@@ -28,6 +28,9 @@ pub(crate) const APP_ID: &str = "io.plodo.presenter";
 pub(crate) const DATA_FOLDER: &str = "plodo-presenter";
 /// The tray icon. A placeholder disc made for this task: the brand folder holds only SVG.
 const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray.png");
+/// The same with a dot: a newer version waits.
+#[cfg(feature = "self-update")]
+const TRAY_UPDATE_ICON_PNG: &[u8] = include_bytes!("../assets/tray-update.png");
 /// Height of the macOS title bar band.
 #[cfg(target_os = "macos")]
 const TITLEBAR_HEIGHT: f32 = 28.0;
@@ -89,6 +92,33 @@ pub fn set_tray_menu(items: &[tray::MenuItem]) {
     if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         tray.set_menu(tray::to_rune(items));
     }
+}
+
+/// Marks the tray icon while a newer version waits. Does nothing before the tray exists and in a headless run.
+#[cfg(feature = "self-update")]
+pub fn set_tray_update_icon(waiting: bool) {
+    let Some(slot) = TRAY.get() else { return };
+    let icon = if waiting {
+        crate::tray::update_icon(TRAY_UPDATE_ICON_PNG)
+    } else {
+        crate::tray::icon(TRAY_ICON_PNG)
+    };
+    if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && let Err(err) = icon.and_then(|icon| tray.set_icon(icon))
+    {
+        log::warn(&format!("could not change the tray icon: {err}"));
+    }
+}
+
+/// Opens the window by the primary display's work area, as a tray click does. From the UI thread.
+#[cfg(feature = "self-update")]
+pub(crate) fn show_window() {
+    let Some(app) = APP.get() else { return };
+    let handle = app.clone();
+    app.update(move |_, _| {
+        window_shown(true);
+        open_at(&handle, None, None);
+    });
 }
 
 /// Writes what is pending, then stops the net thread, once per quit: both run the first time only.
@@ -581,8 +611,15 @@ fn run_self_update_entry() {
 
 /// Runs the app: the entry point of the `plodo` binary.
 pub fn run() {
-    log::init_early();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 0. The updater's questions to a new download end here, before the log and everything else (see `early`).
+    rune::handoff::stage_warm_macos_if_asked(None);
+    if let Some(banner) = early::version_banner(&args, env!("CARGO_PKG_VERSION")) {
+        // Ignored: a closed pipe is not an error here.
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), format!("{banner}\n").as_bytes());
+        return;
+    }
+    log::init_early();
     // 1. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2).
     #[cfg(feature = "self-update")]
     run_self_update_entry();

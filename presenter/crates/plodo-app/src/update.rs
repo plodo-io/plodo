@@ -14,7 +14,7 @@ use plodo_api::config::Endpoints;
 use plodo_api::error::ApiError;
 use plodo_api::latest::fetch_latest;
 use plodo_api::rest::DEFAULT_TIMEOUT;
-use plodo_core::app::{Intent, State, UpdateOutcome, UpdateStep};
+use plodo_core::app::{Intent, State, UpdateOffer, UpdateOutcome, UpdateStage, UpdateStep};
 use plodo_core::channel::{Channel, build_channel};
 use rune::{AppHandle, Tx};
 use rune_update::config::UpdaterConfig;
@@ -22,12 +22,12 @@ use rune_update::engine::UpdateEngine;
 use rune_update::feed::{Feed, StaticJsonFeed, compare_semver};
 use rune_update::machine::Target;
 use rune_update::model::BuildChannel;
-use rune_update::platform::Platform;
+use rune_update::platform::{Platform, StageStep};
 use rune_update::store::{FileUpdateStore, UpdateStore};
 use rune_update::transport::{Transport, UreqTransport};
 use rune_update::trust::{SignatureMode, TrustPolicy};
 
-use crate::app::{Install, set_tray_menu, set_tray_update_action};
+use crate::app::{Install, set_tray_menu, set_tray_update_action, set_tray_update_icon};
 use crate::effects::dispatch;
 use crate::log;
 use crate::tray::{self, UpdateMenuState};
@@ -57,6 +57,10 @@ pub const DEBUG_FEED_ENV: &str = "PLODO_UPDATE_FEED";
 pub const DEBUG_KEY_ENV: &str = "PLODO_UPDATE_PUBKEY";
 /// The silent check runs once, this long after start.
 pub const SILENT_CHECK_DELAY: Duration = Duration::from_secs(30);
+/// Between two silent checks: the app stays in the tray for days.
+pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// How often the timer looks. Short, because a sleeping computer stops the sleep but not the clock that counts.
+const CHECK_POLL: Duration = Duration::from_secs(15 * 60);
 
 /// Manifest URL of a channel.
 #[must_use]
@@ -142,8 +146,8 @@ pub enum UpdateState {
 pub struct Model {
     /// What the updater is doing.
     pub state: UpdateState,
-    /// The silent check has been due once (it never runs twice).
-    pub silent_done: bool,
+    /// When a silent check was last due, counted from the start.
+    pub last_silent: Option<Duration>,
     /// When the found version is only offered as a download page: its URL.
     pub fallback_url: Option<String>,
 }
@@ -215,12 +219,10 @@ pub enum Action {
         /// Whether it is the silent one.
         silent: bool,
     },
-    /// Ask "Found updates" (Sure / No).
-    AskInstall(String),
+    /// Open the window, where the update line is.
+    ShowWindow,
     /// Download and stage.
     StartDownload,
-    /// Ask "Restart to update".
-    AskRestart(String),
     /// Install the staged version and restart.
     Restart,
     /// Open this download page in the browser.
@@ -253,23 +255,74 @@ fn error(text: impl Into<String>) -> Action {
     }
 }
 
+/// What an event means in the state it meets: the tray's *Update to* and *Restart to update* are the presenter's yes.
+#[must_use]
+fn meant(model: &Model, event: Event, session: bool) -> Event {
+    match (&model.state, &event) {
+        (UpdateState::Available(_), Event::CheckRequested { silent: false }) if !session => {
+            Event::InstallAnswer { accept: true }
+        }
+        (UpdateState::ReadyToRestart(_), Event::CheckRequested { silent: false }) if !session => {
+            Event::RestartAnswer { accept: true }
+        }
+        _ => event,
+    }
+}
+
+/// The presenter's answer to what the window offers, as the event of the state it is in.
+#[must_use]
+fn answered(state: &UpdateState, accept: bool) -> Event {
+    if matches!(state, UpdateState::ReadyToRestart(_)) {
+        Event::RestartAnswer { accept }
+    } else {
+        Event::InstallAnswer { accept }
+    }
+}
+
+/// What the window is to offer in this state.
+#[must_use]
+pub fn offer(model: &Model) -> Option<UpdateOffer> {
+    let (version, stage) = match &model.state {
+        UpdateState::Available(v) if model.fallback_url.is_some() => (v, UpdateStage::Download),
+        UpdateState::Available(v) => (v, UpdateStage::Ready),
+        UpdateState::Downloading {
+            version,
+            done,
+            total,
+        } => {
+            let percent = done.saturating_mul(100).checked_div(*total).unwrap_or(0);
+            (version, UpdateStage::Downloading(percent.min(100) as u8))
+        }
+        UpdateState::ReadyToRestart(v) => (v, UpdateStage::Restart),
+        _ => return None,
+    };
+    Some(UpdateOffer {
+        version: version.clone(),
+        stage,
+    })
+}
+
 /// One step: the next model and what to do. Total: every state takes every event, an event that does
 /// not fit (a late answer of an old check) changes nothing.
 ///
 /// Rules: a check asked for while one runs is ignored; a failed check, a failed download and the
-/// answer "No" leave the tray item pickable (B18); while a session exists nothing is downloaded,
-/// asked about or installed, and the silent check only remembers its result; the silent check is due
-/// once, [`SILENT_CHECK_DELAY`] after the start, and shows nothing when there is nothing new.
+/// answer "No" leave the tray item pickable (B18). Nothing is asked in a dialog: what is found is offered in the window
+/// (see [`offer`]), and one press downloads it and restarts in place. While a session exists nothing is downloaded or
+/// installed. The silent check is due [`SILENT_CHECK_DELAY`] after the start and every [`CHECK_INTERVAL`] from then; it
+/// says nothing when it finds nothing or fails.
 #[must_use]
 pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) {
     let mut next = model.clone();
     let mut acts = Vec::new();
     if let Event::Tick { since_start } = event {
-        if model.silent_done || since_start < SILENT_CHECK_DELAY {
+        let due = model
+            .last_silent
+            .map_or(SILENT_CHECK_DELAY, |t| t + CHECK_INTERVAL);
+        if since_start < due {
             return (next, acts);
         }
-        // Due: once, even when the check itself is skipped because another one runs.
-        next.silent_done = true;
+        // Noted even when the check itself is skipped because another one runs.
+        next.last_silent = Some(since_start);
         return step(&next, Event::CheckRequested { silent: true }, session);
     }
     match (&model.state, event) {
@@ -289,12 +342,14 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
             },
         ) => {
             next.fallback_url = download_url;
-            if !session {
-                acts.push(Action::AskInstall(version.clone()));
-            } else if !silent {
-                acts.push(info(format!(
-                    "Update available\n\nplodo {version} is out. You can update after your session."
-                )));
+            if !silent {
+                acts.push(if session {
+                    info(format!(
+                        "Update available\n\nplodo {version} is out. You can update after your session."
+                    ))
+                } else {
+                    Action::ShowWindow
+                });
             }
             next.state = UpdateState::Available(version);
         }
@@ -305,19 +360,18 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
             }
         }
         (UpdateState::Checking, Event::CheckFailed { reason, silent }) => {
-            if !silent {
-                acts.push(error(format!("Could not check for updates\n\nCheck your internet connection and try again. ({reason})")));
-            }
-            next.state = UpdateState::Failed(reason);
-        }
-        (UpdateState::Available(v), Event::CheckRequested { silent: false }) => {
-            if session {
-                acts.push(info(format!(
-                    "Update available\n\nplodo {v} is out. You can update after your session."
-                )));
+            if silent {
+                // Said by nobody, so the tray item does not claim that something failed.
+                next.state = UpdateState::Idle;
             } else {
-                acts.push(Action::AskInstall(v.clone()));
+                acts.push(error(format!("Could not check for updates\n\nCheck your internet connection and try again. ({reason})")));
+                next.state = UpdateState::Failed(reason);
             }
+        }
+        (UpdateState::Available(v), Event::CheckRequested { silent: false }) if session => {
+            acts.push(info(format!(
+                "Update available\n\nplodo {v} is out. You can update after your session."
+            )));
         }
         (UpdateState::Available(_), Event::InstallAnswer { accept: true }) if session => {
             acts.push(info(
@@ -349,8 +403,9 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
         }
         (UpdateState::Downloading { version, .. }, Event::Staged) => {
             next.state = UpdateState::ReadyToRestart(version.clone());
+            // The presenter asked for it: on it goes, unless a talk has started since.
             if !session {
-                acts.push(Action::AskRestart(version.clone()));
+                acts.push(Action::Restart);
             }
         }
         (UpdateState::Downloading { .. }, Event::DownloadFailed(reason)) => {
@@ -369,9 +424,6 @@ pub fn step(model: &Model, event: Event, session: bool) -> (Model, Vec<Action>) 
             acts.push(info(
                 "Not during a session\n\nplodo restarts to update after your session.",
             ));
-        }
-        (UpdateState::ReadyToRestart(v), Event::CheckRequested { silent: false }) => {
-            acts.push(Action::AskRestart(v.clone()));
         }
         (UpdateState::ReadyToRestart(_), Event::RestartAnswer { accept: true }) => {
             acts.push(Action::Restart);
@@ -665,12 +717,18 @@ fn apply(flow: &Arc<Flow>, event: Event, s: &mut State, tx: &mut Tx) {
     let session = s.session().is_some();
     let (next, actions, outcome) = {
         let mut model = flow.model.lock().unwrap_or_else(|e| e.into_inner());
+        let event = meant(&model, event, session);
         let outcome = outcome_of(&model, &event);
         let (next, actions) = step(&model, event, session);
         model.clone_from(&next);
         (next, actions, outcome)
     };
     set_tray_menu(&tray::menu_items(Some(&menu_state(&next.state)), VERSION));
+    let offer = offer(&next);
+    set_tray_update_icon(offer.is_some());
+    // No input of this window may have caused it.
+    tx.animated();
+    dispatch(s, Intent::UpdateOffered(offer), tx);
     if let Some(outcome) = outcome {
         dispatch(s, Intent::UpdateOutcome(outcome), tx);
     }
@@ -756,30 +814,21 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             };
             send(&flow, answer_of(check, failed));
         }),
-        Action::AskInstall(version) => spawn("plodo-update-ask", move || {
-            let accept = over_the_window(&flow, || {
-                crate::dialog::confirm(
-                    "Update available",
-                    &format!(
-                        "plodo {version} is ready to download. You have {VERSION}. plodo asks again before it restarts."
-                    ),
-                    "Download",
-                    "Not now",
-                )
-            });
-            send(&flow, Event::InstallAnswer { accept });
-        }),
+        Action::ShowWindow => crate::app::show_window(),
         Action::StartDownload => spawn("plodo-update-download", move || {
             let download = || {
                 let Some(platform) = kept_platform(&flow) else {
                     return Event::DownloadFailed("no update to download".into());
                 };
                 let last = std::cell::Cell::new(u64::MAX);
-                let result = platform.stage(&|_, done, total| {
+                let result = platform.stage(&|step, done, total| {
+                    let Some(event) = progress_event(step, done, total) else {
+                        return;
+                    };
                     let pct = done.saturating_mul(100).checked_div(total).unwrap_or(0);
                     if pct != last.get() {
                         last.set(pct);
-                        send(&flow, Event::Progress { done, total });
+                        send(&flow, event);
                     }
                 });
                 match result {
@@ -789,17 +838,6 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
             };
             let failed = Event::DownloadFailed("the download stopped".into());
             send(&flow, answer_of(download, failed));
-        }),
-        Action::AskRestart(version) => spawn("plodo-update-ask", move || {
-            let accept = over_the_window(&flow, || {
-                crate::dialog::confirm(
-                    "Ready to update",
-                    &format!("plodo {version} is downloaded. Restart plodo to start using it."),
-                    "Restart now",
-                    "Later",
-                )
-            });
-            send(&flow, Event::RestartAnswer { accept });
         }),
         Action::Restart => spawn("plodo-update-install", move || {
             let Some(platform) = kept_platform(&flow) else {
@@ -835,6 +873,18 @@ fn run_action(flow: &Arc<Flow>, action: Action, tx: &mut Tx) {
     }
 }
 
+/// The presenter pressed the line in the window, or put it away. Does nothing before [`install`] and in a headless run.
+pub fn answer(accept: bool) {
+    let Some(flow) = FLOW.get() else { return };
+    let state = flow
+        .model
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .state
+        .clone();
+    send(flow, answered(&state, accept));
+}
+
 /// Starts the update part: the tray item, the tray menu that follows the state, the silent check.
 /// Nothing in a headless run.
 pub fn install(ctx: &Install) {
@@ -860,14 +910,21 @@ pub fn install(ctx: &Install) {
         send(&on_click, Event::CheckRequested { silent: false });
     }));
     spawn("plodo-update-timer", move || {
+        let started = std::time::SystemTime::now();
         std::thread::sleep(SILENT_CHECK_DELAY);
-        send(
-            &flow,
-            Event::Tick {
-                since_start: SILENT_CHECK_DELAY,
-            },
-        );
+        let mut since_start = SILENT_CHECK_DELAY;
+        loop {
+            send(&flow, Event::Tick { since_start });
+            std::thread::sleep(CHECK_POLL);
+            since_start = started.elapsed().unwrap_or(since_start).max(since_start);
+        }
     });
+}
+
+/// What a staging report means for the window.
+fn progress_event(step: StageStep, done: u64, total: u64) -> Option<Event> {
+    (matches!(step, StageStep::Downloading { .. }) && total > 0)
+        .then_some(Event::Progress { done, total })
 }
 
 #[cfg(test)]
@@ -926,6 +983,46 @@ mod tests {
     }
 
     #[test]
+    fn update_only_the_download_moves_the_percentage() {
+        use rune_update::platform::StageStep;
+        let downloading = StageStep::Downloading { delta: false };
+        assert_eq!(
+            progress_event(downloading, 50, 200),
+            Some(Event::Progress {
+                done: 50,
+                total: 200
+            })
+        );
+        // Unpacking and verifying report nothing to count: 0 of 0 would show as 0% until the restart.
+        assert_eq!(progress_event(StageStep::Unpacking, 0, 0), None);
+        assert_eq!(progress_event(StageStep::Verifying, 0, 0), None);
+        assert_eq!(progress_event(downloading, 10, 0), None);
+    }
+
+    #[test]
+    fn update_offer_follows_the_state_and_the_answer_goes_where_it_belongs() {
+        let stage = |m: &Model| offer(m).map(|o| o.stage);
+        assert_eq!(offer(&model(UpdateState::Idle)), None);
+        assert_eq!(
+            stage(&model(downloading())),
+            Some(UpdateStage::Downloading(50))
+        );
+        let ready = UpdateState::ReadyToRestart("2.1.0".into());
+        assert_eq!(stage(&model(ready.clone())), Some(UpdateStage::Restart));
+        let mut external = model(UpdateState::Available("2.1.0".into()));
+        external.fallback_url = Some("https://example.invalid/setup.exe".into());
+        assert_eq!(stage(&external), Some(UpdateStage::Download));
+        assert_eq!(
+            answered(&ready, false),
+            Event::RestartAnswer { accept: false }
+        );
+        assert_eq!(
+            answered(&external.state, true),
+            Event::InstallAnswer { accept: true }
+        );
+    }
+
+    #[test]
     fn update_idle_check_starts_a_check() {
         for from in [
             UpdateState::Idle,
@@ -951,10 +1048,15 @@ mod tests {
     }
 
     #[test]
-    fn update_found_asks_and_moves_to_available() {
+    fn update_found_by_hand_opens_the_window_with_the_offer() {
         let (m, a) = step(&model(UpdateState::Checking), found("2.1.0", false), false);
         assert_eq!(m.state, UpdateState::Available("2.1.0".into()));
-        assert_eq!(a, [Action::AskInstall("2.1.0".into())]);
+        assert_eq!(a, [Action::ShowWindow]);
+        assert_eq!(offer(&m).map(|o| o.stage), Some(UpdateStage::Ready));
+        // A silent find is only offered: no window opens, no dialog shows.
+        let (m, a) = step(&model(UpdateState::Checking), found("2.1.0", true), false);
+        assert_eq!(a, []);
+        assert!(offer(&m).is_some());
     }
 
     #[test]
@@ -1004,7 +1106,7 @@ mod tests {
             },
             false,
         );
-        assert_eq!(m.state, UpdateState::Failed("offline".into()));
+        assert_eq!(m.state, UpdateState::Idle);
         assert!(a.is_empty());
     }
 
@@ -1018,9 +1120,11 @@ mod tests {
             menu_state(&m.state),
             UpdateMenuState::Available("2.1.0".into())
         );
-        // Picked again: the question comes again.
-        let (_, a) = step(&m, ask(), false);
-        assert_eq!(a, [Action::AskInstall("2.1.0".into())]);
+        // The tray item picked after that is the yes.
+        assert_eq!(
+            meant(&m, ask(), false),
+            Event::InstallAnswer { accept: true }
+        );
     }
 
     #[test]
@@ -1042,7 +1146,7 @@ mod tests {
     }
 
     #[test]
-    fn update_progress_then_staged_asks_to_restart() {
+    fn update_progress_then_staged_restarts() {
         let (m, _) = step(
             &model(downloading()),
             Event::Progress {
@@ -1054,7 +1158,7 @@ mod tests {
         assert_eq!(menu_state(&m.state), UpdateMenuState::Downloading(Some(25)));
         let (m, a) = step(&m, Event::Staged, false);
         assert_eq!(m.state, UpdateState::ReadyToRestart("2.1.0".into()));
-        assert_eq!(a, [Action::AskRestart("2.1.0".into())]);
+        assert_eq!(a, [Action::Restart]);
     }
 
     #[test]
@@ -1077,8 +1181,10 @@ mod tests {
         let (m, a) = step(&ready, Event::RestartAnswer { accept: false }, false);
         assert_eq!(m, ready, "Later keeps the staged update");
         assert!(a.is_empty());
-        let (_, a) = step(&ready, ask(), false);
-        assert_eq!(a, [Action::AskRestart("2.1.0".into())]);
+        assert_eq!(
+            meant(&ready, ask(), false),
+            Event::RestartAnswer { accept: true }
+        );
         let (m, a) = step(&ready, Event::RestartFailed("busy".into()), false);
         assert_eq!(m.state, UpdateState::Failed("busy".into()));
         assert!(matches!(a.as_slice(), [Action::Notice { error: true, .. }]));
@@ -1182,6 +1288,11 @@ mod tests {
         let (m, a) = step(&model(UpdateState::Checking), found("2.1.0", true), true);
         assert_eq!(m.state, UpdateState::Available("2.1.0".into()));
         assert!(a.is_empty(), "no dialog, nothing started during a session");
+        assert_eq!(
+            meant(&m, ask(), true),
+            ask(),
+            "and the tray item is no yes yet"
+        );
     }
 
     #[test]
@@ -1218,7 +1329,7 @@ mod tests {
     // ---- the 30 s rule ---------------------------------------------------------------------
 
     #[test]
-    fn update_silent_check_is_due_once_after_30_seconds() {
+    fn update_silent_check_is_due_after_30_seconds_and_then_every_six_hours() {
         let secs = |s| Event::Tick {
             since_start: Duration::from_secs(s),
         };
@@ -1228,13 +1339,12 @@ mod tests {
         assert!(a.is_empty());
         let (m, a) = step(&m, secs(30), false);
         assert_eq!(m.state, UpdateState::Checking);
-        assert!(m.silent_done);
         assert_eq!(a, [Action::StartCheck { silent: true }]);
-        // Never twice: after the result a later tick starts nothing.
         let (m, _) = step(&m, Event::NothingNew { silent: true }, false);
-        let (m, a) = step(&m, secs(90), false);
-        assert_eq!(m.state, UpdateState::UpToDate);
-        assert!(a.is_empty());
+        let (m, a) = step(&m, secs(6 * 3600), false);
+        assert!(a.is_empty(), "not yet six hours since the last");
+        let (_, a) = step(&m, secs(30 + 6 * 3600), false);
+        assert_eq!(a, [Action::StartCheck { silent: true }]);
     }
 
     #[test]
@@ -1247,7 +1357,7 @@ mod tests {
             false,
         );
         assert_eq!(m.state, UpdateState::Checking);
-        assert!(m.silent_done, "due once, even when skipped");
+        assert!(m.last_silent.is_some(), "noted, even when skipped");
         assert!(a.is_empty());
     }
 

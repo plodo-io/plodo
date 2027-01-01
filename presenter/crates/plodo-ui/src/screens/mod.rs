@@ -5,7 +5,9 @@
 
 use std::cell::Cell;
 
-use plodo_core::app::{Copied, Intent, Link, Route, State, display, strings};
+use plodo_core::app::{
+    Copied, Intent, Link, Route, State, UpdateOffer, UpdateStage, display, strings,
+};
 use plodo_core::layout::glow_rgb;
 use rune::tok::TextStyle;
 use rune::{
@@ -201,6 +203,9 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
         .key("notice")
         .w_full()
         .live_region(LiveRegion::Assertive);
+    if let Some(update) = s.update_shown() {
+        live = live.pb(rem(1.0)).child(update_line(update, dispatch));
+    }
     if let Some(alert) = s.alert() {
         // Room under it, so that the screen's first card does not crowd the words. The glow goes by the line, not by this.
         live = live.pb(rem(1.0)).child(
@@ -225,30 +230,89 @@ fn notice(s: &State, dispatch: Dispatch) -> El {
                         .grow(1.0)
                         .min_w(0.0),
                 )
-                .child(
-                    feel::quiet(el())
-                        .key("notice-dismiss")
-                        .px(rem(0.4))
-                        .py(rem(0.35))
-                        .radius(T.radius.control)
-                        .role("button")
-                        .label(NOTICE_DISMISS)
-                        .help(strings::DISMISS_TOOLTIP)
-                        .focusable(true)
-                        .press_on_return()
-                        .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
-                        .on_press(go(dispatch, Intent::DismissNotice))
-                        .child(
-                            text("\u{00D7}")
-                                .font(fonts::style(Role::Body))
-                                .color(T.colors.muted.color())
-                                .nowrap()
-                                .a11y_hidden(),
-                        ),
-                ),
+                .child(dismiss(dispatch, Intent::DismissNotice)),
         );
     }
     live
+}
+
+/// The quiet × that puts a line away.
+fn dismiss(dispatch: Dispatch, intent: Intent) -> El {
+    feel::quiet(el())
+        .key("notice-dismiss")
+        .px(rem(0.4))
+        .py(rem(0.35))
+        .radius(T.radius.control)
+        .role("button")
+        .label(NOTICE_DISMISS)
+        .help(strings::DISMISS_TOOLTIP)
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
+        .on_press(go(dispatch, intent))
+        .child(
+            text("\u{00D7}")
+                .font(fonts::style(Role::Body))
+                .color(T.colors.muted.color())
+                .nowrap()
+                .a11y_hidden(),
+        )
+}
+
+/// A newer version, in the design of an alert: the words, one press that takes it, and the ×. While it downloads there
+/// is nothing to press.
+fn update_line(update: &UpdateOffer, dispatch: Dispatch) -> El {
+    let v = &update.version;
+    let (words, action) = match update.stage {
+        UpdateStage::Ready => (format!("plodo {v} is ready"), Some(strings::UPDATE_NOW)),
+        UpdateStage::Download => (
+            format!("plodo {v} is ready"),
+            Some(strings::UPDATE_DOWNLOAD),
+        ),
+        UpdateStage::Restart => (format!("plodo {v} is ready"), Some(strings::UPDATE_RESTART)),
+        UpdateStage::Downloading(p) => (format!("Downloading plodo {v}\u{2026} {p}%"), None),
+    };
+    let line = row()
+        .key("notice-line")
+        .w_full()
+        .items_center()
+        .gap(rem(0.6))
+        .px(rem(1.0))
+        .py(rem(0.5))
+        .children(decoration(strings::UPDATE_EMOJI, TOAST_EMOJI).map(|e| pop_in(e, "update-emoji")))
+        .child(
+            text(words)
+                .key("update-text")
+                .font(fonts::style(Role::Body))
+                .color(T.colors.text.color())
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        );
+    let Some(action) = action else {
+        return line;
+    };
+    line.child(
+        feel::quiet(el())
+            .key("update-take")
+            .px(rem(0.4))
+            .py(rem(0.35))
+            .radius(T.radius.control)
+            .role("button")
+            .label(action)
+            .focusable(true)
+            .press_on_return()
+            .focus_ring(2.0, 0.0, T.colors.focus_ring.color())
+            .on_press(go(dispatch, Intent::TakeUpdate))
+            .child(
+                text(action)
+                    .font(fonts::style(Role::Strong))
+                    .color(T.colors.secondary.color())
+                    .nowrap()
+                    .a11y_hidden(),
+            ),
+    )
+    .child(dismiss(dispatch, Intent::DismissUpdate))
 }
 
 /// Size of the emoji of a toast and of the notice line.
@@ -310,13 +374,9 @@ fn toast_glow(what: Copied) -> El {
 /// The light at the window's left and right edges beside a notice, three times as tall, so that it reaches as far above and
 /// below as the notice is high: the same glow as a toast's, turned to the sides. It lies on the window, not in the scrolling
 /// content, which would cut it off; `notice` is where the notice stands in the window now.
-fn notice_glow(notice: [f32; 4]) -> [El; 2] {
+fn notice_glow(notice: [f32; 4], rgb: (u8, u8, u8)) -> [El; 2] {
     let [_, y, _, height] = notice;
-    let edge = |key: &str, side: Side| {
-        light(key, wrong_rgb(), side)
-            .w(NOTICE_GLOW_DEPTH)
-            .h(3.0 * height)
-    };
+    let edge = |key: &str, side: Side| light(key, rgb, side).w(NOTICE_GLOW_DEPTH).h(3.0 * height);
     [
         edge("notice-glow-left", Side::Left).pin(Some(0.0), Some(y - height), None, None),
         edge("notice-glow-right", Side::Right).pin(None, Some(y - height), Some(0.0), None),
@@ -577,12 +637,20 @@ pub fn root(s: &State, cx: &mut Cx<State>, dispatch: Dispatch) -> El {
     }
     // Before the bars and the content: it shines from behind them.
     window = window.children(glowing.map(toast_glow));
-    if s.alert().is_some()
+    let lit = if s.alert().is_some() {
+        Some(wrong_rgb())
+    } else {
+        s.update_shown().map(|_| {
+            let c = T.colors.secondary.resolved();
+            (c.r, c.g, c.b)
+        })
+    };
+    if let Some(rgb) = lit
         && !reduced
         && !cx.is_reduced_motion()
         && let Some(rect) = cx.window_layout("notice-line")
     {
-        for edge in notice_glow(rect) {
+        for edge in notice_glow(rect, rgb) {
             window = window.child(edge);
         }
     }

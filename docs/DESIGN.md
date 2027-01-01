@@ -75,7 +75,9 @@ Rules:
 - **Controls live at the bottom**, under the content they act on. The connection
   status is a dot, never a coloured pill (see below).
 - **Alerts and toasts** are one design (owner): an emoji that pops in like a reaction, a few words in body text,
-  no box, and an edge glow. Red glow (`danger`) means something went wrong; otherwise the glow takes the emoji's colour.
+  no box, and an edge glow. Red glow (`danger`) means something went wrong; otherwise the glow takes the emoji's colour,
+  except the update alert, whose glow is the neutral blue `secondary` (owner). An alert may offer one action, as plain `secondary`
+  text before the ×; the update alert is not shown during a session or beside another alert.
   - **Alert: needs the presenter.** At the top of the screen, pushing the content down (never over it), with a glow at the
     left and right edges three times its height, and a quiet × to put it away. It stays until dismissed or until its cause
     is gone (a session that cannot be created, has expired, was closed or cannot be brought back; a connection that was lost or

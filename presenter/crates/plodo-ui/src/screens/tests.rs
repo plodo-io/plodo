@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use plodo_core::app::strings as st;
 use plodo_core::app::{
     AppEffect, Copied, DisplayInfo, Intent, Link, OverlayStatus, Restored, Route, Share, State,
-    apply,
+    UpdateOffer, UpdateStage, apply,
 };
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
@@ -2179,4 +2179,72 @@ fn the_pace_does_not_move_when_the_comparison_comes_and_goes() {
     frames(&mut with, 2.0);
     assert!(info(&with, "session-trend").is_some());
     assert_eq!(words(&without)[1], words(&with)[1]);
+}
+
+fn offer(s: &mut State, stage: UpdateStage) {
+    apply(
+        s,
+        Intent::UpdateOffered(Some(UpdateOffer {
+            version: "2.1.0".into(),
+            stage,
+        })),
+    );
+}
+
+#[test]
+fn an_update_is_one_line_with_one_press_and_never_over_a_talk() {
+    for size in SIZES {
+        let mut s = State::new();
+        choose(&mut s, 3);
+        offer(&mut s, UpdateStage::Ready);
+        forget();
+        let mut rt = moving(s, size);
+        frames(&mut rt, 2.0);
+        assert!(shows(&rt, "plodo 2.1.0 is ready"), "{size:?}");
+        let [_, y, _, h] = rect_of(&rt, "setup-start");
+        let [_, footer, _, _] = rect_of(&rt, "footer");
+        assert!(y + h <= footer, "{size:?}: Start stays in view");
+        tap(&mut rt, "update-take");
+        assert_eq!(recorded(), [Intent::TakeUpdate]);
+        tap(&mut rt, "notice-dismiss");
+        frames(&mut rt, 1.0);
+        assert!(!shows(&rt, "plodo 2.1.0 is ready"));
+
+        let mut talking = session_live();
+        offer(&mut talking, UpdateStage::Ready);
+        let mut rt = moving(talking, size);
+        frames(&mut rt, 2.0);
+        assert!(!shows(&rt, "plodo 2.1.0 is ready"), "not during a talk");
+    }
+}
+
+#[test]
+fn an_update_says_how_far_it_is() {
+    for (stage, words, action) in [
+        (
+            UpdateStage::Download,
+            "plodo 2.1.0 is ready",
+            Some("Download"),
+        ),
+        (
+            UpdateStage::Downloading(40),
+            "Downloading plodo 2.1.0\u{2026} 40%",
+            None,
+        ),
+        (
+            UpdateStage::Restart,
+            "plodo 2.1.0 is ready",
+            Some("Restart"),
+        ),
+    ] {
+        let mut s = State::new();
+        offer(&mut s, stage);
+        let mut rt = moving(s, SIZES[0]);
+        frames(&mut rt, 2.0);
+        assert!(shows(&rt, words), "{stage:?}");
+        match action {
+            Some(a) => assert!(shows(&rt, a), "{stage:?}"),
+            None => assert!(info(&rt, "update-take").is_none()),
+        }
+    }
 }

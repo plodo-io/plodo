@@ -155,6 +155,11 @@ pub const NOT_RESUMED: &str = "Couldn't bring back your last session";
 /// The warning about a gap can be put away: its accessible name and tooltip.
 pub const DISMISS_MISSING: &str = "Dismiss the warning";
 /// The emoji beside a message that something went wrong.
+pub const UPDATE_EMOJI: &str = "\u{1F381}";
+/// Beside the version in the update line.
+pub const UPDATE_NOW: &str = "Update";
+pub const UPDATE_DOWNLOAD: &str = "Download";
+pub const UPDATE_RESTART: &str = "Restart";
 pub const NOTICE_EMOJI: &str = "\u{1F615}";
 
 /// The production site; a QA or local build replaces it with its backend's.

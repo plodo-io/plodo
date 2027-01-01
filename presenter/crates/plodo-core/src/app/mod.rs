@@ -170,6 +170,28 @@ impl Outage {
     }
 }
 
+/// What can be done about a newer version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateStage {
+    /// It installs in place.
+    Ready,
+    /// This install cannot replace itself: the download page is opened.
+    Download,
+    /// Being fetched, in percent.
+    Downloading(u8),
+    /// Fetched; a restart installs it.
+    Restart,
+}
+
+/// A newer version of the app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateOffer {
+    /// The version offered.
+    pub version: String,
+    /// How far it is.
+    pub stage: UpdateStage,
+}
+
 /// The state of the main window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -185,6 +207,10 @@ pub struct State {
     pub timeline: Timeline,
     /// The talk that just ended, until it is dismissed.
     pub recap: Option<Recap>,
+    /// A newer version of the app, as the updater reports it.
+    pub update: Option<UpdateOffer>,
+    /// The version whose line the presenter put away.
+    pub update_dismissed: Option<String>,
     /// The site the audience joins on: the backend's, which is not the production one in a QA or local build.
     pub site: String,
     /// Whether the app links to the project's sponsorship page. The Mac App Store version may not.
@@ -258,6 +284,8 @@ impl State {
             histories: Vec::new(),
             timeline: Timeline::default(),
             recap: None,
+            update: None,
+            update_dismissed: None,
             site: strings::SITE_URL.to_string(),
             support_link: true,
             tour: None,
@@ -284,6 +312,14 @@ impl State {
             chosen: None,
             clock: 0.0,
         }
+    }
+
+    /// The update to tell about now: never over a talk or another alert, and not again once put away.
+    pub fn update_shown(&self) -> Option<&UpdateOffer> {
+        let u = self.update.as_ref()?;
+        let put_away = self.update_dismissed.as_deref() == Some(u.version.as_str())
+            && !matches!(u.stage, UpdateStage::Downloading(_));
+        (self.session().is_none() && self.alert().is_none() && !put_away).then_some(u)
     }
 
     /// Reactions in the last minute, and in the minute before it once two whole minutes have been watched.
@@ -533,6 +569,12 @@ pub enum Intent {
     OpenLink(Link),
     /// The updater reports.
     UpdateOutcome(UpdateOutcome),
+    /// The updater has something to offer, or no longer.
+    UpdateOffered(Option<UpdateOffer>),
+    /// The presenter pressed *Update* (or *Download*, or *Restart*).
+    TakeUpdate,
+    /// The presenter put the update line away.
+    DismissUpdate,
 }
 
 /// What is read back at start.
@@ -625,6 +667,8 @@ pub enum OverlayCmd {
 /// What the shell carries out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppEffect {
+    /// The presenter's answer to the update offered: take it, or not now.
+    AnswerUpdate(bool),
     /// Put the recap's card on the clipboard as a picture.
     CopyRecapPicture,
     /// Send to the net thread.
@@ -941,6 +985,12 @@ pub fn apply(state: &mut State, intent: Intent) -> Vec<AppEffect> {
             emit(state, AppEvent::LinkOpened { link }, &mut fx);
         }
         Intent::UpdateOutcome(outcome) => emit(state, outcome.into(), &mut fx),
+        Intent::UpdateOffered(offer) => state.update = offer,
+        Intent::TakeUpdate => fx.push(AppEffect::AnswerUpdate(true)),
+        Intent::DismissUpdate => {
+            state.update_dismissed = state.update.as_ref().map(|u| u.version.clone());
+            fx.push(AppEffect::AnswerUpdate(false));
+        }
     }
     fx
 }
@@ -1245,5 +1295,33 @@ fn restore(state: &mut State, r: Restored, fx: &mut Vec<AppEffect>) {
         // Someone who had the app before the question existed, or closed the guide before it: asked once, on its own.
         telemetry::ask(state, false, fx);
         fx.push(AppEffect::ShowTourWindow);
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+
+    #[test]
+    fn an_update_is_taken_or_put_away_for_its_version() {
+        let mut s = State::new();
+        let offer = |v: &str| {
+            Intent::UpdateOffered(Some(UpdateOffer {
+                version: v.into(),
+                stage: UpdateStage::Ready,
+            }))
+        };
+        apply(&mut s, offer("2.1.0"));
+        assert_eq!(
+            apply(&mut s, Intent::TakeUpdate),
+            [AppEffect::AnswerUpdate(true)]
+        );
+        assert_eq!(
+            apply(&mut s, Intent::DismissUpdate),
+            [AppEffect::AnswerUpdate(false)]
+        );
+        assert!(s.update_shown().is_none());
+        apply(&mut s, offer("2.2.0"));
+        assert!(s.update_shown().is_some(), "a newer one is told again");
     }
 }

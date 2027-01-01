@@ -5,6 +5,7 @@
 pub mod app;
 #[cfg(feature = "self-update")]
 mod dialog;
+pub mod early;
 pub mod effects;
 pub mod log;
 pub mod net;

@@ -88,7 +88,7 @@ Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS buil
 
 ## Install and update
 
-- **M-27 Update:** update from version N−1 to N with *Check for updates* in the tray menu; try once during a session. Pass: version N runs after the update; during a session it is refused with a message.
+- **M-27 Update:** update from version N−1 to N with *Update* in the window's update line; try once during a session. Pass: the percentage rises, one copy of the app runs afterwards and it is version N; during a session no line shows.
 - **M-28 Uninstall:** uninstall the app. Pass: no tray icon remains.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |

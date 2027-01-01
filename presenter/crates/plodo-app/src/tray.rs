@@ -9,6 +9,10 @@ use rune::{TrayError, TrayIcon, TrayItem};
 const TEMPLATE_1X_PNG: &[u8] = include_bytes!("../assets/tray-template.png");
 #[cfg(target_os = "macos")]
 const TEMPLATE_2X_PNG: &[u8] = include_bytes!("../assets/tray-template@2x.png");
+#[cfg(target_os = "macos")]
+const TEMPLATE_UPDATE_1X_PNG: &[u8] = include_bytes!("../assets/tray-template-update.png");
+#[cfg(target_os = "macos")]
+const TEMPLATE_UPDATE_2X_PNG: &[u8] = include_bytes!("../assets/tray-template-update@2x.png");
 /// Height of the macOS menu bar's icon slot, in points.
 #[cfg(target_os = "macos")]
 const MENU_BAR_POINTS: f32 = 22.0;
@@ -216,9 +220,37 @@ impl Presence {
     }
 }
 
+/// The tray icon with the dot of a waiting update: `colour_png` on Windows and Linux, the marked template on macOS.
+///
+/// # Errors
+/// A PNG that Rune cannot decode.
+#[cfg(target_os = "macos")]
+pub fn update_icon(colour_png: &[u8]) -> Result<TrayIcon, TrayError> {
+    let _ = colour_png;
+    Ok(TrayIcon::from_png(TEMPLATE_UPDATE_1X_PNG)?
+        .with_representation(TrayIcon::from_png(TEMPLATE_UPDATE_2X_PNG)?)
+        .point_size(MENU_BAR_POINTS, MENU_BAR_POINTS)
+        .template(true))
+}
+
+/// The tray icon with the dot of a waiting update: `colour_png` on Windows and Linux, the marked template on macOS.
+///
+/// # Errors
+/// A PNG that Rune cannot decode.
+#[cfg(not(target_os = "macos"))]
+pub fn update_icon(colour_png: &[u8]) -> Result<TrayIcon, TrayError> {
+    TrayIcon::from_png(colour_png)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_icon_of_a_waiting_update_decodes() {
+        let dot = include_bytes!("../assets/tray-update.png");
+        assert!(update_icon(dot).is_ok());
+    }
 
     #[test]
     fn icon_decodes_the_embedded_png() {
