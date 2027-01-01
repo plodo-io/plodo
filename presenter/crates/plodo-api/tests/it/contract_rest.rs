@@ -305,7 +305,7 @@ const CLOSED_PORT: &str = "http://127.0.0.1:1";
 
 #[tokio::test]
 async fn closed_port_is_transport_error() {
-    let err = client_for(CLOSED_PORT.into(), TIMEOUT)
+    let err = quick(CLOSED_PORT.into())
         .create_session(&opts(&["👍"]))
         .await
         .unwrap_err();
@@ -337,7 +337,7 @@ async fn b13_token_never_in_url_or_debug() {
         Some(format!("Bearer {SECRET}").as_str())
     );
     // errors: transport failure while carrying the token
-    let err = client_for(CLOSED_PORT.into(), TIMEOUT)
+    let err = quick(CLOSED_PORT.into())
         .end_session("S", &Token::new(SECRET))
         .await
         .unwrap_err();

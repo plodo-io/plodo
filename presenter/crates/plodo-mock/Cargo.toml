@@ -10,10 +10,12 @@ description = "Local stand-in for the plodo backend API (REST + SSE)"
 [lib]
 name = "plodo_mock"
 path = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "plodo-mock"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 axum = "0.8.9"

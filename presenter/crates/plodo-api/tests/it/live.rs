@@ -6,7 +6,7 @@
 //! Run: `cargo test -p plodo-api --features live -- --ignored --nocapture`
 #![cfg(feature = "live")]
 
-mod common;
+use crate::common;
 
 use std::time::Duration;
 

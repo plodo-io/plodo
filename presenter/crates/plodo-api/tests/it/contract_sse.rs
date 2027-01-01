@@ -380,7 +380,7 @@ async fn sse_drop_closes_connection() {
 
 #[tokio::test]
 async fn fixture_replays() {
-    let bytes = include_bytes!("fixtures/session-stream.sse");
+    let bytes = include_bytes!("../fixtures/session-stream.sse");
     let expected = vec![StreamEvent::Vote(HEART.into()), StreamEvent::Terminate];
 
     // through the parser alone: whole, and one byte at a time

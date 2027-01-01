@@ -107,7 +107,10 @@ nothing is sent. Sending runs after the response and never changes it.
 
 ## Environments and releases
 
-- **QA**: every push to `master` that changes `web/` runs the tests, deploys `plodo-web-staging` (`www-qa`, `api-qa`) and smoke-tests it.
+- **The app against the server** (`web/scripts/app-compat.sh`): the app's own client, as it is and as last released, creates a
+  session, collects votes and ends it against a local Worker. On a pull request that changes the server or that client, and on every
+  web deploy, where production waits for it (QA does not). Pages and styles do not run it on a pull request.
+- **QA**: every push to `master` that changes `web/` (Markdown files and `web/design/` apart) runs the tests, deploys `plodo-web-staging` (`www-qa`, `api-qa`) and smoke-tests it.
 - **Production**: after QA has passed on the same commit and a reviewer approves the run, `plodo-web` is deployed and smoke-tested.
   A web deploy is not a GitHub release and creates no tag; the build reports its commit as its version.
   Then the same job deploys `plodo-collector` (no QA copy; `web/scripts/check-collector-config.sh` checks its config here and on

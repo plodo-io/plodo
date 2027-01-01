@@ -1,11 +1,12 @@
 ---
 name: render-screens
-description: Render the presenter app's screens to PNG without a display and look at them, or fetch the renders CI made for another platform. Use after changing a screen, a component, a colour or the overlay in presenter/, when asked what a screen looks like, to compare light and dark, or to check Linux or macOS renders of a pull request. Also says where the store screenshots and the explainer video are rendered.
+description: Render the presenter app's screens to PNG without a display and look at them. Use after changing a screen, a component, a colour or the overlay in presenter/, when asked what a screen looks like, or to compare light and dark. Also says where the store screenshots and the explainer video are rendered.
 ---
 
 # Render and check the app's screens
 
 The tests check behaviour, not pixels, so a change to a screen is checked by looking. All commands run from `presenter/`.
+Before the screen is built, a mockup is quicker (skill `mockup`).
 
 ## One scene
 ```sh
@@ -23,12 +24,8 @@ ci/render-scenes.sh OUT_DIR         # reads target/debug/plodo; overlay scenes b
 ```
 
 ## The other platforms
-CI renders every scene on a pull request (Linux) and on `master` (macOS) and uploads them as artifacts of the `presenter` run:
-```sh
-gh run list --workflow presenter.yml --branch <branch> --limit 3
-gh run download <run id> -n screens-ubuntu-24.04 -D <scratch dir>     # on master: screens-macos-latest
-```
-There is no Windows render. Look at the other platform's renders, not only at your own.
+CI renders nothing. Render on the platform you are on; `PLODO_EMOJI=twemoji` shows the emoji Linux uses. What another platform
+draws (fonts, glass, window frame) is unverified until someone renders or runs it there: say so.
 
 ## What to look for
 `docs/DESIGN.md` is the measure: the colour table in light and dark, one primary button, controls at the bottom, text

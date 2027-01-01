@@ -19,14 +19,18 @@ const USAGE: &str = "Usage: cargo xtask macapp --version X.Y.Z --arm64 APP [--x8
 
 const BINARY: &str = "Contents/MacOS/plodo";
 
-/// The updater (a store app is updated by its store), the private Apple APIs Rune has behind its features (App Review
-/// guideline 2.5.1), and a Swift library looked for beside the app: an Intel build for a macOS older than 12 links it so,
-/// and does not start (`MACOSX_DEPLOYMENT_TARGET` must be set for it).
-const FORBIDDEN: [&str; 15] = [
+/// What only the updater puts into the binary (`xtask ci` looks for the same in the store build).
+pub const UPDATER_STRINGS: [&str; 4] = [
     "latest.json",
     "apply-update",
     "releases/latest/download",
     "v1/app/latest",
+];
+
+/// Besides [`UPDATER_STRINGS`] (a store app is updated by its store): the private Apple APIs Rune has behind its features (App Review
+/// guideline 2.5.1), and a Swift library looked for beside the app: an Intel build for a macOS older than 12 links it so,
+/// and does not start (`MACOSX_DEPLOYMENT_TARGET` must be set for it).
+const FORBIDDEN: [&str; 11] = [
     "@rpath/libswift",
     "CGSSetWindowBackgroundBlurRadius",
     "CGSMainConnectionID",
@@ -41,8 +45,9 @@ const FORBIDDEN: [&str; 15] = [
 ];
 
 fn forbidden_in(binary: &[u8]) -> Option<&'static str> {
-    FORBIDDEN
+    UPDATER_STRINGS
         .into_iter()
+        .chain(FORBIDDEN)
         .find(|t| binary.windows(t.len()).any(|w| w == t.as_bytes()))
 }
 

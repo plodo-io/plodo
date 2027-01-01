@@ -24,5 +24,7 @@ Working with a coding agent? Its instructions are in [CLAUDE.md](CLAUDE.md).
 
 ```sh
 (cd web && npm run typecheck && npm test && npm run test:client)
-(cd presenter && cargo xtask ci)
+(cd presenter && cargo test -p <crate> && cargo clippy -p <crate> --all-targets)   # the crates you changed
 ```
+
+The pull request's checks run everything.

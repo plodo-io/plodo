@@ -52,11 +52,25 @@ appearance the same drawing with the word in white and the ".io" in white at 60 
 
 One workflow, `presenter` (`.github/workflows/presenter.yml`), takes a change from pull request to release.
 
-- **Pull request:** Linux and Windows tests, no macOS (its runners are scarce). The check `presenter ok` sums them up. A pull request
-  that changes the workflow or the packaging also builds and rehearses the Windows files.
-- **Merge to `master`:** the tests again, and the release is built. One macOS job builds the download files and the Mac App Store
-  app and then runs the macOS tests; the Windows jobs run beside it; then the files are signed. So a macOS-only failure shows here,
-  after the merge, and nothing ships from a failed run. With nothing of the app changed since the last release, only the tests run.
+- **Pull request:** Linux and Windows tests, no macOS (its runners are scarce) and no release build, so that it answers in minutes.
+  The check `presenter ok` sums them up. To try a change to the release steps before it is merged: *Run workflow* on the branch with
+  *Dry run* ticked.
+- **Merge to `master`:** the release is built. One macOS job builds the download files (and the Mac App Store app
+  [when wanted](#when-a-store-package-is-built)) and then runs the macOS tests; the Windows jobs run beside it; then the files are
+  signed. So a macOS-only failure shows here, after the merge, and nothing ships from a failed run. Each built app (macOS, Windows, also the
+  signed Windows one and the Microsoft Store one) is also started (`ci/smoke.sh`): right version, its window on screen, still up a
+  few seconds later. Not checked: drawing with the GPU (it starts on the CPU), the tray icon, the overlay, updating, and the sandboxed Mac App Store app (Apple's review starts
+  it). Linux ships no build. Try those yourself before approving a release that changed them. The Linux and Windows tests run
+  again only when the pull request did not test this very content, or the Rust caches need making (`ci/plan.sh`, `tested`). With
+  nothing of the app changed since the last release, nothing is built.
+
+**Release when you like.** Leave a run unapproved and the next one includes it: a release holds everything since the last one, and
+no version number is used up by a run you did not approve. A newer run that gets as far as "ready" cancels the older waiting one.
+
+**Always from `master`.** There are no release branches. A hotfix is an ordinary fix on `master`, so do not merge unfinished work
+that a user can reach. **A bad release** is answered with the next version: there is no downgrade, and the app never takes an older
+one. To stop more people getting it meanwhile, mark the release before it as "Latest" again (not tried yet); those who already
+updated stay until the fix is out.
 
 **Nothing is released without your approval.** GitHub asks for it on each such run; ignore it to skip a release.
 
@@ -71,6 +85,9 @@ One workflow, `presenter` (`.github/workflows/presenter.yml`), takes a change fr
    installed app finds it.
 
 ### The site check
+
+`publish` also stops unless the latest *web-deploy* run of a push reached production (`ci/check-deploy.sh`): one that waits, runs
+or failed may leave production older than the server the app was built against. Approve or fix it, then *Re-run failed jobs*.
 
 `publish` and both store jobs first ask `https://www.plodo.io/go/macos` (`ci/check-site.sh`): a site with the app's join links
 answers `302`, an older one `200`. It tries six times, two minutes at most, so a short outage passes. It tells a site without those links
@@ -109,8 +126,8 @@ The Store version is the same app built without the self-updater (`--no-default-
 installer entry, and `rune-update` is not linked. The Store updates it and signs it, so it needs no certificate of ours. The
 [Mac App Store version](#mac-app-store) is the same build.
 
-Job `msix` of `presenter` makes the package on every run, dry runs included: artifact `store-msix`, holding
-`plodo-<X.Y.Z>-x64.msix`. The version is the next release's (`X.Y.Z.0` in the package). It is not attached to the GitHub release,
+Job `msix` of `presenter` makes the package when it can be wanted ([below](#when-a-store-package-is-built)): artifact
+`store-msix`, holding `plodo-<X.Y.Z>-x64.msix`. The version is the next release's (`X.Y.Z.0` in the package). It is not attached to the GitHub release,
 and a failure there does not hold the release back.
 
 The identity in `presenter/packaging/msix/AppxManifest.xml` is the listing's (Partner Center, the product, *Product management,
@@ -127,7 +144,7 @@ repository variables:
 
 The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packaging/msix/make-assets.py`).
 
-Publishing from CI is off until the repository variable `MS_STORE_PUBLISH` is `true`; then job `Microsoft Store` waits for approval
+Publishing from CI is off until the repository variable `MS_STORE_PUBLISH` is `true`; then job `submit to Microsoft Store` waits for approval
 after the GitHub release and submits the same version. The owner's set-up and submission steps are kept privately.
 
 ## Mac App Store
@@ -135,14 +152,32 @@ after the GitHub release and submits the same version. The owner's set-up and su
 The store build (`--no-default-features`), sandboxed, for Apple silicon and Intel, macOS 13 or later, bundle id `io.plodo.presenter`,
 the listing's own. It has no "Support plodo" link (App Review guideline 3.1.1).
 
-The macOS build of `presenter` makes it on every run, dry runs included: artifact `store-mac`, holding the app
+The macOS build of `presenter` makes it when it can be wanted ([below](#when-a-store-package-is-built)): artifact `store-mac`,
+holding the app
 (`plodo.app.tar.gz`, ad hoc signed) and an unsigned package to look at. It cannot hold back the GitHub release. `cargo xtask macapp`
 joins the two architectures and refuses a binary with the updater or a private Apple API in it; `ci/sign-mac-store.sh` signs with
 `packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. The store
-build compiles twice more, for Apple silicon and for Intel, which adds macOS time to each run.
+build compiles twice more, for Apple silicon and for Intel, about 12 minutes of macOS time.
 
-Publishing from CI is off until the repository variable `MAC_STORE_PUBLISH` is `true`; then job `Mac App Store` waits for approval
+Publishing from CI is off until the repository variable `MAC_STORE_PUBLISH` is `true`; then job `submit to Mac App Store` waits for approval
 after the GitHub release, signs the app and uploads it. The owner's set-up and submission steps are kept privately.
+
+## When a store package is built
+
+A store package is a second release build, so a run makes one only when (`ci/plan.sh`, `ms_store` and `mac_store`):
+
+- the run was started by hand. **To get a package to submit by hand: *Run workflow* with *Dry run* ticked** (without it, a run
+  right after a release builds nothing);
+- the store's publish variable is `true`;
+- since the last release, how that store's package is made changed: its folder under `packaging/`,
+  its `xtask` source or CI script, a `Cargo.toml` (features), the toolchain or the workflow.
+
+Otherwise a change that breaks only a store build, such as the Intel macOS compile or a private Apple API, shows at the next
+run that builds it. The Linux job still lints and tests the store variant on every pull request. A failed store build does not
+hold a release back, so after that release later runs do not retry it: *Run workflow* with *Dry run* builds it again.
+
+**Switch a store on before the merge** that is to be published there. A run decides at its start which packages it builds: one
+that was started with the variable off has none, and publishes the GitHub release only (`publish` warns about it).
 
 ## Try an update on one machine
 

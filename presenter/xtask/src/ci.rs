@@ -1,8 +1,8 @@
 //! `cargo xtask ci`: the local equivalent of the Ubuntu job (plan section 12).
 //!
 //! Steps, in order, stopping at the first failure with its exit code:
-//! fmt check, clippy (`-D warnings`), tests, the same for the store build of the app (no self-updater, and nothing of it
-//! linked), the Rune check, `cargo deny check licenses`, and that `THIRD_PARTY_LICENSES.txt` is up to date.
+//! fmt check, clippy (`-D warnings`), tests, a check of the app with only the features it ships with, the same for the store
+//! build of the app (no self-updater, and nothing of it linked or in the binary), the Rune check, `cargo deny check licenses`, and that `THIRD_PARTY_LICENSES.txt` is up to date.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -137,7 +137,16 @@ pub fn store_violations(tree: &str) -> Vec<String> {
         .collect()
 }
 
-/// The store build (`--no-default-features`): no updater in the dependency tree of any platform, clippy and tests.
+/// The updater's strings found in a binary (empty means pass).
+pub fn updater_strings(binary: &[u8]) -> Vec<&'static str> {
+    crate::macapp::UPDATER_STRINGS
+        .into_iter()
+        .filter(|s| binary.windows(s.len()).any(|w| w == s.as_bytes()))
+        .collect()
+}
+
+/// The store build (`--no-default-features`): no updater in the dependency tree of any platform, clippy, tests, and none of the
+/// updater's strings in the binary the tests left behind.
 fn store_build() -> Result<(), i32> {
     const APP: [&str; 3] = ["-p", "plodo-app", "--no-default-features"];
     println!("==> store: cargo tree, no updater");
@@ -171,7 +180,24 @@ fn store_build() -> Result<(), i32> {
             "warnings",
         ],
     )?;
-    run_step("store test", &["test", p, name, no_default])
+    run_step("store test", &["test", p, name, no_default])?;
+    let target = env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| workspace_root().join("target"), PathBuf::from);
+    let binary = target
+        .join("debug")
+        .join(format!("plodo{}", env::consts::EXE_SUFFIX));
+    let found = match std::fs::read(&binary) {
+        Ok(bytes) => updater_strings(&bytes),
+        Err(err) => {
+            eprintln!("xtask: store check: {}: {err}", binary.display());
+            return Err(1);
+        }
+    };
+    if !found.is_empty() {
+        eprintln!("xtask: store check: the store build contains {found:?}");
+        return Err(1);
+    }
+    Ok(())
 }
 
 fn rune_check() -> Result<(), i32> {
@@ -248,6 +274,12 @@ fn ci() -> Result<(), i32> {
         ],
     )?;
     run_step("test", &["test", "--workspace"])?;
+    // Tests and `--all-targets` build with the dev-dependencies' features (Rune's `test-support`). This alone sees the app as it
+    // ships: product code that uses something for tests only fails here, and not first in a release build on master.
+    run_step(
+        "shipped features",
+        &["check", "-p", "plodo-app", "--locked"],
+    )?;
     store_build()?;
     rune_check()?;
     run_step("pins", &["xtask", "pins"])?;
@@ -257,7 +289,9 @@ fn ci() -> Result<(), i32> {
         0 => {}
         code => return Err(code),
     }
-    println!("xtask: ci passed (fmt, clippy, test, store, rune, pins, deny, notices)");
+    println!(
+        "xtask: ci passed (fmt, clippy, test, shipped features, store, rune, pins, deny, notices)"
+    );
     Ok(())
 }
 
@@ -308,6 +342,12 @@ mod tests {
         assert_eq!(v.len(), 1);
         assert!(v[0].contains("rune-update"));
         assert_eq!(store_violations("").len(), 1, "no tree, no proof");
+    }
+
+    #[test]
+    fn a_store_binary_holds_nothing_of_the_updater() {
+        assert!(updater_strings(b"https://plodo.io/v1/app/other").is_empty());
+        assert_eq!(updater_strings(b"\0x/latest.json\0"), ["latest.json"]);
     }
 
     #[test]

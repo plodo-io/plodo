@@ -1,5 +1,5 @@
 # web-deploy.yml: deploys web/ to Cloudflare (docs/web/ARCHITECTURE.md). Nothing is tagged by hand.
-# Every push to master that touches web/ runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
+# Every push to master that touches web/ (not only Markdown files or web/design/) runs: tests, then QA (the `qa` environment: www-qa.plodo.io, api-qa.plodo.io, smoke-tested),
 # then production. The `production` job waits for a manual approval (the GitHub environment `production` has required reviewers), and
 # once approved it deploys the same commit that QA just passed. The run's summary page says which commit and pull request that is, and
 # a newer run cancels an older production job, whether it waits for approval or is already deploying. A web deploy is NOT a GitHub release and creates no tag: the releases of
@@ -23,7 +23,7 @@ name: web-deploy
 on:
   push:
     branches: [master]
-    paths: ['web/**', '.github/workflows/web-deploy.yml']
+    paths: ['web/**', '!web/**/*.md', '!web/design/**', '.github/workflows/web-deploy.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,43 +31,81 @@ permissions:
 
 jobs:
   test:
+    name: web tests
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci --ignore-scripts
+      - name: Install web dependencies
+        run: npm ci --ignore-scripts
       - name: Check where the collector would deploy
         # Also right before its deploy; here a mistake shows before the site is live.
         run: scripts/check-collector-config.sh
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:client
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Contract tests (Worker)
+        run: npm test
+      - name: Client component tests
+        run: npm run test:client
+
+  app:
+    # The app's client, as it is and as released, against this server (web/scripts/app-compat.sh). No secrets here. A pull
+    # request runs it too, but its check is not required: this one stops production. QA does not wait for it.
+    name: the app against this server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci --ignore-scripts
+        working-directory: web
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+        working-directory: presenter
+      - name: The app, current and released, against this server
+        run: web/scripts/app-compat.sh
 
   build-qa:
+    name: build for QA
     needs: test
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci --ignore-scripts
+      - name: Install web dependencies
+        run: npm ci --ignore-scripts
       - name: Build for QA
         # With the Vite plugin the environment is chosen at build time (CLOUDFLARE_ENV); wrangler then deploys that build.
         run: |
@@ -81,7 +119,8 @@ jobs:
       - name: Hand the build on
         # .dev.vars is written by the Vite plugin from the env files; it is not needed to deploy and must not be published.
         run: find dist -name .dev.vars -delete
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload web-qa-build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-qa-build
           path: |
@@ -91,6 +130,7 @@ jobs:
           if-no-files-found: error
 
   qa:
+    name: deploy to QA
     needs: build-qa
     runs-on: ubuntu-latest
     environment:
@@ -103,16 +143,19 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
       - name: Install wrangler from the lockfile, without install scripts
         run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download web-qa-build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: web-qa-build
           path: ${{ runner.temp }}/build
@@ -177,25 +220,30 @@ jobs:
             sleep 5
           done
           [ "$redirects" = 1 ] || { echo "/go/macos does not redirect"; exit 1; }
+          echo "✅ QA is live and passed its smoke test: https://www-qa.plodo.io (commit ${GITHUB_SHA:0:7})." >> "$GITHUB_STEP_SUMMARY"
 
   build-production:
     # After QA has passed on this very commit. Not for manual runs of the workflow: those stop at QA.
+    name: build for production
     if: ${{ github.event_name == 'push' }}
-    needs: qa
+    needs: [qa, app]
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci --ignore-scripts
+      - name: Install web dependencies
+        run: npm ci --ignore-scripts
       - name: Build for production
         run: |
           npm run build
@@ -213,7 +261,8 @@ jobs:
       - name: Hand the build on
         # .dev.vars is written by the Vite plugin from the env files; it is not needed to deploy and must not be published.
         run: find dist -name .dev.vars -delete
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Upload web-production-build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-production-build
           path: |
@@ -223,6 +272,7 @@ jobs:
           if-no-files-found: error
 
   production:
+    name: deploy to production
     needs: build-production
     runs-on: ubuntu-latest
     # The manual approval gate: the `production` environment lists required reviewers, so this job pauses until one approves.
@@ -237,16 +287,19 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
       - name: Install wrangler from the lockfile, without install scripts
         run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download web-production-build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: web-production-build
           path: ${{ runner.temp }}/build
@@ -285,6 +338,7 @@ jobs:
           check "app_latest_ok https://api.plodo.io/v1/app/latest" "api.plodo.io /v1/app/latest"
           check "[ \"\$(curl -sI -m 15 -o /dev/null -w '%{http_code}' https://www.plodo.io/go/macos)\" = 302 ]" "www.plodo.io/go/macos does not redirect"
           check "curl -sf -m 10 -XPOST https://api.plodo.io/v1/sessions -H 'content-type: application/json' -d '{\"votingOptions\":[\"👍\",\"❤️\",\"🎉\"]}' | grep -q '\"sessionId\"'" "api.plodo.io create session"
+          echo "## ✅ Production is live: https://www.plodo.io (commit ${GITHUB_SHA:0:7})" >> "$GITHUB_STEP_SUMMARY"
       - name: Check where the collector would deploy
         run: scripts/check-collector-config.sh
       - name: Deploy the collector
