@@ -419,15 +419,21 @@ fn placement_for(anchor: Option<[i32; 4]>) -> ((i32, i32), (f32, f32)) {
         let ((x, y), (w, h)) = d.work_area();
         ([x, y, w as i32, h as i32], d.scale)
     });
-    let k = fit(CONTENT.1, work[3].try_into().unwrap_or(0), scale);
+    let (origin, k) = place_in(anchor, work, scale);
     crate::view::set_fit(k);
-    let content = (CONTENT.0 * k, CONTENT.1 * k);
+    (origin, (CONTENT.0 * k, CONTENT.1 * k))
+}
+
+/// The arithmetic of `placement_for`: the window's origin in desktop pixels, and how large it is drawn on a screen with
+/// this work area and scale.
+fn place_in(anchor: Option<[i32; 4]>, work: [i32; 4], scale: f64) -> ((i32, i32), f32) {
+    let k = fit(CONTENT.1, work[3].try_into().unwrap_or(0), scale);
     // OPEN: the size is the content size in physical pixels; the OS frame is not added.
     let size = (
-        (f64::from(content.0) * scale).round() as u32,
-        (f64::from(content.1) * scale).round() as u32,
+        (f64::from(CONTENT.0 * k) * scale).round() as u32,
+        (f64::from(CONTENT.1 * k) * scale).round() as u32,
     );
-    (window_origin(OS, anchor, size, work), content)
+    (window_origin(OS, anchor, size, work), k)
 }
 
 /// Shows the window next to the tray icon, or hides it when it shows.
@@ -642,6 +648,16 @@ mod tests {
 
     use plodo_core::machine::Event;
     use rune::Env;
+
+    #[test]
+    fn app_a_short_screen_gets_a_smaller_window_inside_it() {
+        // Room enough: the usual size.
+        assert_eq!(super::place_in(None, [0, 0, 1920, 1032], 1.0).1, 1.0);
+        // 1080p less the taskbar at 200 %: drawn smaller, and wholly inside the work area.
+        let ((_, y), k) = super::place_in(None, [0, 0, 1920, 1032], 2.0);
+        let height = (f64::from(super::CONTENT.1 * k) * 2.0).round() as i32;
+        assert!(k < 1.0 && y >= 0 && y + height <= 1032, "{k} {y}");
+    }
 
     #[test]
     fn only_the_mac_store_build_leaves_out_the_support_link() {
