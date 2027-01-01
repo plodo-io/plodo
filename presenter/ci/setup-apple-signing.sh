@@ -7,7 +7,7 @@
 #
 # DIR (default ~/plodo-apple-signing, readable only by you) holds the keys: never put it in the repository, and keep a copy somewhere
 # safe. `finish` sets the secrets of the environments `macos-signing` (Developer ID downloads) and `mac-app-store`, whichever it has
-# everything for, and prints no secret. It turns nothing on: the last lines say how. docs/presenter/RELEASING.md has the full steps.
+# everything for, and prints no secret. It turns nothing on: the last lines say how. The full steps are in the owner's private notes.
 # ASC_ISSUER_ID and MAC_STORE_APPLE_ID are asked for unless set.
 set -euo pipefail
 

@@ -45,11 +45,11 @@ not list. The release's site check (`docs/presenter/RELEASING.md`) detects only 
 | `POST /v1/app/events` | anyone | Usage events of a presenter app whose user said yes: at most 16 KB and 50 events. Unlisted names, properties and values are dropped. `204`, `400` for a malformed envelope, `415` if not JSON, `429` over the limit. |
 | `GET /health` | anyone | `Healthy`. |
 
-Errors are RFC 7807 problem documents. Rules about tokens, roles, limits and what each failure looks like are in `SECURITY.md`.
+Errors are RFC 7807 problem documents.
 
 ## The session object
 
-- **Identity**: `idFromName(code)`. The code (`XXX-XXX`) and how it is drawn: `SECURITY.md`, "Algorithms".
+- **Identity**: `idFromName(code)`. The code (`XXX-XXX`) is drawn in `ids.ts`.
 - **State**: one SQLite row (options, epoch, created, expires, whether the presenter has connected), one row for usage analytics (a random
   id, a secret for participant numbers, when created and started), one row of analytics counts and, in memory, the open streams,
   the held votes and the vote buckets. The audience is not stored: a token is valid for a vote if it is signed, names the session and carries its epoch.
@@ -93,7 +93,7 @@ The audience's screen does not wait. What fixes itself quickly is silent; what l
 
 ## Usage analytics
 
-What is recorded, why, and how to stop it: `ANALYTICS.md`. Events go to **PostHog Cloud EU**. Without the `POSTHOG_TOKEN` secret
+What is recorded and why: `ANALYTICS.md`. Events go to **PostHog Cloud EU**. Without the `POSTHOG_TOKEN` secret
 nothing is sent. Sending runs after the response and never changes it.
 
 - **`plodo-web`** builds the events (`src/worker/{analytics,request-context,site-events,session-analytics,app-events}.ts`). Site events are sent

@@ -5,7 +5,7 @@ paths:
   - "web/index.html"
   - "web/public/**"
   - "artwork/**"
-  - "docs/presenter/STORE-LISTING.md"
+  - ".private/docs/presenter/STORE-LISTING.md"
   - "presenter/crates/plodo-ui/**"
   - "presenter/crates/plodo-core/src/app/{strings,tour}.rs"
   - "presenter/crates/plodo-app/assets/**"

@@ -1,6 +1,6 @@
 /**
- * Session lifetime, the audience that is not stored, session codes, token parsing and the rate-limit key
- * (docs/web/SECURITY.md): these close ways to fill or exhaust the service.
+ * Session lifetime, the audience that is not stored, session codes, token parsing and the rate-limit key.
+ * These close ways to fill or exhaust the service.
  */
 import { describe, expect, it } from "vitest";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";

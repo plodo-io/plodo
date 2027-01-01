@@ -13,8 +13,9 @@ what you need is in these files, the documents they name, the code and the GitHu
 
 Reference under `docs/`, read when the task touches it: `DESIGN.md` (everything a person sees, and the wording),
 `presenter/REACTIONS.md` (the overlay under load), `presenter/RELEASING.md` (releases, signing, the updater, the stores),
-`presenter/STORE-LISTING.md` (the owner's listing text), `presenter/manual-test-matrix.md`, `web/ARCHITECTURE.md`,
-`web/SECURITY.md`, `web/ANALYTICS.md`. `docs/legal/` holds drafts that are not in effect.
+`presenter/manual-test-matrix.md`, `web/ARCHITECTURE.md`,
+`web/ANALYTICS.md`. The owner's internal documents (store listing text,
+release set-up and store steps, security assessment, legal drafts, private items) are in `.private/`: git-ignored, on the owner's machine only.
 
 Rules for particular files are in `.claude/rules/` and load when you open such a file; procedures done now and then are
 skills in `.claude/skills/`. When you write a new rule, give it that kind of home, not this file.
@@ -31,7 +32,7 @@ skills in `.claude/skills/`. When you write a new rule, give it that kind of hom
 ## The repository is public
 So are its issues and pull requests. Keep out of them: capacity figures and load tools, abuse thresholds beyond what the code
 shows, open weaknesses and untested areas of the service, edge and spending settings, account state, cost and legal reasoning,
-personal data and local paths. Keep those privately (`.strategy/`, git-ignored) and ask the owner when in doubt.
+personal data and local paths. Keep those privately (`.private/` or `.strategy/`, both git-ignored) and ask the owner when in doubt.
 
 ## Never, in any session
 - **Signing and store credentials** never go into a CI job that runs cargo, npm or rune code, and the jobs that hold them
@@ -97,4 +98,4 @@ check that would have caught it earlier: a test, a lint, a CI job, or a rule her
 ## Licensing (owner decision)
 Code is AGPL-3.0-or-later (a major, well-known licence, on purpose), with contributions under `CLA.md` so it can be dual
 licensed later. Name, logos and artwork are not under the AGPL (`BRAND.md`). The legal party is thinkability ApS. The terms in
-force are `web/src/client/views/Terms.vue`, not the drafts in `docs/legal/`.
+force are `web/src/client/views/Terms.vue`, not the private drafts.

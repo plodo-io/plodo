@@ -98,11 +98,7 @@ To start a new line (2.1, 3.0) change that `version`.
 
 **Which release has which pull request:** the release notes list them, and so does the summary page of the run that built it.
 
-One-time setup (the owner, once): `presenter/ci/setup-update-key.sh`. It makes the key pair, stores the private half as the secret
-`UPDATE_SIGNING_KEY` of the GitHub environment `presenter-release` (you are its required reviewer, and only master may use it) and
-prints the public half, which goes into `PUBLIC_KEY_HEX`. **With `PUBLIC_KEY_HEX` empty the workflow builds but publishes nothing.**
-Back the key file up and delete it from the disk. **If the private key is lost, no installed app can be updated again; if it leaks,
-anybody can sign an update.**
+**With `PUBLIC_KEY_HEX` empty the workflow builds but publishes nothing.**
 
 Dry run: *Actions, presenter, Run workflow* with *Dry run* ticked, on any branch, builds everything, macOS included, and uploads it
 as workflow artifacts; nothing is published. On `master` it signs with the real Windows and Apple keys when they are set up.
@@ -131,84 +127,8 @@ repository variables:
 
 The logos in `packaging/msix/Assets` come from `artwork/icon/square.png` (`packaging/msix/make-assets.py`).
 
-### First: one submission by hand
-
-Site first: `presenter/ci/check-site.sh` must pass before you upload anything by hand.
-
-Partner Center's submission API can only update an app that has a completed submission with its age
-ratings, so the first one is done in the browser. The order matters:
-
-1. Get the package: open the latest successful run of *presenter* (a dry run will do) and download `store-msix`.
-   `gh run download <run id> --repo plodo-io/plodo -n store-msix` gives you the `.msix`; the browser gives a zip, so unpack it
-   first. Dry runs keep the number of the next release until that release is made. If Partner Center refuses a rebuilt package
-   with a number it has already had, make a GitHub release to move the number on.
-2. Partner Center, *Apps and games*, plodo, start a new submission. Do **not** make the product available yet: the listing's earlier packages
-   are the previous app, and new people would be offered it.
-3. *Packages*: upload the `.msix` and remove every old package.
-4. *Properties*: the privacy policy is `https://www.plodo.io/privacy`. *Age ratings*: answer the questionnaire.
-   *Store listings*: the text is in [`STORE-LISTING.md`](STORE-LISTING.md); take new screenshots.
-5. *Submission options*: explain `runFullTrust` and how to test (also in `STORE-LISTING.md`). Submit for certification.
-6. When it has passed, try it (below).
-7. *App overview*, *Store presence*, **Make product available**. Microsoft documents that a product made unavailable can be
-   offered again this way ([removing an app](https://learn.microsoft.com/windows/apps/publish/publish-your-app/remove-an-app-and-add-on)).
-   It does not say what happens to a name or identity of a product that has long been unavailable. That you can still see *Product identity* suggests
-   both are kept; before you start, check that `plodo` is listed under *Manage app name reservations*. If there is no such button
-   or the name is gone, stop: a new identity would not upgrade existing installs, and the manifest would have to change.
-
-### Trying it on a Windows PC before others can get it
-
-Best, because the Store signs the package and Smart App Control accepts it:
-
-- **After certification, while the product is still unavailable**: order a promotional code (Partner Center, *Attract, Promo
-  codes*) and redeem it on the PC. Microsoft documents that a code works for an app set to *Stop acquisition* once the
-  submission has been published ([promotional codes](https://learn.microsoft.com/windows/apps/publish/generate-promotional-codes)),
-  and that *Make product unavailable* has the same effect as that setting.
-- **A package flight** (*App overview, Package flights*): the packages go only to the Microsoft accounts in your flight group.
-  Flights need an app that has a published submission, and they go through certification too. Whether a flight reaches a person
-  who does not have the app while the product is unavailable is not documented.
-
-Without the Store, do not count on it: the package is unsigned. Developer Mode lets you register an unpacked package
-(`makeappx unpack /p plodo-….msix /d plodo`, then `Add-AppxPackage -Register plodo\AppxManifest.xml`), but `plodo.exe` is still
-unsigned code, and Smart App Control blocks unsigned code that Microsoft does not know, Developer Mode or not. A self-signed
-certificate does not help with that either: Smart App Control wants a certificate from a trusted authority. It works on a PC
-where Smart App Control is off.
-
-### Then: publishing from CI
-
-Off until `MS_STORE_PUBLISH` is `true`. Then job `Microsoft Store` waits for your approval after the GitHub release, and submits the same version with the `msstore` CLI, replacing the packages in the submission.
-
-1. Partner Center, *Account settings*: associate your Microsoft Entra tenant, then *User management*, add a Microsoft Entra
-   application with the role **Manager**. Note its tenant ID and client ID and make a client secret (it expires; put the date in
-   your calendar). The Seller ID is under *Account settings, Identifiers*.
-2. Create the environment **before** anything else, or GitHub creates it on the first run without a reviewer:
-
-   ```sh
-   repo=plodo-io/plodo
-   gh api -X PUT "repos/$repo/environments/microsoft-store" --input - <<JSON
-   {"reviewers":[{"type":"User","id":$(gh api user --jq .id)}],
-    "deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
-   JSON
-   gh api -X POST "repos/$repo/environments/microsoft-store/deployment-branch-policies" -f name=master
-   ```
-
-3. The four secrets (each command asks for the value):
-
-   ```sh
-   gh secret set AZURE_AD_TENANT_ID --repo plodo-io/plodo --env microsoft-store
-   gh secret set AZURE_AD_APPLICATION_CLIENT_ID --repo plodo-io/plodo --env microsoft-store
-   gh secret set AZURE_AD_APPLICATION_SECRET --repo plodo-io/plodo --env microsoft-store
-   gh secret set SELLER_ID --repo plodo-io/plodo --env microsoft-store
-   ```
-
-4. After the manual submission is certified and published:
-
-   ```sh
-   gh variable set MS_STORE_PUBLISH --repo plodo-io/plodo --body true
-   ```
-
-A version can be submitted once. If the package you uploaded by hand was `2.0.N`, set the variable after release `2.0.N` is out,
-so that the first CI submission is a later one. Submitting from CI deletes a draft submission that is open in Partner Center.
-With the variable set and a secret missing, the job says so and submits nothing.
+Publishing from CI is off until the repository variable `MS_STORE_PUBLISH` is `true`; then job `Microsoft Store` waits for approval
+after the GitHub release and submits the same version. The owner's set-up and submission steps are kept privately.
 
 ## Mac App Store
 
@@ -221,38 +141,8 @@ joins the two architectures and refuses a binary with the updater or a private A
 `packaging/macos/plodo.entitlements` (the sandbox and outgoing connections, nothing else) and runs `productbuild`. The store
 build compiles twice more, for Apple silicon and for Intel, which adds macOS time to each run.
 
-### The owner's part, once
-
-Site first: `presenter/ci/check-site.sh` must pass before you upload a package by hand.
-
-1. **App Store Connect**: the app's record is under the company's team, with the bundle id
-   `io.plodo.presenter`. Note the record's numeric *Apple ID* (*App Information*).
-2. **Certificates, profile, API key and secrets**: [Apple signing, once](#apple-signing-once). It fills the environment
-   `mac-app-store` (limited to `master`, with you as the reviewer).
-3. **Export compliance.** App Store Connect asks for each build, and the answer is yours. Info.plist leaves
-   `ITSAppUsesNonExemptEncryption` unset on purpose (a test checks it): do not set it.
-4. Turn on the upload: `gh variable set MAC_STORE_PUBLISH --repo plodo-io/plodo --body true`. With the variable set and a secret
-   missing, the job says so and uploads nothing. It also needs the variable `MAC_STORE_APPLE_ID`, which the setup script of
-   step 2 sets.
-
-### Each release
-
-Job `Mac App Store` waits for your approval after the GitHub release; approved, it signs the app and uploads it. The build number
-is the release's version, so a version can be uploaded once. Submitting for review stays yours: in App Store Connect pick the
-build, check the listing ([`STORE-LISTING.md`](STORE-LISTING.md)) and submit. Try it through TestFlight first: it is the first
-place the app runs with Apple's signature and profile.
-
-**Uploading by hand**, without waiting for a release: sign on your own Mac. Download `store-mac` from a run (dry runs will do),
-then
-
-```sh
-tar -xzf plodo.app.tar.gz
-MAC_APP_IDENTITY="Apple Distribution: …" MAC_INSTALLER_IDENTITY="3rd Party Mac Developer Installer: …" \
-  MAC_PROFILE=plodo.provisionprofile presenter/ci/sign-mac-store.sh plodo.app plodo.pkg
-```
-
-and upload `plodo.pkg` with Apple's Transporter app. Its number is the next release's: set `MAC_STORE_PUBLISH` only after that
-release is out, so that CI uploads a later number.
+Publishing from CI is off until the repository variable `MAC_STORE_PUBLISH` is `true`; then job `Mac App Store` waits for approval
+after the GitHub release, signs the app and uploads it. The owner's set-up and submission steps are kept privately.
 
 ## Try an update on one machine
 
@@ -288,35 +178,7 @@ manifest (`ci/sign-mac-download.sh`). Its secrets are in the environment `macos-
 built runs there. With the variable set, a failed signature stops the release. The job is a second macOS job: a few minutes, plus
 however long Apple takes.
 
-Set it up with [Apple signing, once](#apple-signing-once).
-
-Installed copies that are signed ad hoc take a signed update: the updater checks the release key and the bundle id, not who
-signed. macOS may ask once for access to the keychain item after the first signed version.
-
-## Apple signing, once
-
-For the downloads and the Mac App Store together. You click in Apple's pages; `ci/setup-apple-signing.sh` does the rest, on your
-Mac, and prints no secret.
-
-1. As the Account Holder, accept any waiting agreement at developer.apple.com and App Store Connect.
-2. `presenter/ci/setup-apple-signing.sh prepare` makes three private keys and certificate requests in `~/plodo-apple-signing`.
-3. developer.apple.com, *Certificates*: *Developer ID Application* (only the Account Holder can), *Apple Distribution* and *Mac
-   Installer Distribution*, each from its request. Download the `.cer` files into that folder.
-4. For the Store: check the app record (below, step 1 of *Mac App Store*), then *Profiles*: distribution, *Mac App Store Connect*,
-   app id `io.plodo.presenter`, the new *Apple Distribution* certificate. Download it into the folder.
-5. App Store Connect, *Users and Access, Integrations*: a **team** key (not an individual one, which `notarytool` does not take)
-   with access *App Manager*. Download `AuthKey_….p8` (offered once) into the folder; note the issuer id shown above the list.
-6. `presenter/ci/setup-apple-signing.sh finish` checks the certificates, the keys, the team and the profile against each other,
-   then sets the secrets. With only the Developer ID certificate and the key it sets up the downloads and says what the Store
-   still misses; run it again later.
-7. Turn on the downloads: `gh variable set MAC_SIGNING --repo plodo-io/plodo --body true`, then run *presenter* with *Dry
-   run* on `master`. Download `bundle-macos-arm64` and open the dmg on a Mac. If it fails, delete the variable until it is fixed.
-
-Keep the folder somewhere safe (a password manager, an encrypted disk), not in the repository.
-
 ## Signing the Windows downloads
-
-What is left to do is tracked in [issue #102](https://github.com/plodo-io/plodo/issues/102).
 
 With [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview),
 `presenter` signs `plodo.exe` before it goes into the zip and the setup, then signs the setup. The uninstaller is the
@@ -333,77 +195,7 @@ No secret is stored: Azure trusts GitHub's token for the environment `windows-si
 right run the repository's `ci/sign-windows.ps1`, `signtool` and Microsoft's plug-in (pinned by checksum), and no cargo, npm or
 rune code.
 
-### One-time setup (the owner)
-
-You need an Azure subscription of thinkability ApS and the Azure CLI.
-
-1. The provider, a resource group and the account, in an EU region. The account name is global, 3 to 24 letters and digits.
-
-   ```sh
-   az login
-   az account set --subscription <subscription id>
-   az extension add --name artifact-signing
-   az provider register --namespace Microsoft.CodeSigning --wait
-   az group create --name plodo-signing --location westeurope
-   az artifact-signing create --name <account> --resource-group plodo-signing --location westeurope --sku Basic
-   ```
-
-2. **In the Azure portal** (the CLI cannot do this): on the account, *Access control (IAM)*, give yourself **Artifact Signing
-   Identity Verifier** (you also need *Reader* on the subscription). Then *Identity validations*, *Organization*, *New identity*,
-   *Public*: the legal name, website, a personal e-mail address on the company's domain, business identifier and address, and the
-   person who proves their identity with an ID document. Microsoft says 1 to 30 business days, longer if it asks for documents,
-   which must be less than 12 months old. The name entered here is what Windows shows as the publisher.
-3. When the validation is *Completed*, copy its id and make a certificate profile (`PublicTrust`, not the test type):
-
-   ```sh
-   az artifact-signing certificate-profile create --resource-group plodo-signing --account-name <account> \
-     --name plodo-public --profile-type PublicTrust --identity-validation-id <id>
-   ```
-
-4. The identity CI signs with: an app registration without a secret, which only this repository's environment may use, and which
-   may only sign with this profile. GitHub's subject for this repository carries numeric ids, so it is asked for rather than
-   written out; if the login fails with a subject mismatch, compare it with the subject in the error.
-
-   ```sh
-   prefix=$(gh api repos/plodo-io/plodo/actions/oidc/customization/sub --jq .sub_claim_prefix)
-   app=$(az ad app create --display-name plodo-windows-signing --query appId --output tsv)
-   az ad sp create --id "$app"
-   az ad app federated-credential create --id "$app" --parameters "{
-     \"name\": \"github-windows-signing\",
-     \"issuer\": \"https://token.actions.githubusercontent.com\",
-     \"subject\": \"$prefix:environment:windows-signing\",
-     \"audiences\": [\"api://AzureADTokenExchange\"]
-   }"
-   subscription=$(az account show --query id --output tsv)
-   az role assignment create --assignee-object-id "$(az ad sp show --id "$app" --query id --output tsv)" \
-     --assignee-principal-type ServicePrincipal --role "Artifact Signing Certificate Profile Signer" \
-     --scope "/subscriptions/$subscription/resourceGroups/plodo-signing/providers/Microsoft.CodeSigning/codeSigningAccounts/<account>/certificateProfiles/plodo-public"
-   ```
-
-5. The environment, limited to `master`, without a reviewer (the release has its own approval). Make it before the variables:
-
-   ```sh
-   gh api -X PUT repos/plodo-io/plodo/environments/windows-signing --input - <<JSON
-   {"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
-   JSON
-   gh api -X POST repos/plodo-io/plodo/environments/windows-signing/deployment-branch-policies -f name=master
-   ```
-
-6. Five repository variables (none is secret). All five or none: a release stops if only some are set. The endpoint is the
-   account's region (`weu` West Europe, `neu` North Europe).
-
-   ```sh
-   gh variable set AZURE_SIGNING_TENANT_ID --repo plodo-io/plodo --body "$(az account show --query tenantId --output tsv)"
-   gh variable set AZURE_SIGNING_CLIENT_ID --repo plodo-io/plodo --body "$app"
-   gh variable set AZURE_SIGNING_ENDPOINT --repo plodo-io/plodo --body https://weu.codesigning.azure.net
-   gh variable set AZURE_SIGNING_ACCOUNT --repo plodo-io/plodo --body <account>
-   gh variable set AZURE_SIGNING_PROFILE --repo plodo-io/plodo --body plodo-public
-   ```
-
-7. Try it without releasing: *presenter*, *Run workflow* on `master` with *Dry run*. Download `bundle-windows-x64` and
-   look at *Properties, Digital Signatures* of the setup, then run it on a PC with Smart App Control on. After that, release as
-   usual.
-
-The variables are set, so releases are signed. Without them (a fork, say) they are not, the run's summary says so, and a dry run
-rehearses the same steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
-receipt, and that the signed setup installs a signed `plodo.exe`. It says nothing about Azure.
+Releases are signed when the five `AZURE_SIGNING_*` repository variables are set; a release stops if only some are. Without them (a
+fork, say) they are not, the run's summary says so, and a dry run rehearses the same steps with a throwaway self-signed certificate
+(artifact `rehearsal-windows-x64`): it checks the order of the steps, the receipt, and that the signed setup installs a signed
+`plodo.exe`. It says nothing about Azure.

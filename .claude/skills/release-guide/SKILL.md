@@ -16,10 +16,11 @@ variable or an environment are the owner's actions:** give them the step and the
 | Which version comes next | `presenter/ci/next-version.sh`; `version` in `presenter/Cargo.toml` sets the line |
 | Microsoft Store: first submission, trying it, publishing from CI | same file, "Microsoft Store" |
 | Mac App Store: the owner's part, each release, uploading by hand | same file, "Mac App Store" |
-| Apple certificates, notarization | same file, "Apple signing, once" and "macOS: Developer ID and notarization" |
-| Windows signing | same file, "Signing the Windows downloads" |
-| The update signing key | same file, "One-time setup" under "Several runs" |
-| Store text and review notes | `docs/presenter/STORE-LISTING.md` (the owner's wording) |
+| Apple certificates, notarization | `docs/presenter/RELEASING.md`, "macOS: Developer ID and notarization"; set-up: `.private/docs/presenter/RELEASING.md`, "Apple signing, once" |
+| Windows signing | `docs/presenter/RELEASING.md`, "Signing the Windows downloads"; set-up: the same section of the private copy |
+| The update signing key | `.private/docs/presenter/RELEASING.md`, "One-time setup" under "Several runs" |
+| Store text and review notes | `.private/docs/presenter/STORE-LISTING.md` (the owner's wording) |
+| Store submissions by hand, turning on publishing | `.private/docs/presenter/RELEASING.md`, "Microsoft Store" and "Mac App Store" |
 | What a person tries by hand before a release | `docs/presenter/manual-test-matrix.md` |
 | The site: QA, production, the collector | `docs/web/ARCHITECTURE.md`, "Environments and releases" |
 

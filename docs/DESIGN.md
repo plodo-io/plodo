@@ -7,7 +7,7 @@ change a colour, a layout, a component or wording on screen.
 - **Website:** speak to people hosting a session and presenting to a live or remote audience. Cut what is obvious, what is
   repeated and what the visitor can already see. No slogans, rhetorical hooks or filler. Prefer cutting to rewording.
 - **Store listings:** start from why plodo exists, connection with the audience, not from what it does. A bit inspirational,
-  down to earth. The approved text is in `presenter/STORE-LISTING.md`.
+  down to earth. The store listing holds the approved text.
 
 Short paths: `components/…`, `theme.rs` and `fonts.rs` are under `presenter/crates/plodo-ui/src/`, `plodo-app/…` is under
 `presenter/crates/`, and `ci/` is `presenter/ci/`.

@@ -22,8 +22,8 @@ and skills included. A sentence like "the app only ...", a default, or a limit s
 | --- | --- |
 | A presenter setting | skill `add-presenter-setting` |
 | A usage event, property or value | skill `add-usage-event` |
-| Anything a person sees or reads in the app | `plodo-core/src/app/strings.rs`, the scenes in `plodo-app/src/scenes.rs`, the first-run tour, accessible names, the site's copy and FAQ (`web/src/client/components/Faq.vue`), `docs/presenter/STORE-LISTING.md`, the store screenshots and the explainer video (skill `render-screens`), `docs/presenter/manual-test-matrix.md` |
-| The Worker's routes, stream or answers | `plodo-api`, `plodo-mock`, the contract tests, `docs/web/ARCHITECTURE.md` and `SECURITY.md`, app versions already released, what ships first |
+| Anything a person sees or reads in the app | `plodo-core/src/app/strings.rs`, the scenes in `plodo-app/src/scenes.rs`, the first-run tour, accessible names, the site's copy and FAQ (`web/src/client/components/Faq.vue`), `.private/docs/presenter/STORE-LISTING.md` (private), the store screenshots and the explainer video (skill `render-screens`), `docs/presenter/manual-test-matrix.md` |
+| The Worker's routes, stream or answers | `plodo-api`, `plodo-mock`, the contract tests, `docs/web/ARCHITECTURE.md`, the private security notes, app versions already released, what ships first |
 | What is collected or kept | `docs/web/ANALYTICS.md`, the privacy policy and terms (`web/src/client/views/`), the stores' privacy answers: the owner's to decide |
 | Colours or motion | `docs/DESIGN.md`, `web/src/client/styles/plodo.css`, `plodo-ui/src/theme.rs`, the port in `web/design/explainer/explainer.html` |
 | Workflows, file names, versions | `docs/presenter/RELEASING.md`, `cargo test -p xtask`, `web/test/worker/collector.test.ts` |

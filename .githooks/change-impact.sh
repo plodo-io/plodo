@@ -33,8 +33,8 @@ out="$(
     "the app's screens or words changed: store screenshots, site pictures, explainer video (presenter/packaging/store-screenshots, web/design)"
   remind "$screens" '^web/src/client/(components|views)/' \
     "the site may describe what changed: web/src/client/components/Faq.vue, views/Start.vue, views/PrivacyPolicy.vue"
-  remind "$screens" '^docs/presenter/(STORE-LISTING|manual-test-matrix)\.md$' \
-    "docs/presenter/STORE-LISTING.md (text and review notes) and manual-test-matrix.md"
+  remind "$screens" '^docs/presenter/manual-test-matrix\.md$' \
+    "docs/presenter/manual-test-matrix.md, and the private store listing text"
   remind "$app/plodo-core/src/persist\.rs$" "$app/plodo-app/src/persist\.rs$" \
     "preferences changed in the core only: the app's saver and its key lists (plodo-app/src/persist.rs)"
   remind "$app/plodo-core/src/app/telemetry\.rs$" '^web/src/worker/app-events\.ts$' \
@@ -43,8 +43,8 @@ out="$(
     "what is recorded may have changed: docs/web/ANALYTICS.md, the privacy policy, App Privacy answers"
   remind "$worker" "$app/(plodo-api|plodo-mock)/" \
     "the Worker's behaviour changed: the app's client (plodo-api), the stub (plodo-mock) and released app versions"
-  remind "$worker" '^docs/web/(ARCHITECTURE|SECURITY)\.md$' \
-    "docs/web/ARCHITECTURE.md and SECURITY.md"
+  remind "$worker" '^docs/web/ARCHITECTURE\.md$' \
+    "docs/web/ARCHITECTURE.md, and the private security notes"
   remind '^web/src/client/styles/plodo\.css$' "$app/plodo-ui/src/theme\.rs$" \
     "site colours: the app's theme.rs and the table in docs/DESIGN.md"
   remind "$app/plodo-ui/src/theme\.rs$" '^web/src/client/styles/plodo\.css$' \
