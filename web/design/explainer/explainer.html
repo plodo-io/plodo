@@ -25,8 +25,8 @@
 <style>
   @font-face { font-family: "Quicksand"; font-weight: 700; src: url("../../../presenter/assets/fonts/Quicksand-Bold.ttf"); }
   :root {
-    --ink: #1b1464; --ink-soft: #46508a; --ink-faint: #7580ab; --accent: #2e3192; --accent-2: #3f6fe0; --accent-3: #1fb4e6;
-    --page: #f5f7ff; --aurora-1: #dbe4ff; --aurora-2: #d2f1fb; --aurora-3: #e4ecff;
+    --ink: #06064f; --ink-soft: #3d4663; --ink-faint: #5a6480; --accent: #0000cd;
+    --page: #fbfcff; --aurora-1: #edf3ff; --aurora-2: #eef5ff; --aurora-3: #eff4ff;
     --display: "Quicksand", ui-rounded, system-ui, sans-serif;
     --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -41,7 +41,7 @@
       radial-gradient(50% 46% at 78% 92%, var(--aurora-3) 0, transparent 65%),
       var(--page); }
   #stage * { box-sizing: border-box; }
-  .grad { background: linear-gradient(100deg, var(--accent) 0%, var(--accent-2) 45%, var(--accent-3) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .accent { color: var(--accent); }
   .e { font-family: var(--emoji); line-height: 1; font-style: normal; }
 
   /* the world: positions are in its own pixels; the camera is a transform of the whole */
@@ -62,10 +62,10 @@
   #phone .glass { position: relative; width: 390px; height: 760px; border-radius: 46px; overflow: hidden; background: var(--page); }
   #phone img { position: absolute; left: 0; top: 0; width: 390px; height: 760px; }
   #pdip { position: absolute; inset: 0; background: var(--page); opacity: 0; }
-  .ring { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(46, 49, 146, .22); box-shadow: 0 0 0 3px rgba(46, 49, 146, .35); opacity: 0; pointer-events: none; }
+  .ring { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(0, 0, 205, .18); box-shadow: 0 0 0 3px rgba(0, 0, 205, .32); opacity: 0; pointer-events: none; }
   .ring.light { background: rgba(255, 255, 255, .5); box-shadow: 0 0 0 3px rgba(255, 255, 255, .8); }
   .fly { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform, opacity; }
-  #chip { left: 0; top: 0; padding: .28em .7em; border-radius: 999px; background: #fff; color: #1b1464; font: 700 36px/1 var(--mono); letter-spacing: .06em; white-space: nowrap; opacity: 0;
+  #chip { left: 0; top: 0; padding: .28em .7em; border-radius: 999px; background: #fff; color: var(--ink); font: 700 36px/1 var(--mono); letter-spacing: .06em; white-space: nowrap; opacity: 0;
     box-shadow: 0 14px 30px -10px rgba(20, 20, 90, .5), 0 0 0 1px rgba(20, 20, 90, .1); }
 
   /* over the camera's picture: the captions and the end card */
@@ -76,13 +76,13 @@
   .capt h2 { margin: 0; font: 700 46px/1.15 var(--display); color: var(--ink); white-space: nowrap; }
   .capt p { margin: 6px 0 0; font: 400 31px/1.25 var(--body); color: var(--ink-soft); white-space: nowrap; }
   .capt .n { display: inline-grid; place-items: center; width: 50px; height: 50px; margin-right: 16px; border-radius: 50%; font: 700 27px var(--display); color: #fff; vertical-align: 5px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+    background: var(--accent); }
   .capt img { height: 50px; vertical-align: -9px; }
   .center { left: 0; width: 1920px; text-align: center; }
   .big { font: 700 104px/1.08 var(--display); letter-spacing: -0.01em; }
   .sub { font: 500 44px/1.3 var(--body); color: var(--ink-soft); }
   .pill { display: inline-block; padding: 26px 64px; border-radius: 999px; font: 700 54px/1 var(--display); color: #fff;
-    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%); box-shadow: 0 18px 44px -16px rgba(46, 49, 146, .8), inset 0 2px 0 rgba(255, 255, 255, .35); }
+    background: var(--accent); box-shadow: 0 18px 44px -16px rgba(0, 0, 205, .7); }
   .row { font-size: 72px; letter-spacing: 22px; }
   #title { position: absolute; left: 0; top: 330px; width: 1920px; text-align: center; transform-origin: 960px 200px; }
   #title img { height: 190px; }
@@ -151,7 +151,7 @@
 
   <!-- the end -->
   <div class="center" data-in="51.4" data-out="99" data-rise="40" style="top: 150px"><img src="../../src/client/assets/logo.svg" alt="plodo" style="height: 104px" /></div>
-  <div class="center big" data-in="51.8" data-out="99" data-rise="40" style="top: 322px">Your audience reacts<br /><span class="grad">right on your slides</span></div>
+  <div class="center big" data-in="51.8" data-out="99" data-rise="40" style="top: 322px">Your audience reacts<br /><span class="accent">right on your slides</span></div>
   <div class="center row e" id="row" data-in="52.4" data-out="99" data-rise="0" style="top: 590px"></div>
   <div class="center sub" data-in="53.4" data-out="99" style="top: 722px">Free and open source. For macOS and Windows.</div>
   <div class="center" data-in="55.2" data-out="99" style="top: 842px"><span class="pill">plodo.io</span></div>
@@ -280,7 +280,7 @@ function appWindow(t) {
   ring($("tapB"), t, T.picks[1], 85, 336, 0.8);
   ring($("tapC"), t, T.picks[2], 226, 265, 0.8);
   ring($("tapStart"), t, T.start, 191, 430, 1.0);
-  ring($("tapEnd"), t, T.end, 191, 509, 0.9);
+  ring($("tapEnd"), t, T.end, 191, 536, 0.9);
 
   // Start: the code. The second time the window shows the talk; "End session": the recap.
   const dipAt = second ? T.end + 0.2 : T.start + 0.2;
@@ -317,7 +317,7 @@ function phone(t) {
   p.style.opacity = smooth((t - T.phoneIn) / 0.5) * (1 - away);
   p.style.transform = `translateY(${lerp(240, 0, k) + 300 * away}px) rotate(${lerp(5, 0, k)}deg)`;
   $("typed").style.opacity = smooth((t - (T.chip[1] - 0.08)) / 0.16);
-  ring($("tapJoin"), t, T.join, 195, 380, 1.1);
+  ring($("tapJoin"), t, T.join, 195, 336, 1.1);
   $("react").style.opacity = dip($("pdip"), t, T.join + 0.22);
   PHONE_TAPS.forEach(([at, emoji], i) => ring(tapEls[i], t, at, ...BUTTONS[emoji], 1.4));
   for (const b of burstEls) {
@@ -335,7 +335,7 @@ function phone(t) {
   if (u <= 0 || u >= 1) c.style.opacity = 0;
   else {
     const e = easeInOut(u);
-    const from = [WIN.x + 191, WIN.y + 102], to = [PHONE.x + 195, PHONE.y + 295];
+    const from = [WIN.x + 191, WIN.y + 102], to = [PHONE.x + 195, PHONE.y + 251];
     const x = lerp(from[0], to[0], e), y = lerp(from[1], to[1], e) - 150 * Math.sin(Math.PI * e);
     c.style.opacity = Math.min(smooth(u / 0.12), 1 - smooth((u - 0.9) / 0.1));
     c.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${lerp(1, 0.62, e)}) rotate(${-4 * Math.sin(Math.PI * e)}deg)`;
