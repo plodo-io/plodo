@@ -107,7 +107,7 @@ Keep these; each closes a way to hurt the service or its users. The `web/test/wo
 - **Joining is anonymous.** Someone who knows a code can join and vote, within the rate limits.
 - **Rate limiting is approximate** and does not replace the protections set up at the edge.
 - **CORS** sends `Access-Control-Allow-Credentials: true` although no cookies are used. Harmless, and the origin list is an allow-list.
-- **`glob` and `minimatch`,** used by tests only, are overridden in `web/package.json`.
+- **`glob`, `minimatch` and `ws`,** used by the development and test tooling only, are overridden in `web/package.json`.
 - **`/health` is unauthenticated.** It reveals nothing.
 
 ## Usage analytics (`ANALYTICS.md`)
