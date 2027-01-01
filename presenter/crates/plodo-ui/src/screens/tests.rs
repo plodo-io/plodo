@@ -5,7 +5,8 @@ use std::cell::RefCell;
 
 use plodo_core::app::strings as st;
 use plodo_core::app::{
-    AppEffect, Copied, DisplayInfo, Intent, Link, Restored, Route, Share, State, apply,
+    AppEffect, Copied, DisplayInfo, Intent, Link, OverlayStatus, Restored, Route, Share, State,
+    UpdateOffer, UpdateStage, apply,
 };
 use plodo_core::emoji::PALETTE;
 use plodo_core::machine::Event;
@@ -347,11 +348,11 @@ fn moving(state: State, size: (f32, f32)) -> Runtime<State> {
 fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
     let size = SIZES[0];
     let mut rt = moving(session_live(), size);
-    let before: Vec<_> = ["session-group-copy", "footer", "session-end"]
+    let before: Vec<_> = ["session-group-id", "footer", "session-end"]
         .map(|k| info(&rt, k).unwrap().rect)
         .into();
     assert!(!has(&rt, "toast-glow"));
-    click(&mut rt, "session-group-copy");
+    click(&mut rt, "session-group-id");
     rt.settle_all();
     rt.frame(2.0);
     let glow = info(&rt, "toast-glow").expect("the glow");
@@ -360,7 +361,7 @@ fn a_toast_glows_at_the_bottom_edge_and_takes_the_glow_with_it() {
         [0.0, size.0, size.1]
     );
     assert!(!glow.focusable);
-    let after: Vec<_> = ["session-group-copy", "footer", "session-end"]
+    let after: Vec<_> = ["session-group-id", "footer", "session-end"]
         .map(|k| info(&rt, k).unwrap().rect)
         .into();
     assert_eq!(before, after, "nothing moves");
@@ -500,6 +501,7 @@ fn every_toast_fits_in_the_footer() {
     let all = [
         (Copied::Code, st::COPIED_CODE),
         (Copied::Qr, st::COPIED_QR),
+        (Copied::Link, st::COPIED_LINK),
         (Copied::RecapPicture, st::COPIED_PICTURE),
         (Copied::InstallId, st::COPIED_INSTALL_ID),
         (Copied::Thanks, st::THANKS),
@@ -645,9 +647,9 @@ fn keyboard_reaches_every_control_of_the_session_in_visual_order() {
     let order = [
         "tabs-session",
         "session-group-id",
-        "session-group-copy",
+        "join-show",
+        "session-group-link",
         "session-group-qr",
-        "session-group-open",
         "session-switch",
         "session-select-trigger",
         "session-end",
@@ -855,7 +857,7 @@ fn every_control_has_a_tooltip() {
 fn a_copy_shows_what_was_copied() {
     let mut rt = runtime(session_live(), SIZES[0]);
     assert!(!shows(&rt, st::COPIED_CODE));
-    click(&mut rt, "session-group-copy");
+    click(&mut rt, "session-group-id");
     assert!(shows(&rt, st::COPIED_CODE));
     let mut s = session_live();
     apply(&mut s, Intent::Copied(Copied::Qr));
@@ -1645,20 +1647,22 @@ fn the_first_reaction_folds_the_invitation_into_the_strip() {
     apply(&mut s, Intent::SetCelebrate(true));
     let mut rt = moving(s, SIZES[0]);
     frames(&mut rt, 1.0);
-    let big = rect_of(&rt, "join-qr");
+    // The session id travels into the strip; the large code leaves.
+    let big = rect_of(&rt, "join-code");
     arrives(
         &mut rt,
         Intent::Session(Event::Vote {
             emoji: PALETTE[0].id.to_string(),
         }),
     );
-    let setting_out = rect_of(&rt, "join-qr")[2];
+    let setting_out = rect_of(&rt, "join-code")[3];
     frames(&mut rt, 1.5);
-    let small = rect_of(&rt, "join-qr")[2];
+    let small = rect_of(&rt, "join-code")[3];
     assert!(
-        small < setting_out - 20.0 && setting_out <= big[2],
+        small < setting_out && setting_out <= big[3],
         "{big:?} {setting_out} {small}"
     );
+    assert!(!has(&rt, "join-qr"));
 }
 
 fn recap_count(rt: &Runtime<State>) -> u64 {
@@ -1976,11 +1980,7 @@ fn the_recap_card_holds_the_talk_and_can_be_copied() {
         let [x, y, w, h] = rect_of(&rt, "recap-card");
         assert!(x >= 0.0 && x + w <= size.0, "{size:?}");
         assert!((h / w - 1.25).abs() < 0.01, "4:5, not {w} x {h}");
-        for words in [
-            "reactions from your audience",
-            "crowd favourite",
-            "plodo.io",
-        ] {
+        for words in ["reactions from your audience", "crowd favourite"] {
             let e = rt
                 .elements()
                 .into_iter()
@@ -1997,7 +1997,27 @@ fn the_recap_card_holds_the_talk_and_can_be_copied() {
                 .rect
         };
         let [_, cy, _, ch] = at("crowd favourite");
-        let gap = at("plodo.io")[1] - (cy + ch);
+        // The logo signs the card and its copied picture, bottom right, in its own proportions.
+        let signatures: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.key.as_deref() == Some("recap-signature"))
+            .collect();
+        assert_eq!(signatures.len(), 2, "on the card and in the picture");
+        assert!(
+            !rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("plodo.io") && e.path.contains("recap-")),
+            "the logo, not the address in type"
+        );
+        let [lx, ly, lw, lh] = signatures
+            .iter()
+            .find(|e| e.path.contains("recap-card"))
+            .expect("on the card")
+            .rect;
+        assert!((lw / lh - crate::components::icon::LOGO_ASPECT).abs() < 0.05);
+        assert!(lx > x + w / 2.0 && lx + lw <= x + w && ly + lh <= y + h);
+        let gap = ly - (cy + ch);
         assert!(gap >= 20.0, "{gap}");
         assert!(shows(&rt, "Done"));
         assert!(!shows(&rt, "Copy summary"));
@@ -2095,4 +2115,275 @@ fn the_card_leans_and_catches_the_light_under_the_pointer() {
     rt.pointer_move(x + w * 0.9, y + h * 0.9);
     frames(&mut rt, 0.5);
     assert_eq!(super::recap::tilted(), [0.0, 0.0, 0.0], "Reduce Motion");
+}
+
+#[test]
+fn end_session_is_in_view_without_scrolling() {
+    for size in SIZES {
+        for lost in [false, true] {
+            let mut s = session_live();
+            for i in [0, 0, 1] {
+                apply(&mut s, vote(i));
+            }
+            if lost {
+                // The overlay cannot be shown: a line more under the controls.
+                s.overlay_status = OverlayStatus::Unavailable("No screen for the overlay".into());
+            }
+            let mut rt = moving(s, size);
+            frames(&mut rt, 2.0);
+            let [_, y, _, h] = rect_of(&rt, "session-end");
+            let [_, footer, _, _] = rect_of(&rt, "footer");
+            assert!(y + h <= footer, "{size:?} {lost}: {} of {footer}", y + h);
+        }
+    }
+}
+
+#[test]
+fn end_session_stays_in_view_under_an_alert() {
+    for size in SIZES {
+        let mut s = session_live();
+        for i in [0, 0, 1] {
+            apply(&mut s, vote(i));
+        }
+        apply(&mut s, Intent::Session(Event::StreamEnded { jitter: 0.5 }));
+        for half_second in 0..240 {
+            let t = 1000.0 + f64::from(half_second) / 2.0;
+            apply(&mut s, Intent::Sample { t });
+        }
+        assert!(s.alert().is_some(), "no alert to test under");
+        let mut rt = moving(s, size);
+        frames(&mut rt, 2.0);
+        let [_, y, _, h] = rect_of(&rt, "session-end");
+        let [_, footer, _, _] = rect_of(&rt, "footer");
+        assert!(y + h <= footer, "{size:?}: {} of {footer}", y + h);
+    }
+}
+
+#[test]
+fn the_pace_does_not_move_when_the_comparison_comes_and_goes() {
+    let words = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| {
+                e.text
+                    .as_deref()
+                    .is_some_and(|t| t.contains("in the last minute"))
+            })
+            .expect("the pace")
+            .rect
+    };
+    let mut without = session_live();
+    apply(&mut without, vote(0));
+    assert!(without.pace().1.is_none_or(|b| b == 0));
+    let mut without = moving(without, SIZES[1]);
+    frames(&mut without, 2.0);
+
+    // Two whole minutes watched, with reactions in the first of them.
+    let mut with = session_live();
+    for second in 0..=130 {
+        apply(
+            &mut with,
+            Intent::Sample {
+                t: 1000.0 + f64::from(second),
+            },
+        );
+        if second == 50 || second == 125 {
+            apply(&mut with, vote(0));
+            apply(&mut with, vote(0));
+        }
+    }
+    apply(&mut with, vote(0));
+    assert!(with.pace().1.is_some_and(|b| b > 0), "{:?}", with.pace());
+    let mut with = moving(with, SIZES[1]);
+    frames(&mut with, 2.0);
+    assert!(info(&with, "session-trend").is_some());
+    assert_eq!(words(&without)[1], words(&with)[1]);
+}
+
+fn offer(s: &mut State, stage: UpdateStage) {
+    apply(
+        s,
+        Intent::UpdateOffered(Some(UpdateOffer {
+            version: "2.1.0".into(),
+            stage,
+        })),
+    );
+}
+
+#[test]
+fn an_update_is_one_line_with_one_press_and_never_over_a_talk() {
+    for size in SIZES {
+        let mut s = State::new();
+        choose(&mut s, 3);
+        offer(&mut s, UpdateStage::Ready);
+        forget();
+        let mut rt = moving(s, size);
+        frames(&mut rt, 2.0);
+        assert!(shows(&rt, "plodo 2.1.0 is ready"), "{size:?}");
+        let [_, y, _, h] = rect_of(&rt, "setup-start");
+        let [_, footer, _, _] = rect_of(&rt, "footer");
+        assert!(y + h <= footer, "{size:?}: Start stays in view");
+        tap(&mut rt, "update-take");
+        assert_eq!(recorded(), [Intent::TakeUpdate]);
+        tap(&mut rt, "notice-dismiss");
+        frames(&mut rt, 1.0);
+        assert!(!shows(&rt, "plodo 2.1.0 is ready"));
+
+        let mut talking = session_live();
+        offer(&mut talking, UpdateStage::Ready);
+        let mut rt = moving(talking, size);
+        frames(&mut rt, 2.0);
+        assert!(!shows(&rt, "plodo 2.1.0 is ready"), "not during a talk");
+    }
+}
+
+#[test]
+fn an_update_says_how_far_it_is() {
+    for (stage, words, action) in [
+        (
+            UpdateStage::Download,
+            "plodo 2.1.0 is ready",
+            Some("Download"),
+        ),
+        (
+            UpdateStage::Downloading(40),
+            "Downloading plodo 2.1.0\u{2026} 40%",
+            None,
+        ),
+        (
+            UpdateStage::Restart,
+            "plodo 2.1.0 is ready",
+            Some("Restart"),
+        ),
+    ] {
+        let mut s = State::new();
+        offer(&mut s, stage);
+        let mut rt = moving(s, SIZES[0]);
+        frames(&mut rt, 2.0);
+        assert!(shows(&rt, words), "{stage:?}");
+        match action {
+            Some(a) => assert!(shows(&rt, a), "{stage:?}"),
+            None => assert!(info(&rt, "update-take").is_none()),
+        }
+    }
+}
+
+fn after_a_reaction() -> State {
+    let mut s = session_live();
+    apply(
+        &mut s,
+        Intent::Session(Event::Vote {
+            emoji: PALETTE[0].id.to_string(),
+        }),
+    );
+    s
+}
+
+#[test]
+fn the_join_code_can_be_put_on_screen_before_and_after_the_first_reaction() {
+    for size in SIZES {
+        for (state, key) in [
+            (session_live(), "join-show"),
+            (after_a_reaction(), "join-show"),
+        ] {
+            forget();
+            let mut rt = moving(state, size);
+            frames(&mut rt, 2.0);
+            assert!(has(&rt, "session-group-qr"), "{size:?} {key}");
+            tap(&mut rt, key);
+            assert_eq!(recorded(), [Intent::ToggleJoinWindow]);
+            let [_, y, _, h] = rect_of(&rt, "session-end");
+            let [_, footer, _, _] = rect_of(&rt, "footer");
+            assert!(y + h <= footer, "{size:?} {key}: {} of {footer}", y + h);
+        }
+    }
+}
+
+#[test]
+fn the_button_says_when_it_takes_the_code_off_the_screen() {
+    let mut s = session_live();
+    apply(&mut s, Intent::ToggleJoinWindow);
+    let mut rt = moving(s, SIZES[0]);
+    frames(&mut rt, 2.0);
+    assert!(shows(&rt, "Hide from screen"));
+    assert!(!shows(&rt, "Show on screen"));
+}
+
+fn join_view(s: &State, cx: &mut Cx<State>) -> El {
+    super::join::join_window(s, cx, recording)
+}
+
+#[test]
+fn the_join_window_holds_the_code_at_any_size() {
+    for size in [(220.0, 270.0), (360.0, 440.0), (1400.0, 900.0)] {
+        let mut rt = Runtime::new(session_live(), join_view, size, Env::new(true, 1.0));
+        frames(&mut rt, 1.0);
+        forget();
+        let [x, y, w, h] = rect_of(&rt, "join-window-qr");
+        assert!(w >= 120.0 && h >= 120.0, "{size:?}: {w}x{h}");
+        assert!(
+            x >= 0.0 && y >= 0.0 && x + w <= size.0 && y + h <= size.1,
+            "{size:?}"
+        );
+        assert!(shows(&rt, "ZIT-JH7"), "{size:?}");
+        tap(&mut rt, "join-window-close");
+        assert_eq!(
+            recorded(),
+            [Intent::ToggleJoinWindow],
+            "its own way to close"
+        );
+    }
+}
+
+#[test]
+fn the_join_card_shines_now_and_then_and_not_with_reduced_motion() {
+    for reduced in [false, true] {
+        let mut rt = Runtime::new(
+            session_live(),
+            join_view,
+            (360.0, 440.0),
+            Env::new(true, 1.0),
+        );
+        rt.set_system_reduced_motion(reduced);
+        frames(&mut rt, 0.5);
+        assert_eq!(info(&rt, "join-window-shine").is_some(), !reduced);
+    }
+}
+
+#[test]
+fn the_live_row_has_a_labelled_button_for_the_code_on_screen() {
+    for size in SIZES {
+        for (shown, word) in [(false, "Show"), (true, "Hide")] {
+            let mut state = after_a_reaction();
+            if shown {
+                apply(&mut state, Intent::ToggleJoinWindow);
+            }
+            let mut rt = moving(state, size);
+            frames(&mut rt, 2.0);
+            assert!(shows(&rt, word), "{size:?} {word}");
+            assert!(!has(&rt, "join-qr"), "no code too small to scan");
+            let [x, _, w, _] = rect_of(&rt, "join-show");
+            let [card_x, _, card_w, _] = rect_of(&rt, "session-strip");
+            assert!(
+                x + w <= card_x + card_w,
+                "{size:?}: {} of {}",
+                x + w,
+                card_x + card_w
+            );
+        }
+    }
+}
+
+#[test]
+fn the_link_can_be_copied_before_and_after_the_first_reaction() {
+    for size in SIZES {
+        for state in [session_live(), after_a_reaction()] {
+            forget();
+            let mut rt = moving(state, size);
+            frames(&mut rt, 2.0);
+            assert!(!shows(&rt, "Open page"));
+            tap(&mut rt, "session-group-link");
+            assert_eq!(recorded(), [Intent::CopyJoinLink], "{size:?}");
+        }
+    }
 }

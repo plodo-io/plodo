@@ -15,7 +15,7 @@ use super::motion::part;
 use super::session::{face, name_of, picture};
 use super::{Dispatch, go};
 use crate::components::button::{PillVariant, pill_button};
-use crate::components::icon::{Icons, icon};
+use crate::components::icon::{Icons, icon, logo_on_dark};
 use crate::fonts::{self, Role};
 use crate::theme::{T, rem};
 
@@ -37,7 +37,7 @@ thread_local! {
     static NUDGING: RefCell<Nudging> = RefCell::default();
 }
 
-/// Whether the share button is to ask for attention, and since when its card has been up.
+/// Whether the copy button is to ask for attention, and since when its card has been up.
 #[derive(Default)]
 struct Nudging {
     wanted: bool,
@@ -55,7 +55,7 @@ pub(crate) fn counted() -> Vec<u64> {
     })
 }
 
-/// Frame poll: moves the totals and the share button's ask on. `shown` is whether there is a recap to show. Asks for
+/// Frame poll: moves the totals and the copy button's ask on. `shown` is whether there is a recap to show. Asks for
 /// frames only while something moves.
 pub fn poll(shown: bool, t: f64, tx: &mut Tx) {
     poll_nudge(shown, t, tx);
@@ -109,6 +109,8 @@ pub const CARD_W: f32 = 318.0;
 const CARD_H: f32 = CARD_W * 1.25;
 const CARD_RADIUS: f32 = 22.0;
 const BARS_H: f32 = 48.0;
+/// Width of the logo that signs the card (21 px high).
+const SIGNATURE_W: f32 = 64.0;
 
 /// Where the reactions of the pile lie, as `(left, top, size)`, the largest first.
 const SPOTS: [(f32, f32, f32); 12] = [
@@ -133,7 +135,7 @@ const DROP: [Beat; 3] = [
     Beat::new(0.4),
 ];
 
-/// Seconds after the card is first drawn before the share button first asks for attention.
+/// Seconds after the card is first drawn before the copy button first asks for attention.
 const NUDGE_FIRST_S: f64 = 1.6;
 /// Seconds between the starts of two asks; the button rests for most of it.
 const NUDGE_EVERY_S: f64 = 5.0;
@@ -178,7 +180,7 @@ fn pose(t: f64) -> (f32, f32, f32) {
     pose
 }
 
-/// Moves the share button's ask on: frames only while it moves, one timer while it rests.
+/// Moves the copy button's ask on: frames only while it moves, one timer while it rests.
 fn poll_nudge(shown: bool, t: f64, tx: &mut Tx) {
     let (jump, ring, fade) = NUDGING.with_borrow_mut(|n| {
         if !shown || !n.wanted {
@@ -243,7 +245,7 @@ fn share(dispatch: Dispatch) -> El {
             tx.haptic(Haptic::Selection);
             copy(s, tx);
         })
-        .child(icon(Icons::Share, 17.0, Color::WHITE));
+        .child(icon(Icons::Copy, 16.0, Color::WHITE));
     el().size(SHARE_PX, SHARE_PX)
         .child(el().pin(Some(0.0), Some(0.0), None, None).child(ring))
         .child(el().live_scale(&live.jump).child(button))
@@ -345,7 +347,7 @@ fn glare() -> El {
         )
 }
 
-/// The card as it lies on the window: it leans and catches the light under the pointer, carries the share button and,
+/// The card as it lies on the window: it leans and catches the light under the pointer, carries the copy button and,
 /// on a dark window, a rim to lift it off.
 fn stage(card: El, dispatch: Dispatch, still: bool) -> El {
     let t = tilt();
@@ -471,7 +473,7 @@ fn figure(value: El, caption: &str) -> El {
         .child(set(caption, Role::Tag, 13.0, card_quiet()))
 }
 
-/// The card: the share button copies it, so everything a reader needs is inside it.
+/// The card: the copy button copies it, so everything a reader needs is inside it.
 fn card(r: &Recap, count_up: bool, ending: bool, twin: bool) -> El {
     let total: u64 = r.options.iter().map(|(_, n)| n).sum();
     let strong = |t: String| set(t, Role::Title5, 23.0, Color::WHITE);
@@ -543,7 +545,12 @@ fn card(r: &Recap, count_up: bool, ending: bool, twin: bool) -> El {
                         .justify_end()
                         // Air between the figures and the signature.
                         .mt(rem(0.9))
-                        .child(set(st::RECAP_CARD_SITE, Role::Strong, 16.0, card_quiet())),
+                        .child(
+                            el().key("recap-signature")
+                                .role("img")
+                                .label(st::RECAP_CARD_SITE)
+                                .child(logo_on_dark(SIGNATURE_W)),
+                        ),
                 ),
         )
 }
@@ -608,7 +615,7 @@ pub fn view(r: &Recap, cx: &mut Cx<State>, dispatch: Dispatch, ending: bool) -> 
             3,
             ending,
         ))
-        // What the share button copies: the same card, flat and finished, drawn out of sight. A capture takes on the
+        // What the copy button copies: the same card, flat and finished, drawn out of sight. A capture takes on the
         // lean and the size of what is above an element, so the card on the window cannot be the one.
         .child(
             el().pin(Some(-4000.0), Some(0.0), None, None)

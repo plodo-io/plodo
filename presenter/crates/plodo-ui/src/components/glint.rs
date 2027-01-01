@@ -88,6 +88,87 @@ pub fn poll(t: f64, tx: &mut Tx) -> bool {
     false
 }
 
+// ---- the join card ------------------------------------------------------------------------------------
+// The same light across the floating card with the join code: wider, slower and much fainter. It is tinted blue, so that
+// it shows on the white too while the modules stay dark enough for a phone.
+
+/// Seconds between the starts of two crossings of the card, one crossing, and before the first.
+const CARD_PERIOD_S: f64 = 8.0;
+const CARD_SWEEP_S: f64 = 2.2;
+const CARD_FIRST_S: f64 = 1.5;
+const CARD_WAKE: WakeKey = WakeKey::new(3);
+
+fn card_live() -> &'static Live<[f32; 2]> {
+    static L: OnceLock<Live<[f32; 2]>> = OnceLock::new();
+    L.get_or_init(|| Live::new(CARD_PARKED))
+}
+
+const CARD_PARKED: [f32; 2] = [-4000.0, 0.0];
+/// How far the crossing has come, and the card's width, for the next poll (it is not told the size).
+static CARD_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn card_progress(t: f64) -> Option<f32> {
+    let since = t - CARD_FIRST_S;
+    if !since.is_finite() || since < 0.0 {
+        return None;
+    }
+    let phase = since % CARD_PERIOD_S;
+    (phase < CARD_SWEEP_S).then(|| {
+        let x = (phase / CARD_SWEEP_S) as f32;
+        x * x * (3.0 - 2.0 * x)
+    })
+}
+
+/// Frame poll of the card's window: as [`poll`], for the card.
+pub fn card_poll(t: f64, tx: &mut Tx) -> bool {
+    let w = f32::from_bits(CARD_W.load(Ordering::Relaxed));
+    if REDUCED.load(Ordering::Relaxed) {
+        card_live().set(CARD_PARKED);
+        tx.cancel_wake(CARD_WAKE);
+    } else if let Some(p) = card_progress(t) {
+        card_live().set([-1.5 * w + p * 3.0 * w, 0.0]);
+        tx.wake_after(std::time::Duration::ZERO);
+    } else {
+        card_live().set(CARD_PARKED);
+        let since = t - CARD_FIRST_S;
+        let next = if since < 0.0 {
+            CARD_FIRST_S
+        } else {
+            CARD_FIRST_S + ((since / CARD_PERIOD_S).floor() + 1.0) * CARD_PERIOD_S
+        };
+        tx.wake_at_key(CARD_WAKE, next);
+    }
+    false
+}
+
+/// How far the card's band leans (radians): less than the logo's, as the card is tall.
+const CARD_LEAN: f32 = 0.3;
+
+/// The band's box on a card of `w` by `h` points: the part that is seen, and the room its lean takes.
+fn card_band_size(w: f32, h: f32) -> (f32, f32) {
+    let tall = h * 1.4;
+    (w * 0.35 + CARD_LEAN.tan() * tall, tall)
+}
+
+/// The band that crosses a card of `w` by `h` points; the card clips it. Inert and hidden from assistive technology.
+#[must_use]
+pub fn card_band(w: f32, h: f32) -> El {
+    CARD_W.store(w.to_bits(), Ordering::Relaxed);
+    let (bw, bh) = card_band_size(w, h);
+    let tint = |a| Color::srgba_u8(150, 175, 255, a);
+    el().key("join-window-shine")
+        .size(bw, bh)
+        .pin(Some(0.0), Some(-0.2 * h), None, None)
+        .slant(CARD_LEAN)
+        .inert()
+        .a11y_hidden()
+        .linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0.0, tint(0)), (0.5, tint(38)), (1.0, tint(0))],
+        )
+        .live_offset(card_live())
+}
+
 /// The logo box with the glint over it: `logo` (`w` by `h` px) clipped, with the band on top, inert and hidden from
 /// assistive technology. Dark appearance gets a little more white, so the sheen shows on a dark surface too.
 pub fn over(logo: El, w: f32, h: f32) -> El {
@@ -138,6 +219,29 @@ mod tests {
             .collect();
         assert_eq!(ps.len(), 20);
         assert!(ps.windows(2).all(|w| w[1] >= w[0]) && ps[19] < 1.0);
+    }
+
+    #[test]
+    fn the_card_s_shine_is_slower_than_the_logo_s_and_rests_between() {
+        assert!(card_progress(0.0).is_none());
+        assert!(card_progress(CARD_FIRST_S + CARD_SWEEP_S * 0.5).is_some());
+        assert!(card_progress(CARD_FIRST_S + CARD_SWEEP_S + 0.1).is_none());
+        assert!(card_progress(CARD_FIRST_S + CARD_PERIOD_S + 0.1).is_some());
+    }
+
+    #[test]
+    fn the_card_s_band_is_wider_than_its_lean_at_every_size() {
+        // Rune clamps a lean to the box's width: past that the band is a hairline nobody sees.
+        for (w, h) in [
+            (220.0_f32, 270.0_f32),
+            (360.0, 440.0),
+            (720.0, 880.0),
+            (1400.0, 500.0),
+        ] {
+            let (bw, bh) = card_band_size(w, h);
+            let lean = CARD_LEAN.tan() * bh;
+            assert!(bw - lean >= 0.2 * w, "{w}x{h}: {bw} wide, leans {lean}");
+        }
     }
 
     #[test]

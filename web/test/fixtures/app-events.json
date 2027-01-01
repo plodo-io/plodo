@@ -186,7 +186,19 @@
   {
     "name": "invite_used",
     "props": {
+      "how": "link"
+    }
+  },
+  {
+    "name": "invite_used",
+    "props": {
       "how": "qr"
+    }
+  },
+  {
+    "name": "invite_used",
+    "props": {
+      "how": "screen"
     }
   },
   {

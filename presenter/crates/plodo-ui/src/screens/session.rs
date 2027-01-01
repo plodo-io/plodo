@@ -25,10 +25,9 @@ use crate::theme::{T, rem};
 
 const ICON_PX: f32 = rem(1.0);
 /// The code to scan while waiting, and the small one once the room has joined.
-const QR_BIG: f32 = 170.0;
-const QR_SMALL: f32 = 44.0;
+const QR_BIG: f32 = 160.0;
 /// A lane: its height, and the width one character of its total takes. The bars get the rest of the row.
-const LANE_H: f32 = 40.0;
+const LANE_H: f32 = 34.0;
 const DIGIT_W: f32 = 12.0;
 const BAR_GAP: f32 = 2.0;
 
@@ -108,15 +107,6 @@ fn chip(label: &str) -> El {
         )
 }
 
-fn square(i: Icons) -> El {
-    feel::filled(el().size(30.0, 30.0))
-        .items_center()
-        .justify_center()
-        .radius(T.radius.control)
-        .fill(T.colors.lightblue.color())
-        .child(icon(i, ICON_PX, T.colors.secondary.color()))
-}
-
 /// The invitation: shown until the first reaction.
 fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch) -> El {
     let mut c = col()
@@ -141,18 +131,19 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
         ))
         .child(
             el().pt(rem(0.5))
-                .child(qr_card(url, QR_BIG, 8.0).key("join-qr").matched("join-qr")),
+                .child(qr_card(url, QR_BIG, 8.0).key("join-qr")),
         )
         .child(
             row()
                 .gap(rem(0.5))
                 .pt(rem(0.75))
+                .child(show_button(s, dispatch))
                 .child(press(
-                    chip("Copy code"),
-                    "session-group-copy",
-                    format!("Copy session ID {id}"),
-                    st::SESSION_COPY_TOOLTIP,
-                    go(dispatch, Intent::CopySessionId),
+                    chip("Copy link"),
+                    "session-group-link",
+                    "Copy link to the join page".into(),
+                    st::SESSION_LINK_TOOLTIP,
+                    go(dispatch, Intent::CopyJoinLink),
                 ))
                 .child(press(
                     chip("Copy QR"),
@@ -160,13 +151,6 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
                     "Copy QR code for the join page".into(),
                     st::SESSION_QR_TOOLTIP,
                     go(dispatch, Intent::CopyJoinQr),
-                ))
-                .child(press(
-                    chip("Open page"),
-                    "session-group-open",
-                    "Open session in browser".into(),
-                    st::SESSION_OPEN_TOOLTIP,
-                    go(dispatch, Intent::OpenJoinPage),
                 )),
         );
     let mut picks = row().gap(rem(0.75)).pt(rem(0.5));
@@ -184,6 +168,22 @@ fn invitation(s: &State, id: &str, url: &str, ids: &[String], dispatch: Dispatch
         c = c.child(el().pt(rem(1.0)).child(missing(dispatch)));
     }
     c
+}
+
+/// Puts the join code on screen, or takes it away.
+fn show_button(s: &State, dispatch: Dispatch) -> El {
+    let (label, help) = if s.join_window {
+        (st::JOIN_HIDE, st::JOIN_HIDE_TOOLTIP)
+    } else {
+        (st::JOIN_SHOW, st::JOIN_SHOW_TOOLTIP)
+    };
+    press(
+        chip(label),
+        "join-show",
+        label.into(),
+        help,
+        go(dispatch, Intent::ToggleJoinWindow),
+    )
 }
 
 /// The warning after a gap in the stream; a press puts it away.
@@ -204,7 +204,7 @@ fn missing(dispatch: Dispatch) -> El {
 }
 
 /// The code, small, once the room has joined.
-fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
+fn strip(s: &State, id: &str, dispatch: Dispatch) -> El {
     card("session-strip").child(
         row()
             .w_full()
@@ -229,31 +229,102 @@ fn strip(s: &State, id: &str, url: &str, dispatch: Dispatch) -> El {
                 go(dispatch, Intent::CopySessionId),
             ))
             .child(el().grow(1.0))
-            .child(press(
-                square(Icons::Copy),
-                "session-group-copy",
-                format!("Copy session ID {id}"),
-                st::SESSION_COPY_TOOLTIP,
-                go(dispatch, Intent::CopySessionId),
-            ))
-            .child(press(
-                square(Icons::ExternalLinkAlt),
-                "session-group-open",
-                "Open session in browser".into(),
-                st::SESSION_OPEN_TOOLTIP,
-                go(dispatch, Intent::OpenJoinPage),
-            ))
-            .child(press(
-                feel::filled(el()).radius(6.0).child(
-                    qr_card(url, QR_SMALL, 3.0)
-                        .key("join-qr")
-                        .matched("join-qr"),
-                ),
-                "session-group-qr",
-                "Copy QR code for the join page".into(),
-                st::SESSION_QR_TOOLTIP,
-                go(dispatch, Intent::CopyJoinQr),
-            )),
+            .child(copy_pill(dispatch))
+            .child(screen_button(s, dispatch)),
+    )
+}
+
+/// The live row's one copy button with two presses in it: the link, and the picture of the code.
+fn copy_pill(dispatch: Dispatch) -> El {
+    let half = |word: &str| {
+        feel::quiet(row())
+            .items_center()
+            .gap(rem(0.4))
+            .px(rem(0.6))
+            .py(rem(0.35))
+            .radius(T.radius.control)
+            .child(
+                text(word.to_string())
+                    .font(fonts::style(Role::Strong))
+                    .color(T.colors.secondary.color())
+                    .nowrap()
+                    .a11y_hidden(),
+            )
+    };
+    let mark = icon(Icons::Copy, ICON_PX, T.colors.secondary.color());
+    let link = text("Link".to_string())
+        .font(fonts::style(Role::Strong))
+        .color(T.colors.secondary.color())
+        .nowrap()
+        .a11y_hidden();
+    row()
+        .key("session-copy")
+        .items_center()
+        .radius(T.radius.control)
+        .fill(T.colors.lightblue.color())
+        .child(press(
+            feel::quiet(row())
+                .items_center()
+                .gap(rem(0.4))
+                .px(rem(0.6))
+                .py(rem(0.35))
+                .radius(T.radius.control)
+                .child(mark)
+                .child(link),
+            "session-group-link",
+            "Copy link to the join page".into(),
+            st::SESSION_LINK_TOOLTIP,
+            go(dispatch, Intent::CopyJoinLink),
+        ))
+        .child(el().size(1.0, 18.0).fill(T.colors.bg.color()))
+        .child(press(
+            half("QR"),
+            "session-group-qr",
+            "Copy QR code for the join page".into(),
+            st::SESSION_QR_TOOLTIP,
+            go(dispatch, Intent::CopyJoinQr),
+        ))
+}
+
+/// The live row's switch for the code on screen: filled while it is there.
+fn screen_button(s: &State, dispatch: Dispatch) -> El {
+    let (word, name, help, fill, ink) = if s.join_window {
+        (
+            st::JOIN_HIDE_SHORT,
+            st::JOIN_HIDE,
+            st::JOIN_HIDE_TOOLTIP,
+            T.colors.secondary,
+            T.colors.bg,
+        )
+    } else {
+        (
+            st::JOIN_SHOW_SHORT,
+            st::JOIN_SHOW,
+            st::JOIN_SHOW_TOOLTIP,
+            T.colors.lightblue,
+            T.colors.secondary,
+        )
+    };
+    press(
+        feel::filled(row())
+            .items_center()
+            .gap(rem(0.4))
+            .px(rem(0.75))
+            .py(rem(0.35))
+            .radius(T.radius.control)
+            .fill(fill.color())
+            .child(icon(Icons::Qrcode, ICON_PX, ink.color()))
+            .child(
+                text(word.to_string())
+                    .font(fonts::style(Role::Strong))
+                    .color(ink.color())
+                    .nowrap()
+                    .a11y_hidden(),
+            ),
+        "join-show",
+        name.into(),
+        help,
+        go(dispatch, Intent::ToggleJoinWindow),
     )
 }
 
@@ -265,7 +336,34 @@ fn hero(s: &State) -> El {
     } else {
         st::SESSION_PACE
     };
-    let mut c = col()
+    let compared = before.filter(|&b| b > 0 && b != last);
+    let up = compared.is_some_and(|b| last > b);
+    let line = compared.map_or_else(
+        // Nothing to compare: the place stays, so that the words above do not move.
+        || " ".to_string(),
+        |b| {
+            format!(
+                "{} {} than the minute before",
+                format_count(last.abs_diff(b)),
+                if up { "more" } else { "fewer" }
+            )
+        },
+    );
+    let trend = text(line)
+        .key("session-trend")
+        .font(fonts::style(Role::Strong))
+        .color(if up {
+            T.colors.good_text.color()
+        } else {
+            T.colors.muted.color()
+        })
+        .nowrap();
+    let trend = if compared.is_some() {
+        trend
+    } else {
+        trend.a11y_hidden()
+    };
+    col()
         .key("session-pace")
         .w_full()
         .px(rem(0.25))
@@ -285,28 +383,8 @@ fn hero(s: &State) -> El {
                             .nowrap()
                     },
                 ))
-                .child(muted(words, Role::Body)),
-        );
-    if let Some(before) = before.filter(|&b| b > 0 && b != last) {
-        let up = last > before;
-        let line = format!(
-            "{} {} than the minute before",
-            format_count(last.abs_diff(before)),
-            if up { "more" } else { "fewer" }
-        );
-        c = c.child(
-            text(line)
-                .key("session-trend")
-                .font(fonts::style(Role::Strong))
-                .color(if up {
-                    T.colors.good_text.color()
-                } else {
-                    T.colors.muted.color()
-                })
-                .nowrap(),
-        );
-    }
-    c
+                .child(col().child(muted(words, Role::Body)).child(trend)),
+        )
 }
 
 /// The bars of one lane, all lanes on one scale; the tallest of this lane stands out.
@@ -513,10 +591,11 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
         );
         // As the first reaction comes, the room arrives under the strip.
         c = c
-            .child(strip(s, &session.id, &url, dispatch))
+            .child(strip(s, &session.id, dispatch))
             .child(part(hero(s), 0, first))
             .child(part(lanes, 1, first));
-        if let Some(m) = t.moment(None) {
+        // Under an alert its place is needed: ending the session stays in view.
+        if let Some(m) = t.moment(None).filter(|_| s.alert().is_none()) {
             let emoji_id = ids.get(m.option).cloned().unwrap_or_default();
             c = c.child(
                 row()
@@ -525,12 +604,16 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
                     .items_center()
                     .gap(rem(0.75))
                     .px(rem(0.9))
-                    .py(rem(0.6))
+                    .py(rem(0.4))
                     .radius(T.radius.card)
                     .fill(T.colors.lightblue.color())
                     .child(picture(&emoji_id, 28.0))
                     .child(
-                        col()
+                        row()
+                            .grow(1.0)
+                            .flex_wrap()
+                            .items_center()
+                            .gaps(0.0, rem(0.5))
                             .child(
                                 text(st::SESSION_MOMENT)
                                     .font(fonts::style(Role::Strong))
@@ -539,7 +622,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, dispatch: Dispatch, first: bool) -> E
                             )
                             .child(muted(
                                 format!(
-                                    "{} into the talk · {} reactions in 30 s",
+                                    "{} into the talk · {} in 30 s",
                                     clock(m.at),
                                     format_count(m.count.into())
                                 ),

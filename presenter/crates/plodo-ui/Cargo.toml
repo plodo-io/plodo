@@ -11,6 +11,7 @@ publish.workspace = true
 plodo-core.workspace = true
 qrcode = { version = "0.15", default-features = false }
 rune.workspace = true
+tiny-skia = "0.12"
 
 [lints]
 workspace = true

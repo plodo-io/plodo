@@ -88,7 +88,7 @@ Machines: Win 11 100 % / Win 11 150 % / Win 11 2 monitors / Win 10 / mac AS buil
 
 ## Install and update
 
-- **M-27 Update:** update from version N−1 to N with *Check for updates* in the tray menu; try once during a session. Pass: version N runs after the update; during a session it is refused with a message.
+- **M-27 Update:** update from version N−1 to N with *Update* in the window's update line; try once during a session. Pass: the percentage rises, one copy of the app runs afterwards and it is version N; during a session no line shows.
 - **M-28 Uninstall:** uninstall the app. Pass: no tray icon remains.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |
@@ -114,23 +114,25 @@ Notes for any fail or n/a cell: write the check ID, the machine and the reason h
 
 ## Sharing, layout and window
 
-- **M-33 Copy:** use *Copy code* and *Copy QR*, and paste into a slide. Pass: the code and a readable QR picture are pasted.
-- **M-34 Recap:** after a talk, move the pointer over the card, press its share button and paste into a slide and an image editor. Pass: a flat 1080 × 1350 picture with transparent rounded corners, matching the card; *Picture copied* is shown.
+- **M-33 Copy:** use *Copy link*, *Copy QR* and a press on the session code; paste into a slide and a chat. Pass: the link, a readable QR picture and the code are pasted.
+- **M-34 Recap:** after a talk, move the pointer over the card, press its copy button and paste into a slide and an image editor. Pass: a flat 1080 × 1350 picture with transparent rounded corners, matching the card; *Picture copied* is shown.
 - **M-35 Layouts:** in Settings try each reaction layout, with *Edge glow* off and on. Pass: reactions stay in the chosen band and leave the slide readable; the choice survives a restart.
 - **M-36 Screen names:** with an external display, open the screen list. Pass: each screen has its name, the primary first.
 - **M-37 Stay on top (macOS only):** pin the window over a full-screen slideshow, then unpin. Pass: the window stays visible under the overlay; unpinned it behaves as before.
 - **M-38 Dock icon (macOS only):** open the window, close it, start and end a session. Pass: the Dock icon shows while the window is open (not pinned) or a session runs, and not otherwise.
 - **M-39 Reactions on screen:** with a flood (the stub at 50 a second), choose each of *Calm*, *Lively* and *Full* on the session screen, by mouse and by arrow keys. Pass: fewer emoji at *Calm*, everything as before at *Full*, the slides do not stutter, and the choice survives a restart.
+- **M-40 Code on screen:** start a slideshow full screen, press *Show on screen*; drag, resize, close and open the card again, and scan it from across the room with a phone, during a reflection too. Pass: it stays above the slides, opens again where it was, never takes the focus from the slideshow, and scans.
 
 | ID | Check | Win 11 100 % | Win 11 150 % | Win 11 2 monitors | Win 10 | mac AS built-in | mac AS external |
 |---|---|---|---|---|---|---|---|
-| M-33 | Copy code and QR | | | | | | |
+| M-33 | Copy link, QR and code | | | | | | |
 | M-34 | Recap and its picture | | | | | | |
 | M-35 | Layouts and edge glow | | | | | | |
 | M-36 | Screen names | | | | | | |
 | M-37 | Stay on top | n/a | n/a | n/a | n/a | | |
 | M-38 | Dock icon | n/a | n/a | n/a | n/a | | |
 | M-39 | Reactions on screen | | | | | | |
+| M-40 | Code on screen | | | | | | |
 
 ## Linux (informational)
 

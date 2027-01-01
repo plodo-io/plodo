@@ -30,12 +30,15 @@ appearance the same drawing with the word in white and the ".io" in white at 60 
 
 ## How the app updates
 
-- **Menu**: the tray menu's *Check for updates* runs a check by hand. A silent check also runs once, 30 seconds after the app starts.
+- **Menu**: the tray menu's *Check for updates* runs a check by hand. A silent check also runs 30 seconds after the app starts and every six hours from then.
 - **The check**: the app reads `https://github.com/plodo-io/plodo/releases/latest/download/latest.json`, verifies every signature against
   the public key compiled into the app (`PUBLIC_KEY_HEX` in `crates/plodo-app/src/update.rs`), refuses a sequence number lower than
-  the last one it saw, and compares versions. A newer version is offered; the user picks *download*, then *restart*. The new version
+  the last one it saw, and compares versions. A newer version is offered in the window (and as a dot on the tray icon), with no dialog. One
+  press of *Update* downloads it and restarts the app in place; if a session has started meanwhile, *Restart* is offered after it. The new version
   is downloaded by the app itself, checked against the manifest's hash and signature and installed by Rune's updater (macOS: the
   `.app` is replaced; Windows: the installer's product entry is updated). A session that is running blocks the install until it ends.
+- **The staged app is run once** before it is installed, and must answer and end: `--stage-warm` on macOS, `--version` on Windows and
+  Linux (`crates/plodo-app/src/early.rs`). A release that does not answer starts a second app during the install.
 - **Fallback**: a build without a key, or an OS without an update backend (Linux), asks `GET /v1/app/latest` and opens the download
   page for the newer installer. It never installs anything unsigned. That list is not signed, so it is asked **only** then: a signed check
   that fails (network, missing manifest, bad signature, older sequence) is shown as a failure and offers nothing. Download pages are opened
@@ -272,7 +275,7 @@ cd /tmp/upd/a && unzip plodo-macos-aarch64.app.zip
 PLODO_UPDATE_FEED=http://127.0.0.1:8099/latest.json PLODO_UPDATE_PUBKEY=<public hex> plodo.app/Contents/MacOS/plodo
 ```
 
-Click *Check for updates* in the tray menu. `~/.local/share/plodo-presenter/logs/plodo.log` (Windows: `%LOCALAPPDATA%\plodo-presenter`)
+Click *Update* in the window when the line appears, about 30 seconds after the start. `~/.local/share/plodo-presenter/logs/plodo.log` (Windows: `%LOCALAPPDATA%\plodo-presenter`)
 and `updater-store.json` show what happened: after a verified check the store holds the manifest's sequence.
 
 ## macOS: Developer ID and notarization
@@ -401,6 +404,6 @@ You need an Azure subscription of thinkability ApS and the Azure CLI.
    look at *Properties, Digital Signatures* of the setup, then run it on a PC with Smart App Control on. After that, release as
    usual.
 
-Until the variables are set, releases are unsigned, and the run's summary says so. A dry run then rehearses the same
-steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
+The variables are set, so releases are signed. Without them (a fork, say) they are not, the run's summary says so, and a dry run
+rehearses the same steps with a throwaway self-signed certificate (artifact `rehearsal-windows-x64`): it checks the order of the steps, the
 receipt, and that the signed setup installs a signed `plodo.exe`. It says nothing about Azure.

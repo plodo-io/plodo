@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use plodo_core::app::placement::{Os, window_origin};
+use plodo_core::app::placement::{Os, fit, window_origin};
 use plodo_core::app::{DisplayInfo, Intent, State};
 use rune::{
     App, AppHandle, AppSpec, CloseResponse, Display, Tray, TrayEvent, TraySpec, Tx, WakeKey,
@@ -20,7 +20,7 @@ use rune_update::apply::{ApplyHostConfig, run_if_asked_with};
 
 use crate::effects::dispatch;
 use crate::tray::{self, Presence, ToggleAction, ToggleInput, UpdateMenuState};
-use crate::{log, scenes, view};
+use crate::{early, log, scenes, view};
 
 /// Single-instance name and update application id.
 pub(crate) const APP_ID: &str = "io.plodo.presenter";
@@ -28,18 +28,16 @@ pub(crate) const APP_ID: &str = "io.plodo.presenter";
 pub(crate) const DATA_FOLDER: &str = "plodo-presenter";
 /// The tray icon. A placeholder disc made for this task: the brand folder holds only SVG.
 const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/tray.png");
+/// The same with a dot: a newer version waits.
+#[cfg(feature = "self-update")]
+const TRAY_UPDATE_ICON_PNG: &[u8] = include_bytes!("../assets/tray-update.png");
 /// Height of the macOS title bar band.
 #[cfg(target_os = "macos")]
 const TITLEBAR_HEIGHT: f32 = 28.0;
 
-/// Content size in logical points: 382x674 inside the OS frame on Windows and Linux; on macOS the plan's 400x715 (plan 4.2)
-/// at `view::UI_ZOOM` (13/14.667, D39), rounded: 354x634. The OS display scale is applied by Rune on top.
-pub const CONTENT: (f32, f32) = if cfg!(target_os = "macos") {
-    (354.0, 634.0)
-} else {
-    (382.0, 674.0)
-};
-const OS: Os = if cfg!(target_os = "macos") {
+/// Content size in logical points, inside the OS frame on Windows and Linux (`view::sizing`).
+pub const CONTENT: (f32, f32) = crate::view::sizing(OS).0;
+pub(crate) const OS: Os = if cfg!(target_os = "macos") {
     Os::MacOs
 } else if cfg!(target_os = "windows") {
     Os::Windows
@@ -94,6 +92,38 @@ pub fn set_tray_menu(items: &[tray::MenuItem]) {
     if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
         tray.set_menu(tray::to_rune(items));
     }
+}
+
+/// Marks the tray icon while a newer version waits. Does nothing before the tray exists and in a headless run.
+#[cfg(feature = "self-update")]
+pub fn set_tray_update_icon(waiting: bool) {
+    let Some(slot) = TRAY.get() else { return };
+    let icon = if waiting {
+        crate::tray::update_icon(TRAY_UPDATE_ICON_PNG)
+    } else {
+        crate::tray::icon(TRAY_ICON_PNG)
+    };
+    if let Some(tray) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && let Err(err) = icon.and_then(|icon| tray.set_icon(icon))
+    {
+        log::warn(&format!("could not change the tray icon: {err}"));
+    }
+}
+
+/// Opens the window by the primary display's work area, as a tray click does. From the UI thread.
+#[cfg(feature = "self-update")]
+pub(crate) fn show_window() {
+    let Some(app) = APP.get() else { return };
+    let handle = app.clone();
+    app.update(move |_, _| {
+        window_shown(true);
+        open_at(&handle, None, None);
+    });
+}
+
+/// The running app, once `run` has built it.
+pub(crate) fn handle() -> Option<&'static AppHandle<State>> {
+    APP.get()
 }
 
 /// Writes what is pending, then stops the net thread, once per quit: both run the first time only.
@@ -343,8 +373,7 @@ pub(crate) fn show_tour_window() {
     // `displays()` answers on the UI thread only, so the placement is computed there.
     app.update(move |_, _| {
         window_shown(true);
-        handle.set_position(origin_for(None));
-        handle.open();
+        open_at(&handle, None, None);
     });
     let handle = app.clone();
     let started = rune::task::spawn("plodo-tour", move || {
@@ -416,20 +445,30 @@ pub fn build_app() -> App<State> {
     app
 }
 
-/// Window origin for a tray click: next to the icon, or centred in the primary work area.
-fn origin_for(anchor: Option<[i32; 4]>) -> (i32, i32) {
+/// Window origin for a tray click, next to the icon or centred in the primary work area, and the content size that fits
+/// there: on a screen too short for the window, it and everything in it are drawn smaller.
+fn placement_for(anchor: Option<[i32; 4]>) -> ((i32, i32), (f32, f32)) {
     let displays = rune::displays();
     let primary = displays.iter().find(|d| d.primary).or(displays.first());
     let (work, scale) = primary.map_or(([0, 0, 1920, 1080], 1.0), |d| {
         let ((x, y), (w, h)) = d.work_area();
         ([x, y, w as i32, h as i32], d.scale)
     });
+    let (origin, k) = place_in(anchor, work, scale);
+    crate::view::set_fit(k);
+    (origin, (CONTENT.0 * k, CONTENT.1 * k))
+}
+
+/// The arithmetic of `placement_for`: the window's origin in desktop pixels, and how large it is drawn on a screen with
+/// this work area and scale.
+fn place_in(anchor: Option<[i32; 4]>, work: [i32; 4], scale: f64) -> ((i32, i32), f32) {
+    let k = fit(CONTENT.1, work[3].try_into().unwrap_or(0), scale);
     // OPEN: the size is the content size in physical pixels; the OS frame is not added.
     let size = (
-        (f64::from(CONTENT.0) * scale).round() as u32,
-        (f64::from(CONTENT.1) * scale).round() as u32,
+        (f64::from(CONTENT.0 * k) * scale).round() as u32,
+        (f64::from(CONTENT.1 * k) * scale).round() as u32,
     );
-    window_origin(OS, anchor, size, work)
+    (window_origin(OS, anchor, size, work), k)
 }
 
 /// Shows the window next to the tray icon, or hides it when it shows.
@@ -460,14 +499,22 @@ fn toggle_window(
             // `displays()` answers on the UI thread only, so the placement is computed there.
             app.update(move |_, _| {
                 window_shown(true);
-                handle.set_position(origin_for(anchor));
-                match token {
-                    Some(token) => handle.activate(token),
-                    None => handle.open(),
-                }
+                open_at(&handle, anchor, token);
             });
         }
     }
+}
+
+/// Places the window and opens it. Call it on the UI thread.
+fn open_at(app: &AppHandle<State>, anchor: Option<[i32; 4]>, token: Option<String>) {
+    let (origin, content) = placement_for(anchor);
+    app.set_position(origin);
+    match token {
+        Some(token) => app.activate(token),
+        None => app.open(),
+    }
+    // Once the window is there: on the first opening it is only made now.
+    app.update(move |_, tx| tx.resize_window(content));
 }
 
 /// The tray menu before anything is known.
@@ -569,8 +616,15 @@ fn run_self_update_entry() {
 
 /// Runs the app: the entry point of the `plodo` binary.
 pub fn run() {
-    log::init_early();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 0. The updater's questions to a new download end here, before the log and everything else (see `early`).
+    rune::handoff::stage_warm_macos_if_asked(None);
+    if let Some(banner) = early::version_banner(&args, env!("CARGO_PKG_VERSION")) {
+        // Ignored: a closed pipe is not an error here.
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), format!("{banner}\n").as_bytes());
+        return;
+    }
+    log::init_early();
     // 1. One entry call for the installer/uninstaller and the updater apply/supervisor (R5-2).
     #[cfg(feature = "self-update")]
     run_self_update_entry();
@@ -636,6 +690,16 @@ mod tests {
 
     use plodo_core::machine::Event;
     use rune::Env;
+
+    #[test]
+    fn app_a_short_screen_gets_a_smaller_window_inside_it() {
+        // Room enough: the usual size.
+        assert_eq!(super::place_in(None, [0, 0, 1920, 1032], 1.0).1, 1.0);
+        // 1080p less the taskbar at 200 %: drawn smaller, and wholly inside the work area.
+        let ((_, y), k) = super::place_in(None, [0, 0, 1920, 1032], 2.0);
+        let height = (f64::from(super::CONTENT.1 * k) * 2.0).round() as i32;
+        assert!(k < 1.0 && y >= 0 && y + height <= 1032, "{k} {y}");
+    }
 
     #[test]
     fn only_the_mac_store_build_leaves_out_the_support_link() {

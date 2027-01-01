@@ -5,7 +5,9 @@
 pub mod app;
 #[cfg(feature = "self-update")]
 mod dialog;
+pub mod early;
 pub mod effects;
+mod join_window;
 pub mod log;
 pub mod net;
 pub mod overlay_wire;

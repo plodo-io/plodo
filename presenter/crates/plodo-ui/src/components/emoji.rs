@@ -7,13 +7,14 @@ use rune::tok::TextStyle;
 use rune::{El, Image, ImageCache, Pixels, el, text};
 
 /// Emoji the screens draw that are no reactions: nobody can pick them.
-const EXTRA: [&str; 6] = [
+const EXTRA: [&str; 7] = [
     "\u{1F64C}",
     "\u{1F4CA}",
     "\u{1F3B2}",
     "\u{1F512}",
     "\u{1F4CB}",
     "\u{1F615}",
+    "\u{1F381}",
 ];
 
 /// The bitmaps (144 px): the palette in `PALETTE` order, then `EXTRA`.
@@ -32,6 +33,7 @@ static PNGS: [&[u8]; PALETTE.len() + EXTRA.len()] = [
     include_bytes!("../../../../assets/twemoji/png144/1f512.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f4cb.png"),
     include_bytes!("../../../../assets/twemoji/png144/1f615.png"),
+    include_bytes!("../../../../assets/twemoji/png144/1f381.png"),
 ];
 
 /// Decoded bitmaps, made once. The `ImageCache` is kept alive next to the images it decoded.

@@ -39,6 +39,22 @@ pub fn window_origin(
     (clamp(x, wx, ww - w), clamp(y, wy, wh - h))
 }
 
+/// Room for the OS frame (a Windows title bar is 31 points) around the content.
+const FRAME: f32 = 40.0;
+/// Below this the text gets too small to read; the content scrolls instead.
+const SMALLEST: f32 = 0.7;
+
+/// How large the window and everything in it is drawn, from 1 down: less than 1 where the display, in points, is too
+/// short for `content` points and the frame around them. `work_height` is the work area in desktop pixels.
+#[must_use]
+pub fn fit(content: f32, work_height: u32, scale: f64) -> f32 {
+    if !(scale.is_finite() && scale > 0.0) {
+        return 1.0;
+    }
+    let room = (f64::from(work_height) / scale) as f32 - FRAME;
+    (room / content).clamp(SMALLEST, 1.0)
+}
+
 /// `v` limited to `[lo, lo + room]`, `lo` when `room` is negative.
 fn clamp(v: i64, lo: i64, room: i64) -> i32 {
     let hi = lo + room.max(0);
@@ -52,6 +68,18 @@ mod tests {
 
     const AREA: [i32; 4] = [0, 0, 1920, 1040];
     const WIN: (u32, u32) = (400, 715);
+
+    #[test]
+    fn a_window_taller_than_the_screen_is_drawn_smaller() {
+        // 1080p less the taskbar at 100 %: room to spare.
+        assert_eq!(fit(634.0, 1032, 1.0), 1.0);
+        // The same screen at 200 %: 516 points.
+        let k = fit(634.0, 1032, 2.0);
+        assert!(634.0 * k <= 516.0 - 31.0 && k >= 0.7, "{k}");
+        // Never unreadably small, and a nonsense scale changes nothing.
+        assert_eq!(fit(634.0, 400, 2.0), 0.7);
+        assert_eq!(fit(634.0, 1032, 0.0), 1.0);
+    }
 
     #[test]
     fn placement_rules() {

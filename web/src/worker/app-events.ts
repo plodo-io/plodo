@@ -45,7 +45,7 @@ const EVENTS = new Map<unknown, Map<string, Check>>(
       name: (v) => (SETTINGS.has(v) ? v : undefined),
       value: (v, props) => SETTINGS.get(props.name)?.(v, props),
     },
-    invite_used: { how: oneOf("code", "qr", "page") },
+    invite_used: { how: oneOf("code", "link", "qr", "screen", "page") },
     recap_copied: {},
     failed: {
       what: oneOf("create", "stream", "end", "update_check", "update_download", "update_restart"),

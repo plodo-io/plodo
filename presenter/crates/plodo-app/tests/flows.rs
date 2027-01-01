@@ -300,8 +300,14 @@ fn flow_session_with_fake_net() {
         "{}",
         count_label(&rt, 1)
     );
-    // Copy and open ask the runtime for the clipboard and the join URL.
-    rt.click("session-group-copy");
+    // The link and the code copy themselves.
+    rt.click("session-group-link");
+    let site = plodo_api::config::Endpoints::from_env().unwrap().site();
+    assert_eq!(
+        rt.take_copy_request().as_deref(),
+        Some(format!("{site}/start/ZIT-JH7").as_str())
+    );
+    rt.click("session-group-id");
     assert_eq!(rt.take_copy_request().as_deref(), Some("ZIT-JH7"));
     // The QR code goes to the clipboard as a picture of the join link; the test takes it from the thread's sink.
     let pictures = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -313,10 +319,6 @@ fn flow_session_with_fake_net() {
     plodo_app::qr::set_sink(None);
     assert_eq!(pictures.borrow().len(), 1, "one click, one picture");
     assert!(rt.take_copy_request().is_none(), "no text copied");
-    rt.click("session-group-open");
-    // The join link opens the site of the backend this build talks to (QA for a debug build).
-    let site = plodo_api::config::Endpoints::from_env().unwrap().site();
-    assert_eq!(rt.take_url_requests(), [format!("{site}/start/ZIT-JH7")]);
     // The celebration is on from the start. The switch: Hide, then Show, each with a save.
     let saves = |f: &Fakes| {
         f.saving

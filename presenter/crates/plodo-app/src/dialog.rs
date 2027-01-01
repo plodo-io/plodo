@@ -27,19 +27,6 @@ pub fn alert(error: bool, text: &str) {
     );
 }
 
-/// A box with two buttons: true when `primary` was chosen.
-#[must_use]
-pub fn confirm(title: &str, message: &str, primary: &str, cancel: &str) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        mac::show(title, message, primary, cancel)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        rune_update::dialog::confirm(title, message, primary, cancel)
-    }
-}
-
 #[cfg(target_os = "macos")]
 mod mac {
     use std::path::{Path, PathBuf};

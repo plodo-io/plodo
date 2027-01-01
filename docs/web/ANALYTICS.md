@@ -60,10 +60,10 @@ distinct id is `install`, a random installation ID, no person profile is made, a
 | `tour_done` | Where do people leave the guide? | `leave_tour` (held until the answer) | `left` (`finished`, `skipped`), `page` (`welcome`, `what`, `how`, `where`, `support`) |
 | `overlay_checked` | Where does the overlay not work? | `OverlayReported` | `click_through`, `on_top`, `placement` |
 | `setting_changed` | Which layouts and options are used? | `SetLayout`, `SetGlow`, `SetDensity`, `SetCelebrate`, `SetPinned`, `ChooseDisplay` | `name`, `value` (display: `changed`, no name) |
-| `invite_used` | How do presenters invite? | `CopySessionId`, `CopyJoinQr`, `OpenJoinPage` | `how` (`code`, `qr`, `page`) |
+| `invite_used` | How do presenters invite? | `CopySessionId`, `CopyJoinLink`, `CopyJoinQr`, `ToggleJoinWindow` (opening) | `how` (`code`, `link`, `qr`, `screen`; `page` from releases up to 2.0.x that could open the join page) |
 | `recap_copied` | Is the recap worth it? | `Copied(RecapPicture)`: the card is on the clipboard | |
 | `failed` | What breaks for people? | `CreateFailed`, `StreamEnded`, `EndFailed`, update failures | `what` (`create`, `stream`, `end`, `update_check`, `update_download`, `update_restart`), `status` (create and end only); `stream` once if it never opens, then once per lost connection, not per retry |
-| `update_answered` | Do people take updates? | `InstallAnswer`, `RestartAnswer` (direct builds) | `step`, `accept` |
+| `update_answered` | Do people take updates? | `InstallAnswer` (*Update*, or the line put away), `RestartAnswer` (only a restart offered after a session) (direct builds) | `step`, `accept` |
 | `link_opened` | Interest in support, issues, source | a link in Settings, the setup footer or the tour | `link` (`support`, `issue`, `source`, `licences`, `site`, `terms`, `privacy`) |
 
 With a yes, `session_created` carries the same ID as `install`; no other session event does, and the session object does not

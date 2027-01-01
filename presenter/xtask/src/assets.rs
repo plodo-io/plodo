@@ -52,9 +52,9 @@ const TEMPLATE_SIZES: [(u32, &str, &str, &str); 2] = [
     ),
 ];
 /// The emoji that get a PNG: the palette of eight, then those the app's own screens use.
-const EMOJI: [&str; 14] = [
+const EMOJI: [&str; 15] = [
     "1f44d", "2764", "1f44f", "1f389", "1f602", "1f92f", "1f914", "1f44e", "1f64c", "1f4ca",
-    "1f3b2", "1f512", "1f4cb", "1f615",
+    "1f3b2", "1f512", "1f4cb", "1f615", "1f381",
 ];
 
 /// One line of the manifest.
