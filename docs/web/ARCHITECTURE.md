@@ -93,7 +93,7 @@ The audience's screen does not wait. What fixes itself quickly is silent; what l
 
 ## Usage analytics
 
-What is recorded, why, and how to stop it: `ANALYTICS.md`. Events go to **PostHog Cloud EU**. Without the `POSTHOG_TOKEN` secret
+What is recorded and why: `ANALYTICS.md`. Events go to **PostHog Cloud EU**. Without the `POSTHOG_TOKEN` secret
 nothing is sent. Sending runs after the response and never changes it.
 
 - **`plodo-web`** builds the events (`src/worker/{analytics,request-context,site-events,session-analytics,app-events}.ts`). Site events are sent

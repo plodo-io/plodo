@@ -13,3 +13,6 @@ target/
 # coverage output
 web/coverage/
 coverage-reports/
+
+# the owner's private notes; never commit
+.private/

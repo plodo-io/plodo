@@ -33,8 +33,8 @@ out="$(
     "the app's screens or words changed: store screenshots, site pictures, explainer video (presenter/packaging/store-screenshots, web/design)"
   remind "$screens" '^web/src/client/(components|views)/' \
     "the site may describe what changed: web/src/client/components/Faq.vue, views/Start.vue, views/PrivacyPolicy.vue"
-  remind "$screens" '^docs/presenter/(STORE-LISTING|manual-test-matrix)\.md$' \
-    "docs/presenter/STORE-LISTING.md (text and review notes) and manual-test-matrix.md"
+  remind "$screens" '^docs/presenter/manual-test-matrix\.md$' \
+    "docs/presenter/manual-test-matrix.md, and the private store listing text"
   remind "$app/plodo-core/src/persist\.rs$" "$app/plodo-app/src/persist\.rs$" \
     "preferences changed in the core only: the app's saver and its key lists (plodo-app/src/persist.rs)"
   remind "$app/plodo-core/src/app/telemetry\.rs$" '^web/src/worker/app-events\.ts$' \

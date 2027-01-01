@@ -1,6 +1,6 @@
 # plodo: usage analytics
 
-What the server records, why, and how to stop it. The events go to **PostHog Cloud EU** (Germany), kept one year (change the privacy policy before keeping them longer). Without the
+What the server records, and why. The events go to **PostHog Cloud EU** (Germany), kept one year (change the privacy policy before keeping them longer). Without the
 `POSTHOG_TOKEN` secret nothing is sent.
 
 The aim is to follow whether plodo is succeeding in one place: product use, business events and website traffic. Every event is
@@ -8,8 +8,7 @@ kept with its own time; totals are queries over events. Legislation is the only 
 as possible without consent, more only with it.
 
 ## What needs consent
-- **Server, without consent:** recorded from requests the server answers anyway (legitimate interest, GDPR article 6(1)(f); see
-  below). No header, cookie or storage is added in the app or the site for it.
+- **Server, without consent:** recorded from requests the server answers anyway (legitimate interest, GDPR article 6(1)(f)). No header, cookie or storage is added in the app or the site for it.
 - **Public figures,** about no one: GitHub's download totals and Cloudflare's counts.
 - **Consent:** anything the app sends or stores for statistics (ePrivacy article 5(3)). The app sends nothing without a yes: see
   "App events".
@@ -71,23 +70,6 @@ store it. The session's later events share its analytics id, so joins and reacti
 sharing is switched off during the session; the question in the app and the privacy policy say so. A session started after
 switching off carries no ID. Anyone can post to the address, so the figures can hold made-up events (`SECURITY.md`).
 
-### Deleting on request
-The privacy policy promises this to anyone who writes with the installation ID from Settings. **The steps follow PostHog's documentation**
-([Data deletion](https://posthog.com/docs/privacy/data-deletion)). The events have no person profile, so deleting a
-person does not reach them. An organisation admin or owner makes a request with a query for the events:
-
-1. Check that the ID is a UUID, and ask the person to switch sharing off first: a request takes only the events that exist when it
-   is processed.
-2. In PostHog: *Settings, Project, Danger zone, Deletion requests, New deletion request*. The query returns one column of uuids. It
-   must cover both places the ID can be: the distinct id (app events) and the `install` property (`session_created`).
-   ```sql
-   SELECT uuid FROM events WHERE distinct_id = '<id>' OR properties.install = '<id>'
-   ```
-3. Run it, compare the number of matches with what you expect, and submit. It cannot be undone.
-4. PostHog reviews the request and deletes in a weekly batch, usually at the weekend. Backups keep the events about two weeks more.
-
-The other events of those sessions (joins, reactions, start and end) stay: with that `session_created` gone, nothing ties them to the installation.
-
 ## Never sent
 A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). Never a name (display names included), log text,
 an error message or a file path. Left out as noise: emoji slot clicks before Start, tab switches and stats samples. No field asks for a name; the one free text is what a campaign tag in a
@@ -102,21 +84,6 @@ in its cookieless mode. PostHog hashes them with a salt that changes daily into 
 project must have **cookieless tracking on** (without it PostHog drops these events), **IP discard on** and GeoIP off. A request
 without an IP address or a browser string is not counted. For this, the pages go through the Worker, which records them as it
 answers, and the download buttons go through `/go/*`.
-
-## Legitimate-interest assessment
-A judgement, not legal advice. It covers what is recorded without consent, not the app events above or the `install` property.
-
-- **Purpose:** to see whether plodo is succeeding and how to improve it: product use, business events and website traffic.
-- **Necessity:** the events are recorded from requests the server answers anyway. No new request header or cookie, and nothing stored in the browser. Totals cannot
-  answer the questions about timing, audience size and sources, so single events with their time are kept.
-- **Balance:** no accounts, and no names but what a campaign link may say; no identifier outlives a session, and the visitor id lasts a day. People would expect a
-  service to count its own use; the records are not used for advertising, sold or combined with other data about a person.
-- **Safeguards:** fixed sets and strict patterns for every value taken from a request; participant numbers whose secret is deleted with the session (tracing one back would need
-  that secret and the audience id, which the server does not store; Cloudflare can restore an object's storage to a point in the last 30 days,
-  and does not say whether that covers deleted storage); IP address and browser string not kept in the events; EU storage for one year; a processing agreement with PostHog;
-  PostHog named in the privacy policy; a right to object.
-- **Basis:** GDPR legitimate interest (article 6(1)(f)). Events are personal data in a weak sense (single, timestamped), and
-  anyone may object.
 
 ## Limits of the numbers
 **Reading them in PostHog**
@@ -148,12 +115,3 @@ A judgement, not legal advice. It covers what is recorded without consent, not t
 - Not possible without consent: whether a presenter comes back, how many presenters there are, and what happens only in the app.
 - The collector's run fails, and shows as failed in Cloudflare, when a query is refused, `requests` or `worker` is empty, a day or a
   count is not one, `DAYS` is not a whole number, or PostHog refuses the events or says it is over quota. What was right is still sent.
-
-## Stopping collection
-```bash
-cd web
-npx wrangler secret delete POSTHOG_TOKEN --name plodo-web
-npx wrangler secret delete POSTHOG_TOKEN --name plodo-collector
-```
-Each command deploys the Worker, so **not during an announced talk**. (QA: `--name plodo-web-staging`.) Events already in PostHog
-stay until deleted there or until their year is up.

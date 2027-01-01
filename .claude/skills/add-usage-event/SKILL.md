@@ -34,6 +34,6 @@ The list is in the site's Worker (`plodo-web`); `plodo-collector` only sends the
 
 ## Always
 - Check the privacy policy (`web/src/client/views/PrivacyPolicy.vue`), the FAQ, the App Privacy answers and the store
-  description (`docs/presenter/STORE-LISTING.md`) against what is now recorded. They change before collection starts, and the
+  description (`.private/docs/presenter/STORE-LISTING.md`) against what is now recorded. They change before collection starts, and the
   text is the owner's: if it no longer fits, stop and ask.
 - If the reading of a figure has a catch (sent twice, a running total, bots), add it to "Limits of the numbers".
