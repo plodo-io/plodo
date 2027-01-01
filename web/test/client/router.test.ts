@@ -33,6 +33,17 @@ describe("router", () => {
   });
 });
 
+describe("the home page", () => {
+  // The canonical link names "/", so a visit to "/" has to stay there.
+  it("stays at / and shows Start", async () => {
+    setup();
+    const router = createAppRouter(createMemoryHistory());
+    await router.push("/");
+    expect(router.currentRoute.value.fullPath).toBe("/");
+    expect(router.currentRoute.value.name).toBe("Start");
+  });
+});
+
 describe("old #/ addresses", () => {
   const at = (url: string) => {
     window.history.replaceState(null, "", url);

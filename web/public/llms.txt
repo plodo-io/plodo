@@ -1,0 +1,15 @@
+# plodo
+
+> Your audience taps an emoji on their phones and it floats over your slides, in the room and on the call when you share your entire screen. Free and open source, for macOS and Windows.
+
+The presenter runs the plodo app. The audience only needs a browser: they scan a QR code or open a link.
+
+## Pages
+
+- [Home](https://www.plodo.io/): how it works, downloads and questions
+- [Privacy policy](https://www.plodo.io/privacy)
+- [Terms](https://www.plodo.io/terms)
+
+## Source
+
+- [Source code](https://github.com/plodo-io/plodo): AGPL-3.0-or-later

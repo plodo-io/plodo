@@ -3,7 +3,7 @@
 One npm package, `web/`. The site and the service are one Vite config, one `wrangler.jsonc`, one deploy (the usage collector is a second, small
 Worker: see "Usage analytics"). Vite builds the Vue 3 client into static assets and the
 Worker (`src/worker`) through `@cloudflare/vite-plugin` (pinned to 1.x). The Worker serves `/v1/*`, `/session-stream` and `/health`;
-everything else is a static asset, and the Worker answers an address that is no file with `index.html`. One Durable Object class, `SessionObject` (SQLite-backed), one
+everything else is a static asset, and the Worker answers an address that is no file with `index.html` (a missing `.txt`, `.json`, `.xml` or `/.well-known/` file is a 404). One Durable Object class, `SessionObject` (SQLite-backed), one
 instance per session code.
 
 The pages (`/`, `/privacy`, `/terms`, `/start/*`, `/session/*`) go through the Worker too (`run_worker_first`), which answers them
