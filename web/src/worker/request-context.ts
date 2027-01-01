@@ -77,6 +77,23 @@ export function requestContext(request: Request): RequestContext {
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as RequestContext;
 }
 
+/** A place name as Cloudflare gives it: letters, marks, digits, spaces and the punctuation names are written with. */
+const PLACE = /^[\p{L}\p{M}\p{N} .,'’()/-]{1,80}$/u;
+
+/**
+ * Where Cloudflare places the request, as PostHog's own property names. Apart from `requestContext`, so that only the
+ * visitor events that ask for it carry a city.
+ */
+export function visitorPlace(request: Request) {
+  const cf = request.cf as { city?: unknown; region?: unknown; regionCode?: unknown } | undefined;
+  const match = (value: unknown, re: RegExp) => (typeof value === "string" && re.test(value) ? value : undefined);
+  return {
+    $geoip_city_name: match(cf?.city, PLACE),
+    $geoip_subdivision_1_name: match(cf?.region, PLACE),
+    $geoip_subdivision_1_code: match(cf?.regionCode, /^[A-Z0-9]{1,3}$/),
+  };
+}
+
 /** `value` if it is a version of the presenter app. Every part has a limited length. */
 export function version(value: unknown): string | undefined {
   return typeof value === "string" && /^\d{1,5}\.\d{1,5}\.\d{1,5}(-(alpha|beta|rc|dev|nightly)(\.\d{1,8}){0,3})?$/.test(value) ? value : undefined;

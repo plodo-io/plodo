@@ -15,6 +15,8 @@ const HTML = "text/html,application/xhtml+xml,*/*;q=0.8";
 const RELEASES = "https://github.com/plodo-io/plodo/releases";
 const CODE = "ABC-DEF";
 
+const PLACE = { city: "Aarhus", region: "Central Jutland", regionCode: "82" };
+
 let assetAnswer: () => Response;
 const ASSETS = { fetch: async () => assetAnswer() } as unknown as Fetcher;
 
@@ -32,6 +34,8 @@ afterEach(() => {
 
 interface Init extends RequestInit {
   country?: string;
+  /** What Cloudflare adds about the place, beyond the country. */
+  place?: Record<string, unknown>;
   overrides?: Partial<Env>;
 }
 
@@ -39,10 +43,10 @@ const video = () => new Response("0123456789", { headers: { "content-type": "vid
 
 /** One request from a visitor to the Worker; resolves when its events are sent. */
 async function send(path: string, init: Init = {}): Promise<Response> {
-  const { country = "DK", overrides, ...rest } = init;
+  const { country = "DK", place = PLACE, overrides, ...rest } = init;
   const headers = new Headers({ "CF-Connecting-IP": IP, "User-Agent": UA });
   new Headers(rest.headers).forEach((value, name) => headers.set(name, value));
-  const request = new Request(`https://www.example.test${path}`, { ...rest, headers, cf: { country } } as RequestInit);
+  const request = new Request(`https://www.example.test${path}`, { ...rest, headers, cf: { country, ...place } } as RequestInit);
   const { ctx, settled } = fakeContext();
   const res = await worker.fetch(request, { ...vars, ASSETS, ...overrides }, ctx);
   await settled();
@@ -73,6 +77,9 @@ const VISITOR = {
   $raw_user_agent: UA,
   $host: "www.plodo.io",
   $geoip_country_code: "DK",
+  $geoip_city_name: "Aarhus",
+  $geoip_subdivision_1_name: "Central Jutland",
+  $geoip_subdivision_1_code: "82",
   $browser: "chrome",
   $os: "macos",
   $device_type: "desktop",
@@ -99,6 +106,13 @@ it("a_page_load_is_recorded_once", async () => {
     $referring_domain: "news.ycombinator.com",
     $referrer: "https://news.ycombinator.com/",
   });
+});
+
+it("a place that is no name is left out", async () => {
+  const posthog = fakePostHog();
+  await page("/", {}, { place: { city: "<script>", region: "x".repeat(81), regionCode: "not a code" } });
+  const e = only(posthog);
+  for (const key of ["$geoip_city_name", "$geoip_subdivision_1_name", "$geoip_subdivision_1_code"]) expect(e.properties).not.toHaveProperty(key);
 });
 
 it("a_revalidated_page_is_a_page_load_and_is_returned_unchanged", async () => {

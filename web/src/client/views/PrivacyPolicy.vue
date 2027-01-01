@@ -6,7 +6,7 @@
           <div>
             <div>
               <h1>Privacy policy</h1>
-              <p>Version of December 2026. thinkability ApS, Denmark, is the data controller for www.plodo.io, api.plodo.io and the plodo presenter app. Write to <a href="mailto:hello@thinkability.dk">hello@thinkability.dk</a>.</p>
+              <p>Version of January 2027. thinkability ApS, Denmark, is the data controller for www.plodo.io, api.plodo.io and the plodo presenter app. Write to <a href="mailto:hello@thinkability.dk">hello@thinkability.dk</a>.</p>
               <p>There are no accounts, no advertising and no cookies, and we do not sell data.</p>
 
               <h2>What we process, and why</h2>
@@ -15,7 +15,7 @@
               <p>Your IP address and request logs, to keep the service secure and limit abuse (our legitimate interest, article 6(1)(f)). Our hosting provider, Cloudflare, keeps detailed logs for up to 7 days and request records for about a month. They can include your IP address, the address you requested, which can contain a session code, and technical details from your browser or app.</p>
 
               <h3>Usage statistics</h3>
-              <p>Our server records what happens: page views, downloads, video plays, version checks, sessions, joins and reactions, with details such as the time, country, device, language, the site you came from and the app's version. The records hold no names, IP addresses, session codes or anything you type. To count visitors to our pages, their downloads and video plays, we pass your IP address and browser description to PostHog, which turns them into a number that changes every day and does not keep them.</p>
+              <p>Our server records what happens: page views, downloads, video plays, version checks, sessions, joins and reactions, with details such as the time, country, device, language, the site you came from and the app's version. The records hold no names, IP addresses, session codes or anything you type. To count visitors to our pages, their downloads and video plays, we pass your IP address and browser description to PostHog, which turns them into a number that changes every day and does not keep them. For these visits we also record the approximate city and region that Cloudflare derives from your IP address.</p>
               <p>We do this to learn whether and how plodo is used and to improve it (our legitimate interest, article 6(1)(f)). The records are kept for one year.</p>
               <p><strong>You may object to these statistics</strong> by writing to us. We normally cannot tell which records are yours, but if you tell us something that helps us find them, we will look.</p>
 
