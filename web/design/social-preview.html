@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>plodo: the GitHub social preview (social-preview.png)</title>
+<!--
+  The picture GitHub shows when the repository is linked. The same layout and words as banner.html, with the presenter app
+  (a render of the real app, src/client/assets/app-session.png) in front of the slide. 1280 x 640, under 1 MB; the owner uploads
+  social-preview.png under the repository's Settings, General, Social preview. From web/design:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --allow-file-access-from-files \
+    --window-size=1280,640 --screenshot="$PWD/social-preview.png" "file://$PWD/social-preview.html"
+-->
+<style>
+  @font-face { font-family: "Quicksand"; font-weight: 700; src: url("../../presenter/assets/fonts/Quicksand-Bold.ttf"); }
+  html, body { margin: 0; width: 1280px; height: 640px; overflow: hidden; }
+  body { position: relative; font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, sans-serif; color: #06064f; background: #fbfcff; }
+  .copy { position: absolute; left: 72px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; }
+  .copy img { height: 58px; width: auto; align-self: flex-start; margin-bottom: 44px; }
+  h1 { margin: 0 0 22px; font: 700 62px/1.08 "Quicksand", ui-rounded, system-ui, sans-serif; letter-spacing: -.01em; }
+  h1 span { color: #0000cd; }
+  p { margin: 0; font-size: 27px; line-height: 1.4; color: #3d4663; }
+  .shot { position: absolute; left: 660px; top: 100px; width: 700px; padding: 8px; border-radius: 22px; background: rgba(255,255,255,.7);
+          box-shadow: 0 24px 60px -18px rgba(0,0,120,.3), 0 0 0 1px rgba(255,255,255,.9); }
+  .shot img { display: block; width: 100%; border-radius: 15px; }
+  .app { position: absolute; left: 578px; top: 150px; width: 278px; border-radius: 14px; overflow: hidden; background: #fafafa;
+         box-shadow: 0 30px 70px -18px rgba(10,10,60,.55), 0 0 0 1px rgba(20,20,90,.16); }
+  .app img { display: block; width: 100%; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <img src="../src/client/assets/logo.svg" alt="plodo" />
+    <h1>Feel the room react, <span>right on your slides</span></h1>
+    <p>In the room and on the call.</p>
+  </div>
+  <div class="shot"><img src="../src/client/assets/presentation.jpg" alt="" /></div>
+  <div class="app"><img src="../src/client/assets/app-session.png" alt="" /></div>
+</body>
+</html>
