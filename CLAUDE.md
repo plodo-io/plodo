@@ -14,8 +14,8 @@ what you need is in these files, the documents they name, the code and the GitHu
 Reference under `docs/`, read when the task touches it: `DESIGN.md` (everything a person sees, and the wording),
 `presenter/REACTIONS.md` (the overlay under load), `presenter/RELEASING.md` (releases, signing, the updater, the stores),
 `presenter/manual-test-matrix.md`, `web/ARCHITECTURE.md`,
-`web/SECURITY.md`, `web/ANALYTICS.md`. The owner's internal documents (store listing text,
-release set-up and store steps, legal drafts, private items) are in `.private/`: git-ignored, on the owner's machine only.
+`web/ANALYTICS.md`. The owner's internal documents (store listing text,
+release set-up and store steps, security assessment, legal drafts, private items) are in `.private/`: git-ignored, on the owner's machine only.
 
 Rules for particular files are in `.claude/rules/` and load when you open such a file; procedures done now and then are
 skills in `.claude/skills/`. When you write a new rule, give it that kind of home, not this file.

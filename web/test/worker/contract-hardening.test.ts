@@ -1,5 +1,5 @@
 /**
- * Hardening (docs/web/SECURITY.md): things a client never meets, each closing a way to hurt the service from outside.
+ * Hardening: things a client never meets, each closing a way to hurt the service from outside.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInDurableObject } from "cloudflare:test";

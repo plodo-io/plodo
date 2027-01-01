@@ -43,8 +43,8 @@ out="$(
     "what is recorded may have changed: docs/web/ANALYTICS.md, the privacy policy, App Privacy answers"
   remind "$worker" "$app/(plodo-api|plodo-mock)/" \
     "the Worker's behaviour changed: the app's client (plodo-api), the stub (plodo-mock) and released app versions"
-  remind "$worker" '^docs/web/(ARCHITECTURE|SECURITY)\.md$' \
-    "docs/web/ARCHITECTURE.md and SECURITY.md"
+  remind "$worker" '^docs/web/ARCHITECTURE\.md$' \
+    "docs/web/ARCHITECTURE.md, and the private security notes"
   remind '^web/src/client/styles/plodo\.css$' "$app/plodo-ui/src/theme\.rs$" \
     "site colours: the app's theme.rs and the table in docs/DESIGN.md"
   remind "$app/plodo-ui/src/theme\.rs$" '^web/src/client/styles/plodo\.css$' \

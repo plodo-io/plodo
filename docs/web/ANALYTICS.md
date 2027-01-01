@@ -68,7 +68,7 @@ distinct id is `install`, a random installation ID, no person profile is made, a
 With a yes, `session_created` carries the same ID as `install`; no other session event does, and the session object does not
 store it. The session's later events share its analytics id, so joins and reactions **can be linked to the install**, also when
 sharing is switched off during the session; the question in the app and the privacy policy say so. A session started after
-switching off carries no ID. Anyone can post to the address, so the figures can hold made-up events (`SECURITY.md`).
+switching off carries no ID.
 
 ## Never sent
 A full referrer or URL, a session code, an audience id, or anything typed (a custom reaction is `other`). Never a name (display names included), log text,

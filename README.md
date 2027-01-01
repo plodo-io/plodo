@@ -49,7 +49,7 @@ Your audience opens [plodo.io](https://www.plodo.io) on any phone and types the 
 | --- | --- |
 | [`presenter/`](presenter) | The presenter app, in Rust. A tray app that draws the emoji in a click-through overlay. macOS and Windows; Linux is best effort. |
 | [`web/`](web) | The website, the audience page and the API: one Vite app on a Cloudflare Worker, with a Durable Object per session. |
-| [`docs/`](docs) | Architecture, security and releasing ([web](docs/web), [presenter](docs/presenter)), and the [design rules](docs/DESIGN.md). |
+| [`docs/`](docs) | Architecture and releasing ([web](docs/web), [presenter](docs/presenter)), and the [design rules](docs/DESIGN.md). |
 | [`artwork/`](artwork) | Logos and icons. |
 
 The app and the audience page talk to the Worker over REST and server-sent events.
@@ -87,7 +87,6 @@ Do not deploy the web app during a talk: it can cut open streams.
 
 ## Security, contributing and licence
 
-- [Security design](docs/web/SECURITY.md): what is protected and how.
 - Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), which asks you to accept a
   [contributor agreement](CLA.md).
 - Code and documentation: [AGPL-3.0-or-later](LICENSE). If you run a modified version as a network service, you must offer its
