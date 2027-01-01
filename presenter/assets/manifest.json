@@ -313,7 +313,7 @@
     },
     {
       "path": "licenses/plodo-brand.txt",
-      "sha256": "ea1ba1dac164d0a5de7094f4c01c71cfecab78d82d4038bf7e6a3884c1701cad",
+      "sha256": "17ef35c45fc5bc4b23497536b2b6c9c89047ae9ea8c3d309a37e04cfde8a0ac0",
       "bytes": 316,
       "source": "plodo repository: presenter/assets/licenses/plodo-brand.txt",
       "tag": "none (project file)",
