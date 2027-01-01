@@ -3,7 +3,7 @@
 import { sendNow } from "./analytics";
 import { appLatest } from "./app";
 import type { Env } from "./env";
-import { appVersion, requestContext } from "./request-context";
+import { appVersion, requestContext, visitorPlace } from "./request-context";
 
 export type Page = "home" | "privacy" | "terms";
 
@@ -63,6 +63,7 @@ export function trackVisitor(
         utm_medium,
         utm_campaign,
         $geoip_country_code: country,
+        ...visitorPlace(request),
         $browser: browser,
         $os: os,
         $device_type: device,

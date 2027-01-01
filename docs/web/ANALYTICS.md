@@ -39,7 +39,8 @@ person profile is made. A property with no accepted value is left out.
 | `cloudflare_day` | Traffic and errors beside the rest | nightly, from Cloudflare | `metric` (`front`, `requests`, `errors`, `worker`, `object_calls`), `host`, `status` (both where they apply), `count` |
 
 **Visitor properties:** `$ip` and `$raw_user_agent` (PostHog drops them, see below), `$cookieless_mode`, `$host`, `$current_url` and
-`$pathname` (built from the kind of page, never from the request), `$geoip_country_code`, `$browser`, `$os`, `$device_type`,
+`$pathname` (built from the kind of page, never from the request), `$geoip_country_code`, `$geoip_city_name`,
+`$geoip_subdivision_1_name` and `_code` (city and region, from Cloudflare; these three events only), `$browser`, `$os`, `$device_type`,
 `$referring_domain` and `$referrer` (the other site's host name only), `utm_source`, `utm_medium`, `utm_campaign`.
 
 **Ids.** A session's events share a random analytics id, not the session code. `participant` is a hash of the audience id with a
@@ -81,7 +82,8 @@ Cloudflare's documentation says is redacted. A campaign tag (`utm_*`) shaped lik
 ## Counting visitors
 No cookie, nothing stored in the browser. For the visitor events the Worker passes the IP address and the browser string to PostHog
 in its cookieless mode. PostHog hashes them with a salt that changes daily into a visitor id that does not show who the visitor is, and does not keep them. The
-project must have **cookieless tracking on** (without it PostHog drops these events), **IP discard on** and GeoIP off. A request
+project must have **cookieless tracking on** (without it PostHog drops these events) and **IP discard on**. Cookieless mode removes
+the IP address before PostHog's GeoIP step, so the place comes from Cloudflare. A request
 without an IP address or a browser string is not counted. For this, the pages go through the Worker, which records them as it
 answers, and the download buttons go through `/go/*`.
 
