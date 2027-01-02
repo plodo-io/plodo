@@ -1,0 +1,85 @@
+//! Unverified JWT payload decode. The signature is never checked: the token is only read for its lifetime and claims,
+//! the server remains the authority.
+
+namespace plodo_core.jwt
+
+/// Claims the presenter cares about.
+@derive(Eq, Show)
+pub struct Claims {
+    /// Expiry, seconds since the Unix epoch.
+    pub exp: Option<i64>,
+    /// `session_id` claim.
+    pub session_id: Option<str>,
+    /// `role` claim; the first entry if it is an array.
+    pub role: Option<str>,
+}
+
+/// Decode failures.
+@derive(Copy, Eq, Show)
+pub enum JwtError {
+    /// Not three dot-separated parts.
+    Malformed,
+    /// Payload is not valid base64url.
+    Base64,
+    /// Payload is not a JSON object.
+    Json,
+}
+
+/// Decodes the payload without verifying anything.
+pub fn decode(token: str) -> Claims fails { JwtError } {
+    let parts = token.trim().split(".")
+    if parts.len() != 3 {
+        fail .Malformed
+    }
+    let payload = std.text.trim_matches(parts[1], "=")
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(payload), .UrlNoPad) catch {
+        std.Malformed { .. } => { fail .Base64 }
+    }
+    let claims = std.json.Value.parse_bytes(bytes) catch {
+        std.json.Bad { .. } => { fail .Json }
+    }
+    if !claims.is_object() {
+        fail .Json
+    }
+    Claims {
+        exp: lifetime(claims),
+        session_id: text_claim(claims, "session_id"),
+        role: text_claim(claims, "role"),
+    }
+}
+
+/// `exp`, only if it is a number; a fraction is truncated.
+priv fn lifetime(claims: std.json.Value) -> Option<i64> {
+    let .Some(exp) = claims.get_view("exp") else { return .None }
+    if exp.as_i64() is .Some(whole) {
+        return .Some(whole)
+    }
+    if exp.as_f64() is .Some(real) {
+        return .Some(real.to_i64())
+    }
+    .None
+}
+
+/// A string claim, or the first string of an array claim.
+priv fn text_claim(claims: std.json.Value, key: str) -> Option<str> {
+    let .Some(value) = claims.get_view(key) else { return .None }
+    if value.is_array() {
+        let .Some(first) = value.at_view(0) else { return .None }
+        return first.as_str()
+    }
+    value.as_str()
+}
+
+/// True when `exp` is at or before `now` (Unix seconds). A token without `exp` never expires.
+pub fn Claims.is_expired(c: Claims, now: i64) -> bool {
+    if c.exp is .Some(exp) { exp <= now } else { false }
+}
+
+/// Convenience: decode and test expiry. A malformed token counts as expired.
+pub fn is_expired(token: str, now: i64) -> bool {
+    try {
+        decode(token)?.is_expired(now)
+    } catch {
+        JwtError.Malformed | JwtError.Base64 | JwtError.Json => true
+    }
+}

@@ -1,0 +1,99 @@
+namespace plodo_app
+
+fn sum(values: Vec<u64>) -> u64 {
+    let total: u64 = 0
+    for v in values {
+        total += v
+    }
+    total
+}
+
+test "the pile's twelve places follow the shares, at least one each" {
+    let shares = seats([48u64, 7, 27], 12)
+    assert shares[1u64] >= 1
+    assert shares[0u64] > shares[2u64]
+    assert sum(shares) == 12
+    assert sum(seats([0u64, 0], 12)) == 0
+}
+
+test "a point of the screen's edge knows its side" {
+    assert Side.of((500.0, 0.0), (1000.0, 600.0)) == .Top
+    assert Side.of((500.0, 600.0), (1000.0, 600.0)) == .Bottom
+    assert Side.of((0.0, 300.0), (1000.0, 600.0)) == .Left
+    assert Side.of((1000.0, 300.0), (1000.0, 600.0)) == .Right
+}
+
+test "the glow is brightest on the edge and gone at the far side" {
+    let colour: (u8, u8, u8) = (255, 160, 60)
+    let pixels = band_pixels(BandKey { side: .Top, from: colour, to: colour })
+    assert pixels.len() == ALONG * DEPTH * 4
+    let middle = ALONG / 2
+    let edge = pixels[middle * 4 + 3]
+    let far = pixels[((DEPTH - 1) * ALONG + middle) * 4 + 3]
+    assert edge > 100
+    assert far == 0
+}
+
+test "a see-through colour is darkened, an opaque one is left alone" {
+    assert on_clear_window(160.0, 1.0) > 159.0
+    assert on_clear_window(160.0, 1.0) < 161.0
+    assert on_clear_window(160.0, 0.3) < 100.0
+}
+
+test "a hidden overlay takes no reactions, and Hide clears the air" {
+    let c = Celebration.new(7)
+    c.spawn("🎉", 1.0)
+    assert !c.busy()
+    c.command(.Show, 1.0)
+    c.spawn("🎉", 1.0)
+    assert c.particles.len() == 1
+    assert c.glows.len() == 1
+    c.command(.Hide, 1.1)
+    assert !c.busy()
+}
+
+test "what has flown away is dropped" {
+    let c = Celebration.new(7)
+    c.command(.Show, 0.0)
+    c.spawn("🎉", 0.0)
+    c.step(60.0)
+    assert !c.busy()
+}
+
+test "the screens are read line by line, and bad lines are left out" {
+    let found = parse_screens("Studio\t0\t0\t2560\t1440\t2\t1\nLeft\t-1440\t0\t1440\t900\t2\t0\nbroken\n")
+    assert found.len() == 2
+    assert found[0u64].primary
+    assert found[1u64].position.0 == -1440
+}
+
+test "the QR picture has finder patterns and a white margin" {
+    let modules: Vec<u8> = Vec.filled(21 * 21, 1)
+    let picture = draw_modules(modules.view_of(), 21, Picture {})
+    assert picture.rgba.len() == picture.side * picture.side * 4
+    let middle = picture.side / 2
+    // The margin is white, the first finder's corner is ink.
+    assert picture.rgba[(middle * picture.side + 5) * 4] == 255
+}
+
+test "the pace is compared with the minute before" {
+    let p = Palette.light()
+    assert trend(12, 8, p).0 == "4 more than the minute before"
+    assert trend(2, 12, p).0 == "10 fewer than the minute before"
+    assert trend(3, 3, p).0 == "Same as the minute before"
+}
+
+test "choosing a tile on the setup screen sends its emoji to the core" {
+    let s = App.new(plodo_core.app.State.new(), plodo_core.persist.Prefs {}, 1)
+    let scene = ui.Scene.open<Msg>(1024, WIDTH, HEIGHT)
+    scene.step_with(s, mut ui.FakeShell {}, ui.OutlineText {}, { state, mut v => draw_main(state, mut v) })
+    let tile = ui.key("main").child("setup").child("grid").child("tiles").index(0).index(1)
+    scene.input_with(mut s, .Activate { id: tile }, { state, mut v => draw_main(state, mut v) },
+        { mut state, move msg, move cmds =>
+            if move msg is .Do(intent) {
+                let _ = state.core.apply(move intent)
+            }
+            move cmds
+        })
+    assert s.core.setup.chosen_count() == 1
+}

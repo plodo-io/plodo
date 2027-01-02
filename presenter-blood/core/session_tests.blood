@@ -1,0 +1,24 @@
+namespace plodo_core.session
+
+fn two_options() -> Session {
+    Session {
+        id: "s",
+        options: [VoteOption { emoji: "\u{2764}\u{FE0F}" }, VoteOption { emoji: "\u{1F44D}" }],
+    }
+}
+
+test "b1: an unknown vote is ignored" {
+    let s = two_options()
+    let before = s.clone()
+    assert !s.record_vote("\u{1F985}")
+    assert s == before
+    assert s.record_vote("\u{1F44D}")
+    assert s.options[1].count == 1
+}
+
+test "a vote without U+FE0F matches the option that has it" {
+    let s = two_options()
+    assert s.record_vote("\u{2764}")
+    assert s.record_vote("\u{2764}\u{FE0F}")
+    assert s.options[0].count == 2
+}

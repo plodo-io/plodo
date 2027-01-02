@@ -1,0 +1,88 @@
+/// New session: pick up to three reactions, after `plodo-ui/src/screens/setup.rs`.
+namespace plodo_app
+
+const TILE: f32 = 62.0
+const TILE_GAP: f32 = 9.0
+
+pub fn setup_screen(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    centred(mut v, "title", plodo_core.strings.SETUP_TITLE, .Title, p.strong)
+    centred(mut v, "subtitle", plodo_core.strings.SETUP_SUBTITLE, .Body, p.muted)
+    gap(mut v, "a", 20.0)
+    v.col("grid", ui.Box { gap: TILE_GAP, align: .Center }) { mut v =>
+        for line_ix in 0..2u64 {
+            v.row_at("tiles", line_ix, ui.Box { w: .Hug, gap: TILE_GAP }) { mut v =>
+                for column in 0..4u64 {
+                    tile(mut v, s, line_ix * 4 + column)
+                }
+            }
+        }
+    }
+    gap(mut v, "b", 10.0)
+    centred(mut v, "count", "${s.core.setup.chosen_count()} of ${plodo_core.app.MAX_OPTIONS}", .Tag, p.muted)
+    gap(mut v, "c", 16.0)
+    let starting = s.core.is_starting()
+    let label = if starting { plodo_core.strings.SETUP_STARTING.clone() } else { plodo_core.strings.SETUP_START.clone() }
+    v.col("start", ui.Box { align: .Center }) { mut v =>
+        let msg: Option<Msg> = if s.core.can_start() { .Some(.Do(.Start)) } else { .None }
+        pill_button(mut v, "button", s, label, !starting, msg)
+    }
+    gap(mut v, "d", 10.0)
+    v.row("terms", ui.Box { justify: .Center, gap: 4.0 }) { mut v =>
+        line(mut v, "before", plodo_core.strings.SETUP_TERMS_BEFORE, .Tag, p.footnote)
+        link(mut v, "link", plodo_core.strings.SETUP_TERMS_LINK, .Tag, p.muted, .Do(.OpenLink(.Terms)))
+    }
+    gap(mut v, "e", 28.0)
+    v.row("support", ui.Box { justify: .Center, gap: 4.0 }) { mut v =>
+        link(mut v, "support", plodo_core.strings.SETUP_FOOTER_SUPPORT_LINK, .Tag, p.muted, .Do(.OpenLink(.Support)))
+        line(mut v, "dot", "·", .Tag, p.muted)
+        link(mut v, "site", plodo_core.strings.SETUP_FOOTER_SITE_LINK, .Tag, p.muted, .Do(.OpenLink(.Site)))
+    }
+}
+
+/// One emoji of the palette: plain, chosen with its number, or dimmed once three are chosen.
+fn tile(mut v: ui.View<Msg>, s: App, index: u64) {
+    let p = s.palette()
+    let entry = plodo_core.emoji.PALETTE[index]
+    let slots = s.core.setup.slots()
+    let picked: Option<u64> = .None
+    let free: Option<u64> = .None
+    for slot in 0..3u64 {
+        if slots[slot] == .Some(index) {
+            picked = .Some(slot)
+        }
+        if slots[slot].is_none() && free.is_none() {
+            free = .Some(slot)
+        }
+    }
+    let dimmed = picked.is_none() && free.is_none()
+    let style = v.style(ui.Style {
+        radius: 14.0,
+        bg: .Some(if picked.is_some() { p.picked } else { p.surface }),
+        hover_bg: if dimmed { .None } else { .Some(p.picked) },
+        border_w: if picked.is_some() { 2.0 } else { 1.0 },
+        border: .Some(if picked.is_some() { p.primary } else { p.hairline }),
+        opacity: if dimmed { 0.5 } else { 1.0 },
+    })
+    v.stack_ix(index, ui.Box { w: .Fixed { pt: TILE }, h: .Fixed { pt: TILE }, style }) { mut v =>
+        v.col("face", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            emoji(mut v, "emoji", entry.id, 38.0)
+        }
+        if picked is .Some(slot) {
+            let badge = v.style(ui.Style { corners: .Circle, bg: .Some(p.secondary) })
+            v.col("corner", ui.Box { h: .Fill, align: .End, pad: ui.Insets { right: 2.0, top: 2.0 } }) { mut v =>
+                let box = ui.Box {
+                    w: .Fixed { pt: 17.0 }, h: .Fixed { pt: 17.0 }, align: .Center, justify: .Center, style: badge,
+                }
+                v.col("badge", box) { mut v =>
+                    line(mut v, "number", "${slot + 1}", .Tag, p.surface)
+                }
+            }
+        }
+    }
+    if picked is .Some(slot) {
+        v.on_click(.Do(.PressSlot(slot)))
+    } else if free is .Some(slot) {
+        v.on_click(.Do(.ChooseEmoji { slot, id: entry.id.clone() }))
+    }
+}

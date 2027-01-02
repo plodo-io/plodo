@@ -1,0 +1,229 @@
+//! How many of the audience's reactions are drawn (P3: a presentation is running, so it must not stutter).
+//!
+//! Load never changes how a reaction looks: its size, its flight and its glow are the same in a full hall as in an
+//! empty one. The one lever is how many of the arriving reactions are picked for the screen. A [`Sampler`] lets a
+//! burst in, then as many a second as its limit allows, and sees to it that no kind of reaction is crowded out. Once a
+//! second the shell tells [`Throttle.observe`] how many frames were drawn and how many were late (an interval over 1.5
+//! times the refresh period). An odd late frame counts for nothing: the limit drops when lateness lasts, or is heavy,
+//! and comes back after a few good seconds. Pure: no clock, no I/O.
+
+namespace plodo_core.throttle
+
+/// A frame interval longer than this many refresh periods is late (the gate's rule, runbook P3.1).
+pub const LATE_FACTOR: f64 = 1.5
+/// A second with more than this share of late frames is a bad one; [`BAD_SECONDS`] in a row lower the limit.
+pub const BAD_SHARE: f64 = 0.05
+pub const BAD_SECONDS: u32 = 2
+/// More than this share of late frames lowers the limit at once.
+pub const HEAVY_SHARE: f64 = 0.20
+/// A second with at most this share of late frames is a clean one.
+pub const CLEAN_SHARE: f64 = 0.02
+/// The limit is multiplied by this when frames are late.
+pub const DECREASE: f64 = 0.8
+/// Clean seconds in a row before the limit rises.
+pub const CLEAN_SECONDS: u32 = 3
+/// The limit is multiplied by this (at least one more) after the clean seconds.
+pub const INCREASE: f64 = 1.15
+
+/// Seconds left out after the overlay had nothing to draw: its first frames back are uneven and say nothing about
+/// load.
+pub const SETTLE_SECONDS: u32 = 2
+/// A pause between frames longer than this is the overlay resting, not a late frame.
+pub const IDLE_GAP_MS: f64 = 500.0
+/// Roughly how long an emoji flies, a little over: the sample then leaves room on screen for the rarer kinds.
+pub const MEAN_LIFE_S: f64 = 3.3
+/// A kind of reaction that has not been drawn for this long is drawn when it comes, whatever else is flooding in. This
+/// is the time at the full rate; at a lower one it is longer in proportion, so that it does not undo the choice.
+pub const REPRESENT_S: f64 = 2.0
+/// New emoji that may start at once, when the screen has been quiet.
+pub const BURST: u64 = 60
+/// The fewest reactions a second of a flood that are drawn, however the machine does. Unless the presenter chose
+/// [`Density.Calm`], a small session, about five reactions a second with a round of applause of some forty now and
+/// then, is below it with room to spare, so that the burst is there again for the next round: it is never sampled.
+pub const FLOOR_PER_S: f64 = 8.0
+
+/// How calm the presenter wants the screen. [`Density.Lively`] and [`Density.Full`] change nothing in a small session;
+/// [`Density.Calm`] draws fewer in every session. The default is [`Density.Full`].
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Density {
+    Calm,
+    Lively,
+    Full,
+}
+
+/// In the order of the control.
+pub const ALL: [Density; 3] = [Density.Calm, Density.Lively, Density.Full]
+
+/// The most reactions drawn a second in a flood that keeps going.
+pub fn Density.per_second(d: Density) -> f64 {
+    match d {
+        .Calm => 4.5,
+        .Lively => 15.0,
+        .Full => 30.0,
+    }
+}
+
+/// The share of the reactions that are drawn, flood or not.
+pub fn Density.share(d: Density) -> f64 {
+    match d {
+        .Calm => 0.5625,
+        .Lively | .Full => 1.0,
+    }
+}
+
+/// The word for this choice.
+pub fn Density.label(d: Density) -> str {
+    match d {
+        .Calm => "Calm",
+        .Lively => "Lively",
+        .Full => "Full",
+    }
+}
+
+/// Picks which reactions are drawn: all of a burst, then as many a second as the screen empties and the presenter
+/// wants, in the mix they arrive in, and every kind at least now and then. The rest are counted by the session but
+/// never reach the overlay. Only [`Density.Calm`] samples a small session.
+pub struct Sampler {
+    priv admission: Admission,
+    priv limit: u64,
+    priv density: Density = Density.Full,
+    /// Grows by the share with each reaction; a whole one lets the next be drawn. Starts whole, so that the very
+    /// first is drawn.
+    priv credit: f64 = 1.0,
+    /// When each kind was last drawn.
+    priv drawn: Map<str, f64> = Map.new(),
+}
+
+pub fn Sampler.new(limit: u64) -> Sampler {
+    Sampler { admission: Admission.new(BURST), limit: std.num.max(limit, 1) }
+}
+
+/// The number of emoji the machine can keep in flight.
+pub fn Sampler.set_limit(mut s: Sampler, limit: u64) {
+    s.limit = std.num.max(limit, 1)
+}
+
+/// What the presenter chose.
+pub fn Sampler.set_density(mut s: Sampler, density: Density) {
+    s.density = density
+}
+
+/// The reactions a second of a flood that are drawn.
+priv fn Sampler.rate(s: Sampler) -> f64 {
+    std.f64.min(std.f64.max(s.limit.to_f64() / MEAN_LIFE_S, FLOOR_PER_S), s.density.per_second())
+}
+
+/// Whether the reaction `kind` that came at `now` (seconds) is one to draw.
+pub fn Sampler.take(mut s: Sampler, now: f64, kind: str) -> bool {
+    let rate = s.rate()
+    let represent = REPRESENT_S * std.f64.max(Density.Full.per_second() / rate, 1.0)
+    s.credit += s.density.share()
+    let wanted = s.credit >= 1.0
+    if wanted {
+        s.credit -= 1.0
+    }
+    let overdue = if s.drawn.get_cloned_str(kind) is .Some(at) { now - at >= represent } else { true }
+    let picked = (wanted && s.admission.take(now, rate)) || overdue
+    if picked {
+        s.drawn.insert(kind.clone(), now)
+    }
+    picked
+}
+
+/// Paces new emoji: up to `burst` at once, then `rate` a second.
+pub struct Admission {
+    priv tokens: f64,
+    priv burst: f64,
+    priv at: f64 = 0.0,
+}
+
+pub fn Admission.new(burst: u64) -> Admission {
+    let whole = std.num.max(burst, 1).to_f64()
+    Admission { tokens: whole, burst: whole }
+}
+
+/// Whether one more may start at `now` (seconds), with `rate` a second coming free.
+pub fn Admission.take(mut a: Admission, now: f64, rate: f64) -> bool {
+    if now > a.at {
+        a.tokens = std.f64.min(a.tokens + (now - a.at) * rate, a.burst)
+        a.at = now
+    }
+    // A token that is whole but for rounding counts.
+    if a.tokens < 1.0 - 1e-9 {
+        return false
+    }
+    a.tokens -= 1.0
+    true
+}
+
+/// The limit and the state to move it.
+pub struct Throttle {
+    priv limit: u64,
+    priv min: u64,
+    priv max: u64,
+    priv clean: u32 = 0,
+    priv bad: u32 = 0,
+    /// Seconds still left out after a pause.
+    priv settle: u32 = 0,
+}
+
+/// A throttle that starts at `max` and never goes below `min` (`min` is raised to at least 1 and lowered to `max`).
+pub fn Throttle.new(min: u64, max: u64) -> Throttle {
+    let top = std.num.max(max, 1)
+    Throttle { limit: top, min: std.num.clamp(min, 1, top), max: top }
+}
+
+/// The number of emoji the overlay may have in flight now.
+pub fn Throttle.limit(t: Throttle) -> u64 {
+    t.limit
+}
+
+/// Feeds one second of observation: `frames` drawn and `late` of them late. Returns the new limit. A second with no
+/// frames at all (the overlay was idle or hidden) changes nothing.
+pub fn Throttle.observe(mut t: Throttle, frames: u32, late: u32) -> u64 {
+    if frames == 0 {
+        t.settle = SETTLE_SECONDS
+        return t.limit
+    }
+    if t.settle > 0 {
+        t.settle -= 1
+        return t.limit
+    }
+    let share = late.to_f64() / frames.to_f64()
+    if share > BAD_SHARE {
+        t.clean = 0
+        t.bad += 1
+        if share > HEAVY_SHARE || t.bad >= BAD_SECONDS {
+            t.bad = 0
+            t.limit = std.num.max((t.limit.to_f64() * DECREASE).to_u64(), t.min)
+        }
+        return t.limit
+    }
+    t.bad = 0
+    if share > CLEAN_SHARE {
+        // Neither good nor bad: hold, and start the clean count again.
+        t.clean = 0
+        return t.limit
+    }
+    t.clean += 1
+    if t.clean >= CLEAN_SECONDS {
+        t.clean = 0
+        let raised = std.f64.ceil(t.limit.to_f64() * INCREASE).to_u64()
+        t.limit = std.num.min(std.num.max(raised, t.limit + 1), t.max)
+    }
+    t.limit
+}
+
+/// Counts the late frames of a list of frame timestamps in milliseconds: intervals over `LATE_FACTOR` refresh periods.
+pub fn late_frames(frames_ms: [f64], refresh_hz: f64) -> u32 {
+    let late_over = LATE_FACTOR * 1000.0 / std.f64.max(refresh_hz, 1.0)
+    let late: u32 = 0
+    for i in 1..frames_ms.len() {
+        let gap = frames_ms[i] - frames_ms[i - 1]
+        if gap >= late_over && gap < IDLE_GAP_MS {
+            late += 1
+        }
+    }
+    late
+}

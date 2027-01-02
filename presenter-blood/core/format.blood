@@ -1,0 +1,37 @@
+//! Count formatting (plan B3, the evident intent of SmileyCounter.vue:80-86, with the boundary rule T02b).
+//!
+//! * `< 1 000`: plain integer.
+//! * thousands with two decimals, `1.23K`, while the ROUNDED value is below `10.00K`.
+//! * thousands with one decimal, `12.3K`, while the rounded value is below `1000.0K`.
+//! * otherwise: millions with two decimals, `1.23M`. M is the top unit: `1000.00M` and above stay in M.
+//!
+//! The tier is chosen by the rounded value, so the number part never has more digits than its tier allows. Rounding
+//! is half up on the exact integer value (no floating point), so the output is stable.
+
+namespace plodo_core.format
+
+/// Formats a vote count for a stat card.
+pub fn format_count(count: u64) -> str {
+    if count < 1_000 {
+        return "$count"
+    }
+    let hundredths_k = rounded(count, 10)
+    if hundredths_k < 1_000 {
+        return "${hundredths_k / 100}.${two_digits(hundredths_k % 100)}K"
+    }
+    let tenths_k = rounded(count, 100)
+    if tenths_k < 10_000 {
+        return "${tenths_k / 10}.${tenths_k % 10}K"
+    }
+    let hundredths_m = rounded(count, 10_000)
+    "${hundredths_m / 100}.${two_digits(hundredths_m % 100)}M"
+}
+
+/// `n / unit`, rounded half up, without overflowing near the top of `u64`.
+priv fn rounded(n: u64, unit: u64) -> u64 requires unit > 0 {
+    n / unit + (n % unit + unit / 2) / unit
+}
+
+priv fn two_digits(n: u64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}

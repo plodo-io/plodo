@@ -1,0 +1,9 @@
+//! How many reactions the overlay keeps in flight (plan B7). The flights themselves are in `plodo_core.motion`; their
+//! random numbers come from `std.rand.seeded`.
+
+namespace plodo_core.particles
+
+/// Default cap on live particles.
+pub const DEFAULT_CAP: u64 = 100
+/// Cap for machines without a GPU (plan section on CPU painters).
+pub const CPU_PAINTER_CAP: u64 = 50

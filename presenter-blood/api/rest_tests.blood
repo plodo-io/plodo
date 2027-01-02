@@ -1,0 +1,149 @@
+namespace plodo_api
+
+const CREATED: str = r#"{"sessionId":"ABC-DEF","userId":"u","accessToken":{"token":"a.b.c","type":"Bearer","expires":3600},"extra":true}"#
+
+fn test_settings() -> Settings {
+    Settings {
+        endpoints: Endpoints { api: "http://h:1", stream: "http://h:1/session-stream" },
+        app_version: "2.0.0-test",
+        retry_waits_ms: [1, 1],
+    }
+}
+
+test "create sends the emoji, the version and the install id" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/sessions", 201, CREATED)
+        let created = create_session(test_settings(), ["🎉", "🔥"], .Some(std.Redacted.new("install-1")))?
+        assert created.session_id == "ABC-DEF"
+        assert created.token.expose() == "a.b.c"
+        let sent = http.ClientStubCtrl.requests()
+        assert sent.len() == 1
+        assert sent[0].url == "http://h:1/v1/sessions"
+        assert sent[0].headers.get("X-App-Version") == .Some("2.0.0-test")
+        assert sent[0].headers.get("X-Install-Token") == .Some("install-1")
+    }
+}
+
+test "without a yes there is no install header" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/sessions", 200, CREATED)
+        let _ = create_session(test_settings(), ["🎉"], .None)?
+        let sent = http.ClientStubCtrl.requests()
+        assert sent[0].headers.get("X-Install-Token").is_none()
+    }
+}
+
+test "end sends the bearer token and percent encodes the id" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on(.Delete, .Any, 204, "")
+        let outcome = end_session(test_settings(), "a/b ?#é", std.Redacted.new("t.o.k"))?
+        assert outcome == .Ended
+        let sent = http.ClientStubCtrl.requests()
+        assert sent[0].url == "http://h:1/v1/sessions/a%2Fb%20%3F%23%C3%A9"
+        assert sent[0].headers.get("Authorization") == .Some("Bearer t.o.k")
+    }
+}
+
+test "end is gone on 401, 403 and 404 and an error on 500" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        for status in [401u16, 403, 404] {
+            http.ClientStubCtrl.clear_routes()
+            http.ClientStubCtrl.on(.Delete, .Any, status, "")
+            let outcome = end_session(test_settings(), "s", std.Redacted.new("t"))?
+            assert outcome == .Gone { status, problem: .None }
+        }
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on(.Delete, .Any, 500, r#"{"title":"Broke"}"#)
+        let result = try end_session(test_settings(), "s", std.Redacted.new("t"))
+        let .Err(e) = result else { std.test.fail_msg("500 was not an error"); return }
+        assert e.status() == .Some(500)
+        assert e.user_message() == "Broke"
+    }
+}
+
+test "a busy server is tried three times" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/sessions", 429, "")
+        let .Err(e) = try create_session(test_settings(), ["🎉"], .None) else { std.test.fail_msg("no error"); return }
+        assert e.user_message() == "It's busy right now. Wait a minute, then try again."
+        assert http.ClientStubCtrl.request_count() == 3
+    }
+}
+
+test "a 400 is reported with its title and not repeated" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/sessions", 400, r#"{"title":"Validation failed","status":400}"#)
+        let .Err(e) = try create_session(test_settings(), ["a"], .None) else { std.test.fail_msg("no error"); return }
+        assert e.status() == .Some(400)
+        assert e.user_message() == "Validation failed"
+        assert http.ClientStubCtrl.request_count() == 1
+    }
+}
+
+test "a refused connection is retried, a timeout is not" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_error(.Post, .Any, .Connect { detail: "refused" })
+        let .Err(e) = try create_session(test_settings(), ["🎉"], .None) else { std.test.fail_msg("no error"); return }
+        assert e.user_message() == "Could not reach the server."
+        assert http.ClientStubCtrl.request_count() == 3
+
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.clear_requests()
+        http.ClientStubCtrl.on_error(.Post, .Any, .Timeout { phase: .Total })
+        let .Err(late) = try create_session(test_settings(), ["🎉"], .None) else { std.test.fail_msg("no error"); return }
+        assert late == .Timeout
+        assert late.user_message() == "The server did not answer in time."
+        assert http.ClientStubCtrl.request_count() == 1
+    }
+}
+
+test "a 2xx that is not the promised JSON is unreadable" {
+    provide { std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_post("/v1/sessions", 200, "<html>")
+        let .Err(e) = try create_session(test_settings(), ["🎉"], .None) else { std.test.fail_msg("no error"); return }
+        assert e.user_message() == "The server's answer could not be read."
+    }
+}
+
+test "the token is not in a Show string" {
+    let token: std.Redacted<str> = std.Redacted.new("secret-token")
+    assert !"$token".contains("secret")
+}
+
+test "health is true only for a 2xx" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/health", 200, "ok")
+        assert health(test_settings())
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/health", 503, "")
+        assert !health(test_settings())
+    }
+}
+
+test "problem parse tolerates junk" {
+    assert Problem.parse(std.bytes.of_str("").view_of()).is_none()
+    assert Problem.parse(std.bytes.of_str("not json").view_of()).is_none()
+    assert Problem.parse(std.bytes.of_str(r#"{"status":500}"#).view_of()).is_none()
+    let p = Problem.parse(std.bytes.of_str(r#"{"title":"T","status":404,"type":null,"x":1}"#).view_of())
+    assert p == .Some(Problem { title: .Some("T"), status: .Some(404), detail: .None })
+}
+
+test "latest is read and an Intel Mac gets no download" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let body = r#"{"version":"1.4.2","windows":{"path":"https://x/a-setup.exe"},"macOS":{"path":"https://x/a.dmg"}}"#
+        http.ClientStubCtrl.on_get("/v1/app/latest", 200, body)
+        let latest = fetch_latest(test_settings())?
+        assert latest.version == "1.4.2"
+        assert latest.download_for("windows", "x86_64") == .Some("https://x/a-setup.exe")
+        assert latest.download_for("macos", "aarch64") == .Some("https://x/a.dmg")
+        assert latest.download_for("macos", "x86_64").is_none()
+        assert latest.download_for("linux", "x86_64").is_none()
+    }
+}
+
+test "latest refuses a body without a version" {
+    for body in [r#"{"windows":{"path":"https://x"}}"#, "nope", r#"{"version":" "}"#] {
+        let bytes = std.bytes.of_str(body)
+        assert (try Latest.parse(bytes.view_of())).is_err()
+    }
+}

@@ -1,0 +1,76 @@
+//! Where on the screen the reactions are shown, and the colour of the glow where they enter.
+//!
+//! The presentation comes first: every layout keeps the emoji in a band at the edge of the screen and never lets them
+//! climb into the middle of the slide. The bands, as shares of the screen:
+//!
+//! ```text
+//! BottomRight   right third of the width, lower third of the height
+//! BottomLeft    left third of the width, lower third of the height
+//! FullWidth     the whole width, lower fifth of the height
+//! AllSides      a band along every edge, a sixth of the shorter side deep, the emoji drifting inward
+//! ```
+
+namespace plodo_core.layout
+
+/// How the reactions are laid out on the screen. The default is [`Layout.BottomRight`] (the original look).
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "kebab-case")
+pub enum Layout {
+    /// From the bottom right.
+    BottomRight,
+    /// From the bottom left.
+    BottomLeft,
+    /// Along the whole bottom edge.
+    FullWidth,
+    /// From all four edges.
+    AllSides,
+}
+
+/// The four layouts, in the order of the selector.
+pub const ALL: [Layout; 4] = [Layout.BottomRight, Layout.BottomLeft, Layout.FullWidth, Layout.AllSides]
+
+/// The name under the tile of the selector.
+pub fn Layout.label(l: Layout) -> str {
+    match l {
+        .BottomRight => "Bottom right",
+        .BottomLeft => "Bottom left",
+        .FullWidth => "Full width",
+        .AllSides => "All sides",
+    }
+}
+
+/// One sentence for the tooltip and the screen reader.
+pub fn Layout.describe(l: Layout) -> str {
+    match l {
+        .BottomRight => "Reactions float up from the bottom right",
+        .BottomLeft => "Reactions float up from the bottom left",
+        .FullWidth => "Reactions float up along the whole bottom edge",
+        .AllSides => "Reactions float in from all four sides",
+    }
+}
+
+/// Position in [`ALL`].
+pub fn Layout.index(l: Layout) -> u64 {
+    match l {
+        .BottomRight => 0,
+        .BottomLeft => 1,
+        .FullWidth => 2,
+        .AllSides => 3,
+    }
+}
+
+/// The colour a reaction glows in where it enters: the emoji's own main colour (by the palette of vote emoji), or a
+/// soft blue for any other emoji.
+pub fn glow_rgb(emoji: str) -> (u8, u8, u8) {
+    match plodo_core.emoji.strip_vs16(emoji) {
+        "\u{1F44D}" => (255, 190, 50), // like: yellow
+        "\u{2764}" => (240, 40, 70), // love: red
+        "\u{1F44F}" => (255, 160, 60), // applause: warm orange
+        "\u{1F389}" => (255, 90, 110), // celebrate: coral red
+        "\u{1F602}" => (255, 205, 40), // funny: yellow
+        "\u{1F92F}" => (255, 115, 45), // mind blown: orange
+        "\u{1F914}" => (40, 190, 215), // thinking: cyan
+        "\u{1F44E}" => (255, 170, 50), // dislike: amber
+        _ => (90, 140, 255),
+    }
+}

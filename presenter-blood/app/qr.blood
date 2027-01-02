@@ -1,0 +1,133 @@
+/// The join QR code as a picture: rounded navy modules on a white card with the logo in the middle, after
+/// `plodo-ui/src/components/qr.rs`. The modules come from CoreImage (`Mac.qr`); the drawing is here.
+namespace plodo_app
+
+/// Aimed-for side of the picture in pixels.
+const TARGET_PX: u64 = 660
+/// White margin in modules.
+const QUIET: u64 = 4
+/// Share of the code the logo covers.
+const BADGE_SHARE: f32 = 0.21
+const NAVY: (u8, u8, u8) = (0x1B, 0x14, 0x64)
+const BLUE: (u8, u8, u8) = (0x2E, 0x31, 0x92)
+
+/// A square straight-alpha RGBA picture.
+pub struct Picture {
+    pub side: u64 = 0,
+    pub rgba: Vec<u8> = [],
+}
+
+/// The QR picture of `url`; empty when it cannot be encoded.
+pub fn qr_picture(url: str, logo: Picture) -> Picture needs { Mac } {
+    let cells: Vec<u8> = Vec.filled(40000, 0)
+    let n = Mac.qr(bytes(url).view_of(), mut cells.items.slice_mut(0, 40000))
+    if n <= 0 {
+        return Picture {}
+    }
+    let n = n.to_u64()
+    draw_modules(cells.view_of()[0..n * n], n, logo)
+}
+
+/// The picture of a code of `n` by `n` modules (1 is dark).
+pub fn draw_modules(modules: [u8], n: u64, logo: Picture) -> Picture {
+    let m = std.num.max(TARGET_PX / (n + 2 * QUIET), 4)
+    let side = m * (n + 2 * QUIET)
+    let px = Picture { side, rgba: Vec.filled(side * side * 4, 0) }
+    let size = side.to_f32()
+    px.round_rect(0.0, 0.0, size, size, size * 0.07, .White)
+    let mf = m.to_f32()
+    let origin = QUIET.to_f32() * mf
+    let badge = std.f32.max(std.f32.ceil(n.to_f32() * BADGE_SHARE), 5.0)
+    let b0 = std.f32.floor((n.to_f32() - badge) / 2.0)
+    let b1 = std.f32.ceil((n.to_f32() + badge) / 2.0)
+    for y in 0..n {
+        for x in 0..n {
+            let finder = (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7)
+            let (fx, fy) = (x.to_f32(), y.to_f32())
+            let covered = fx >= b0 - 0.5 && fx < b1 + 0.5 && fy >= b0 - 0.5 && fy < b1 + 0.5
+            if finder || covered || modules[y * n + x] == 0 {
+                continue
+            }
+            px.round_rect(origin + fx * mf, origin + fy * mf, mf, mf, mf * 0.28, .Ink)
+        }
+    }
+    for (fx, fy) in [(0u64, 0u64), (n - 7, 0u64), (0u64, n - 7)] {
+        let x = origin + fx.to_f32() * mf
+        let y = origin + fy.to_f32() * mf
+        px.round_rect(x, y, 7.0 * mf, 7.0 * mf, 0.8 * mf, .Ink)
+        px.round_rect(x + mf, y + mf, 5.0 * mf, 5.0 * mf, 0.3 * mf, .White)
+        px.round_rect(x + 2.0 * mf, y + 2.0 * mf, 3.0 * mf, 3.0 * mf, 0.3 * mf, .Ink)
+    }
+    if logo.side > 0 {
+        let at = (origin + b0 * mf).to_u64()
+        let wide = ((b1 - b0) * mf).to_u64()
+        px.stamp(logo, at, at, wide)
+    }
+    px
+}
+
+@derive(Copy, Eq)
+enum Fill {
+    White,
+    /// The diagonal navy-to-blue gradient.
+    Ink,
+}
+
+/// Paints a rounded rectangle, smoothing its edge.
+fn Picture.round_rect(mut p: Picture, x: f32, y: f32, w: f32, h: f32, r: f32, fill: Fill) {
+    let side = p.side
+    let last = side.to_f32()
+    let (left, right) = (std.f32.clamp(x, 0.0, last).to_u64(), std.f32.clamp(std.f32.ceil(x + w), 0.0, last).to_u64())
+    let (top, bottom) = (std.f32.clamp(y, 0.0, last).to_u64(), std.f32.clamp(std.f32.ceil(y + h), 0.0, last).to_u64())
+    for py in top..bottom {
+        for px in left..right {
+            let cx = px.to_f32() + 0.5
+            let cy = py.to_f32() + 0.5
+            // Distance to the rounded outline, negative inside.
+            let dx = std.f32.max(std.f32.max(x + r - cx, cx - (x + w - r)), 0.0)
+            let dy = std.f32.max(std.f32.max(y + r - cy, cy - (y + h - r)), 0.0)
+            let cover = std.f32.clamp(r + 0.5 - std.f32.sqrt(dx * dx + dy * dy), 0.0, 1.0)
+            if cover <= 0.0 {
+                continue
+            }
+            let t = (cx + cy) / (2.0 * last)
+            let (red, green, blue) = match fill {
+                .White => (255.0f32, 255.0f32, 255.0f32),
+                .Ink => (channel_of(NAVY.0, BLUE.0, t), channel_of(NAVY.1, BLUE.1, t), channel_of(NAVY.2, BLUE.2, t)),
+            }
+            p.blend((py * side + px) * 4, red, green, blue, cover)
+        }
+    }
+}
+
+fn channel_of(a: u8, b: u8, t: f32) -> f32 {
+    a.to_f32() + (b.to_f32() - a.to_f32()) * t
+}
+
+/// Source-over of one colour at byte offset `at`.
+fn Picture.blend(mut p: Picture, at: u64, r: f32, g: f32, b: f32, a: f32) {
+    let under = p.rgba[at + 3].to_f32() / 255.0
+    let alpha = a + under * (1.0 - a)
+    if alpha <= 0.0 {
+        return
+    }
+    for (k, c) in [(0u64, r), (1u64, g), (2u64, b)] {
+        let mixed = (c * a + p.rgba[at + k].to_f32() * under * (1.0 - a)) / alpha
+        p.rgba[at + k] = std.f32.round(mixed).to_u8()
+    }
+    p.rgba[at + 3] = std.f32.round(alpha * 255.0).to_u8()
+}
+
+/// Draws `source` scaled to `wide` pixels square at `(x, y)`, nearest sample.
+fn Picture.stamp(mut p: Picture, source: Picture, x: u64, y: u64, wide: u64) {
+    for dy in 0..wide {
+        for dx in 0..wide {
+            let from = (dy * source.side / wide * source.side + dx * source.side / wide) * 4
+            let a = source.rgba[from + 3].to_f32() / 255.0
+            let r = source.rgba[from].to_f32()
+            let g = source.rgba[from + 1].to_f32()
+            let b = source.rgba[from + 2].to_f32()
+            p.blend(((y + dy) * p.side + x + dx) * 4, r, g, b, a)
+        }
+    }
+}

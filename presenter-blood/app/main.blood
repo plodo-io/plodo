@@ -1,0 +1,301 @@
+/// The app: its windows, the tasks beside them, and what has to be done to a window once it is open.
+namespace plodo_app
+
+const VERSION: str = "0.0.1-blood"
+const MAIN_TITLE: str = "plodo (Blood)"
+const OVERLAY_TITLE: str = "plodo (Blood) celebration"
+
+/// What `sync` has already done to the windows.
+pub struct Done {
+    ready: bool = false,
+    accessory: Option<bool> = .None,
+    pinned: Option<bool> = .None,
+    visible: bool = true,
+    card: Option<str> = .None,
+    logo: Picture = Picture {},
+}
+
+fn window_theme(s: App) -> ui.tokens.Theme {
+    if s.dark { .Dark } else { .Light }
+}
+
+/// The windows there are to be, and what wakes the app.
+fn shell(s: App, wake_fd: i32, mut sh: ui.app.Shell<Win, Msg>) {
+    let theme = window_theme(s)
+    sh.window_with(.Main, MAIN_TITLE, ui.app.WindowSpec {
+        kind: .Standard { initial_size: ui.Size.new(WIDTH, HEIGHT), close: .Ask, visible: s.main_visible },
+        theme,
+        capacity: 1024,
+    })
+    sh.on_close(.Close)
+    let (w, h) = s.overlay.size
+    let (x, y) = s.overlay.origin
+    sh.window_with(.Overlay, OVERLAY_TITLE, ui.app.WindowSpec {
+        kind: .OverlayHud {
+            size: ui.Size.new(w, h), origin: .Some(ui.app.Point.new(x, y)), ignores_mouse: true,
+            visible: s.overlay.visible,
+        },
+        theme,
+        // Up to 100 emoji and 9 glows, each a few nodes.
+        capacity: 2048,
+    })
+    if s.core.join_window && s.core.session().is_some() {
+        sh.window_with(.Join, plodo_core.strings.JOIN_WINDOW_TITLE, ui.app.WindowSpec {
+            kind: .FloatingPanel {
+                size: ui.Size.new(JOIN_WIDTH, JOIN_HEIGHT), focus: .NonActivating, ignores_mouse: false, close: .Ask,
+            },
+            theme: .Light,
+        })
+        sh.on_close(.Do(.JoinWindowClosed))
+    }
+    sh.fd(wake_fd, .Wake)
+    sh.every("sample", std.time.millis(500), .Sample)
+    if s.animating() {
+        sh.every("frame", std.time.millis(FRAME_MS), .Frame)
+    }
+}
+
+fn draw(window: Win, s: App, mut v: ui.View<Msg>) {
+    match window {
+        .Main => draw_main(s, mut v)
+        .Overlay => draw_overlay(s, mut v)
+        .Join => draw_join(s, mut v)
+    }
+}
+
+/// Covers the chosen screen with the overlay.
+fn aim_overlay(mut s: App) {
+    let chosen = s.core.chosen_display()
+    let found = false
+    for d in s.core.displays() {
+        let here = chosen is .Some(key) && key.name == d.name && key.position == d.position
+        if here || (!found && d.primary) {
+            s.overlay.origin = (d.position.0.to_f32(), d.position.1.to_f32())
+            s.overlay.size = (d.size.0.to_f32(), d.size.1.to_f32())
+            found = found || here
+        }
+    }
+}
+
+/// After a turn of the windows: uploads pictures and sets what a window's declaration cannot say.
+fn sync(mut s: App, mut r: ui.app.Runner<Win, Msg>, mut done: Done, assets: str)
+    needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    aim_overlay(mut s)
+    if !done.ready {
+        if !r.is_open(.Main) {
+            return
+        }
+        done.ready = true
+        done.logo = badge_logo(assets)
+        let _ = r.with_window(.Main) { mut w => load_main(mut s.images, assets, mut w) }
+        Mac.tray_install(bytes("$assets/brand/tray-template@2x.png").view_of(), bytes(VERSION).view_of())
+        Mac.window_under_tray(bytes(MAIN_TITLE).view_of())
+        Mac.activate()
+        r.invalidate_all()
+    }
+    let accessory = !s.in_dock()
+    if done.accessory != .Some(accessory) {
+        done.accessory = .Some(accessory)
+        Mac.set_accessory(accessory)
+        if s.main_visible {
+            Mac.activate()
+        }
+    }
+    if done.pinned != .Some(s.core.pinned) || (s.main_visible && !done.visible) {
+        done.pinned = .Some(s.core.pinned)
+        Mac.window_setup(bytes(MAIN_TITLE).view_of(), s.core.pinned)
+        if s.main_visible && !done.visible {
+            Mac.window_under_tray(bytes(MAIN_TITLE).view_of())
+            Mac.activate()
+        }
+        r.invalidate_all()
+    }
+    done.visible = s.main_visible
+    sync_pictures(mut s, mut r, mut done)
+    if s.copy_card && s.main_visible {
+        // The frame without the copy button has to be on screen first.
+        copy_recap(mut s, mut r, mut done)
+    }
+}
+
+/// The QR codes and glow bands the next frame draws.
+fn sync_pictures(mut s: App, mut r: ui.app.Runner<Win, Msg>, mut done: Done) needs { Mac, ui.WindowHost } {
+    let url = s.core.join_url() ?? ""
+    if !url.is_empty() && s.images.qr_url != url {
+        let old = s.images.qr
+        let _ = r.with_window(.Main) { mut w => s.images.qr = upload_qr(url, done.logo, old, mut w) }
+        s.images.qr_url = url.clone()
+        r.invalidate_all()
+    }
+    if !s.core.join_window {
+        s.images.join_url = ""
+        s.images.join_qr = ui.ImageId.none()
+    } else if s.images.join_url != url && r.is_open(.Join) {
+        let _ = r.with_window(.Join) { mut w => s.images.join_qr = upload_qr(url, done.logo, ui.ImageId.none(), mut w) }
+        Mac.window_card(bytes(plodo_core.strings.JOIN_WINDOW_TITLE).view_of(), 24.0)
+        s.images.join_url = url.clone()
+        r.invalidate_all()
+    }
+    let missing: Vec<BandKey> = []
+    for glow in s.overlay.glows {
+        if s.images.band(glow.band) == ui.ImageId.none() && !(missing.any { k => k == glow.band }) {
+            missing.push(glow.band)
+        }
+    }
+    if missing.is_empty() || !r.is_open(.Overlay) {
+        return
+    }
+    let _ = r.with_window(.Overlay) { mut w =>
+        for key in missing {
+            let (width, height) = key.side.picture()
+            let pixels = band_pixels(key)
+            s.images.bands.push((key, w.upload_image(pixels.view_of(), width, height)))
+        }
+    }
+    r.invalidate_all()
+}
+
+fn copy_recap(mut s: App, mut r: ui.app.Runner<Win, Msg>, mut done: Done)
+    needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let .Some(path) = done.card.take() else {
+        done.card = .Some("/private/tmp/plodo-blood-recap.png")
+        r.invalidate_all()
+        return
+    }
+    let shot = false
+    let _ = r.with_window(.Main) { mut w => shot = w.screenshot(path) }
+    s.copy_card = false
+    if shot && Mac.copy_card(bytes(path).view_of()) {
+        let _ = s.core.apply(.Copied(.RecapPicture))
+    }
+    if (try { std.sys.Fs.remove(path)? }) is .Err(_) {
+        std.sys.Stdio.eprintln("plodo: could not remove $path")
+    }
+    r.invalidate_all()
+}
+
+/// Passes the worker's events on and wakes the window loop for each.
+fn relay(from: std.sync.Channel<plodo_api.Event>, to: std.sync.Channel<plodo_api.Event>)
+    needs { Mac } {
+    // Until the channel closes or the task is cancelled.
+    loop {
+        match try from.recv() {
+            .Ok(event) => {
+                let _ = to.send(move event)
+                Mac.wake()
+            }
+            .Err(_) => break
+        }
+    }
+}
+
+fn is_local(url: str) -> bool {
+    url.contains("://127.0.0.1:") || url.contains("://localhost:")
+}
+
+/// The server to talk to. It has to be named: this experiment must never reach the production service.
+fn endpoints() -> Option<plodo_api.Endpoints> needs { std.sys.Env } {
+    let api = std.sys.Env.var("PLODO_API") ?? ""
+    let stream = std.sys.Env.var("PLODO_STREAM") ?? ""
+    if !is_local(api) || !is_local(stream) {
+        return .None
+    }
+    match try plodo_api.Endpoints.from_env(true) {
+        .Ok(found) => .Some(found),
+        .Err(_) => .None,
+    }
+}
+
+/// Where the app keeps its settings and finds the pictures it draws with.
+fn paths() -> (str, str) needs { std.sys.Env } {
+    let home = std.sys.Env.var("PLODO_BLOOD_HOME") ?? {
+        let user = std.sys.Env.var("HOME") ?? "."
+        "$user/Library/Application Support/plodo-blood"
+    }
+    let assets = std.sys.Env.var("PLODO_BLOOD_ASSETS") ?? "../presenter/assets"
+    ("$home/prefs.json", assets)
+}
+
+fn run(move server: plodo_api.Endpoints) needs {
+    Mac, plodo_core.persist.CredentialStore, ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio,
+    std.sys.Net, std.sys.Poll, std.sys.Dns, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, tls.Tls
+} {
+    let (prefs_path, assets) = paths()
+    let forced: Option<bool> = match std.sys.Env.var("PLODO_APPEARANCE") ?? "" {
+        "dark" => .Some(true),
+        "light" => .Some(false),
+        _ => .None,
+    }
+    let drive = std.sys.Env.var("PLODO_BLOOD_DRIVE")
+    let site = server.site()
+    let settings = plodo_api.Settings { endpoints: move server, app_version: VERSION.clone() }
+
+    // The tasks below borrow the channels, so they are made first and outlive the scope.
+    let host = Host {
+        inbox: std.sync.Channel<plodo_api.Input>.unbounded(),
+        events: std.sync.Channel<plodo_api.Event>.unbounded(),
+        prefs_path,
+    }
+    let raw = std.sync.Channel<plodo_api.Event>.unbounded()
+    let wake_fd = Mac.wake_fd()
+    let seed = std.time.wall_ns().to_u64()
+
+    scope {
+        let net = fork { plodo_api.serve(host.inbox, raw, settings) }
+        let forward = fork { relay(raw, host.events) }
+
+        let prefs = read_prefs(host.prefs_path)
+        let core = plodo_core.app.State.new()
+        core.site = move site
+        core.support_link = true
+        let s = App.new(move core, move prefs, seed)
+        s.forced_dark = forced
+        s.dark = forced ?? Mac.is_dark()
+        s.tick()
+        retry_ends(s.prefs, host)
+        let saved = restored(mut s.prefs, s.now)
+        apply(mut s, host, .DisplaysChanged(displays()))
+        apply(mut s, host, .Restore(move saved))
+        let _ = plodo_api.send(host.inbox, .CheckServer)
+
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        r.set_quit_policy(.Explicit)
+        r.font(FACE_QUICK, "$assets/fonts/Quicksand-Bold.ttf")
+        r.font(FACE_CODE, "$assets/fonts/CourierPrime-Bold.ttf")
+        let done = Done {}
+        while r.next(mut s, { state, mut sh => shell(state, wake_fd, mut sh) }, draw,
+            { mut state, move msg, mut cmds =>
+                update(mut state, host, move msg)
+                if state.quitting {
+                    cmds.quit()
+                }
+            }) {
+            sync(mut s, mut r, mut done, assets)
+            if drive is .Some(path) {
+                drive_step(mut s, host, mut r, path)
+            }
+        }
+        let _ = plodo_api.send(host.inbox, .Shutdown)
+        let _ = std.tasks.Task.join(move net)
+        std.tasks.Task.cancel(move forward)
+    }
+    let Host { inbox, events, prefs_path: _ } = move host
+    std.sync.Channel.release(move inbox)
+    std.sync.Channel.release(move events)
+    std.sync.Channel.release(move raw)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let .Some(server) = endpoints() else {
+        std.sys.Stdio.eprintln("plodo: set PLODO_API and PLODO_STREAM to a local server (see run.sh)")
+        return 2
+    }
+    provide {
+        Mac, ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, tls.awslc.Sys, tls.awslc.Live,
+        CredentialStore.Keychain
+    } {
+        run(move server)
+    }
+    0
+}

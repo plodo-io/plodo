@@ -1,0 +1,414 @@
+namespace plodo_core.machine
+
+const NOW: i64 = 1_000_000
+
+fn token_at(exp: i64) -> str {
+    "e30.${std.enc.base64_str(std.bytes.of_str("{\"exp\":$exp}"), .UrlNoPad)}.sig"
+}
+
+fn live() -> str {
+    token_at(NOW + 3600)
+}
+
+fn emojis() -> Vec<str> {
+    ["\u{1F44D}", "\u{1F44E}", "\u{1F600}"]
+}
+
+fn run(mut m: SessionMachine, move e: Event) {
+    let _ = m.step(move e)
+}
+
+fn creating() -> SessionMachine {
+    let m = SessionMachine.new()
+    run(mut m, .UserCreate { emoji_ids: emojis() })
+    m
+}
+
+fn active() -> SessionMachine {
+    let m = creating()
+    run(mut m, .CreateOk { session_id: "s1", token: live() })
+    m
+}
+
+fn connected() -> SessionMachine {
+    let m = active()
+    run(mut m, .StreamOpened)
+    m
+}
+
+fn ended() -> SessionMachine {
+    let m = connected()
+    run(mut m, .UserEnd { now: NOW })
+    m
+}
+
+fn one_option(count: u64) -> plodo_core.session.Session {
+    plodo_core.session.Session { id: "s", options: [plodo_core.session.VoteOption { emoji: "\u{1F44D}", count }] }
+}
+
+fn count_of(m: SessionMachine, i: u64) -> u64 {
+    if m.session() is .Some(s) { s.options[i].count } else { std.u64.MAX }
+}
+
+test "b9: pill and reconnect" {
+    let idle = SessionMachine.new()
+    assert idle.pill() == .Ready
+    assert idle.pill().label() == "Ready"
+    assert !idle.can_reconnect()
+
+    let m = active()
+    assert m.pill().label() == "Connecting\u{2026}"
+    assert m.can_reconnect()
+    run(mut m, .StreamOpened)
+    assert m.pill().label() == "Connected"
+
+    assert m.step(.StreamEnded { jitter: 0.5 }) == [Effect.StartRetryTimer { secs: 1 }]
+    assert m.pill().label() == "Reconnecting in 1s"
+    assert m.can_reconnect()
+
+    // Reconnect from Retrying: Connecting at once, timer cancelled.
+    let connect: Vec<Effect> = [.CancelRetryTimer, .Net(.Connect)]
+    assert m.step(.Reconnect) == connect
+    assert m.stream() == .Connecting
+
+    // Reconnect from Closed.
+    m.stream = .Closed
+    assert m.step(.Reconnect) == connect
+    assert m.stream() == .Connecting
+
+    // Reconnect from Connecting (one press, one Connect; the driver replaces the attempt).
+    assert m.step(.Reconnect) == connect
+    assert m.stream() == .Connecting
+
+    // Reconnect from Open: Connecting, no marker, first backoff step.
+    let c = connected()
+    assert !c.votes_may_be_missing()
+    assert c.step(.Reconnect) == connect
+    assert c.stream() == .Connecting
+    assert c.pill().label() == "Connecting\u{2026}"
+    assert !c.votes_may_be_missing()
+    // A failed connect after it is marked, and waits the first step.
+    assert c.step(.StreamEnded { jitter: 0.5 }) == [Effect.StartRetryTimer { secs: 1 }]
+    assert !c.votes_may_be_missing() // a short gap is not mentioned
+
+    // Without a session: nothing.
+    let n = SessionMachine.new()
+    assert n.step(.Reconnect).is_empty()
+    assert n.stream() == .Idle
+
+    // Countdown (second failure waits 2 s).
+    run(mut m, .StreamEnded { jitter: 0.5 })
+    assert m.pill() == .Reconnecting { in_secs: 2 }
+    run(mut m, .Tick)
+    assert m.pill().label() == "Reconnecting in 1s"
+    assert m.step(.RetryTimerFired) == [Effect.Net(.Connect)]
+    assert m.stream() == .Connecting
+}
+
+test "b11: ending does not wait, and a failure never brings the session back" {
+    let m = connected()
+    let effects = m.step(.UserEnd { now: NOW })
+    assert effects == [Effect.Net(.EndSession), .CancelRetryTimer, .Net(.Disconnect), .Persist]
+    assert m.phase() == .NoSession
+    assert m.notice().is_none() && m.session().is_none() && !m.is_busy()
+    let statuses: Vec<Option<u16>> = [.Some(500), .Some(400), .None]
+    for status in statuses {
+        let before = m.clone()
+        assert m.step(.EndFailed { status }).is_empty()
+        assert m == before
+    }
+    // Nor does a late answer disturb the next session.
+    run(mut m, .UserCreate { emoji_ids: emojis() })
+    run(mut m, .EndFailed { status: .None })
+    assert m.phase() == .Creating
+}
+
+test "b12: create is busy, and errors" {
+    let m = SessionMachine.new()
+    assert !m.is_busy()
+    assert m.step(.UserCreate { emoji_ids: emojis() }) == [Effect.Net(.CreateSession(emojis()))]
+    assert m.is_busy()
+    let before = m.clone()
+    assert m.step(.UserCreate { emoji_ids: ["x"] }).is_empty()
+    assert m == before
+
+    run(mut m, .CreateFailed { title: .Some("Invalid options"), status: .Some(400) })
+    assert m.phase() == .NoSession
+    assert !m.is_busy()
+    assert m.notice() == .Some("Invalid options")
+
+    // No title: fixed fallback.
+    run(mut m, .UserCreate { emoji_ids: emojis() })
+    assert m.notice().is_none()
+    run(mut m, .CreateFailed { title: .None, status: .None })
+    assert m.notice() == .Some(NOTICE_CREATE_FAILED)
+}
+
+fn notice_of_failed_start(move title: Option<str>, status: Option<u16>) -> str {
+    let m = creating()
+    run(mut m, .CreateFailed { title, status })
+    m.notice() ?? "a notice is missing"
+}
+
+test "a failed start says what the presenter can do" {
+    assert notice_of_failed_start(.Some("x"), .None) == plodo_core.strings.START_OFFLINE
+    assert notice_of_failed_start(.Some("x"), .Some(503)) == plodo_core.strings.START_SERVER_TROUBLE
+    assert notice_of_failed_start(.Some("Busy"), .Some(429)) == "Busy"
+    assert notice_of_failed_start(.None, .None) == NOTICE_CREATE_FAILED
+    let m = creating()
+    run(mut m, .NetUnavailable)
+    assert m.phase() == .NoSession
+    assert m.notice() == .Some(plodo_core.strings.NEEDS_RESTART)
+}
+
+test "b14: terminate after end is silent" {
+    let m = ended()
+    let before = m.clone()
+    assert m.step(.Terminate).is_empty()
+    assert m == before
+}
+
+test "b14: terminate while active gives a notice" {
+    let starts: Vec<SessionMachine> = [active(), connected()]
+    for start in starts {
+        let m = start.clone()
+        run(mut m, .Terminate)
+        assert m.phase() == .NoSession
+        assert m.notice() == .Some("Session was closed")
+        assert m.session().is_none()
+    }
+    let m = connected()
+    run(mut m, .StreamEnded { jitter: 0.0 })
+    run(mut m, .Terminate)
+    assert m.notice() == .Some("Session was closed")
+}
+
+test "b19: gap marker" {
+    let m = connected()
+    assert !m.votes_may_be_missing()
+    run(mut m, .Vote { emoji: "\u{1F44D}" })
+    run(mut m, .StreamEnded { jitter: 0.5 })
+    assert !m.votes_may_be_missing() // a drop alone says nothing
+    run(mut m, .StreamLost)
+    assert m.votes_may_be_missing()
+    run(mut m, .RetryTimerFired)
+    run(mut m, .StreamOpened)
+    assert m.votes_may_be_missing() // stays set after reconnect
+    assert count_of(m, 0) == 1 // counts kept across reconnects
+    run(mut m, .UserEnd { now: NOW })
+    assert !m.votes_may_be_missing()
+}
+
+test "b19: an idle timeout then a failed connect sets the marker" {
+    let m = connected()
+    run(mut m, .StreamIdleTimeout)
+    let effects = m.step(.StreamEnded { jitter: 0.5 })
+    assert m.votes_may_be_missing()
+    assert effects == [Effect.StartRetryTimer { secs: 1 }]
+    assert m.stream() is .Retrying { .. }
+    // A refused connect after a timeout takes the ordinary path too.
+    let r = connected()
+    run(mut r, .StreamIdleTimeout)
+    run(mut r, .StreamRefused { now: NOW, jitter: 0.5 })
+    assert r.votes_may_be_missing()
+    run(mut r, .RetryTimerFired)
+    run(mut r, .StreamOpened)
+    run(mut r, .StreamIdleTimeout)
+    assert r.votes_may_be_missing() // marker stays
+}
+
+test "b19: idle timeouts in a row mark but never grow the delay" {
+    let m = connected()
+    for _ in 0..20 {
+        assert m.step(.StreamIdleTimeout).contains(.Net(.Connect))
+        run(mut m, .StreamOpened)
+        run(mut m, .StreamProved)
+        assert m.votes_may_be_missing()
+    }
+    assert m.step(.StreamEnded { jitter: 0.5 }) == [Effect.StartRetryTimer { secs: 1 }]
+}
+
+test "m3: an expired token drops the session" {
+    // At app start: expired and undecodable tokens.
+    let bad: Vec<str> = [token_at(NOW - 1), "garbage"]
+    for t in bad {
+        let m = SessionMachine.new()
+        let effects = m.step(.AppStart { session: one_option(4), token: t.clone(), now: NOW })
+        assert m.phase() == .NoSession
+        assert m.session().is_none()
+        assert m.notice().is_some()
+        assert !effects.contains(.Net(.EndSession))
+        assert !effects.contains(.Net(.Connect))
+    }
+    // At app start: a live token resumes.
+    let m = SessionMachine.new()
+    assert m.step(.AppStart { session: one_option(4), token: live(), now: NOW }) == [Effect.Net(.Connect)]
+    assert m.phase() == .Active
+    assert count_of(m, 0) == 4
+
+    // On end: expired token, no DELETE.
+    let c = connected()
+    let effects = c.step(.UserEnd { now: NOW + 7200 })
+    assert c.phase() == .NoSession
+    assert c.notice().is_some()
+    assert !effects.contains(.Net(.EndSession))
+    assert effects.contains(.Persist)
+}
+
+test "f10: audienceJoined is ignored" {
+    let starts: Vec<SessionMachine> = [SessionMachine.new(), creating(), active(), connected()]
+    for start in starts {
+        let m = start.clone()
+        assert m.step(.Other { name: "audienceJoined" }).is_empty()
+        assert m == start
+    }
+}
+
+test "machine happy path" {
+    let m = SessionMachine.new()
+    run(mut m, .UserCreate { emoji_ids: emojis() })
+    let effects = m.step(.CreateOk { session_id: "s1", token: live() })
+    assert effects.contains(.Persist)
+    assert effects.contains(.Net(.Connect))
+    assert m.phase() == .Active
+    run(mut m, .StreamOpened)
+    assert m.pill() == .Connected
+
+    for _ in 0..3 {
+        assert m.step(.Vote { emoji: "\u{1F44D}" }).contains(.Spawn("\u{1F44D}"))
+    }
+    // Unknown vote: no count, no spawn.
+    assert m.step(.Vote { emoji: "\u{1F985}" }).is_empty()
+    assert count_of(m, 0) == 3
+
+    let end = m.step(.UserEnd { now: NOW })
+    assert end[0] == .Net(.EndSession)
+    assert m.phase() == .NoSession
+    run(mut m, .Terminate)
+    assert m.phase() == .NoSession
+    assert m.notice().is_none()
+    assert m.pill() == .Ready
+    // Votes outside a session are ignored.
+    assert m.step(.Vote { emoji: "\u{1F44D}" }).is_empty()
+}
+
+test "machine backoff sequence and reset" {
+    let m = active()
+    let secs: Vec<u32> = []
+    for _ in 0..8 {
+        let effects = m.step(.StreamEnded { jitter: 0.5 })
+        assert effects.len() == 1
+        if effects[0] is .StartRetryTimer { secs: s } {
+            secs.push(s)
+        }
+        run(mut m, .RetryTimerFired)
+    }
+    assert secs == [1, 2, 4, 8, 16, 16, 16, 16]
+    // Opening alone proves nothing.
+    run(mut m, .StreamOpened)
+    assert m.step(.StreamEnded { jitter: 0.5 }) == [Effect.StartRetryTimer { secs: 16 }]
+    run(mut m, .RetryTimerFired)
+    run(mut m, .StreamOpened)
+    run(mut m, .StreamProved)
+    assert m.step(.StreamEnded { jitter: 0.5 }) == [Effect.StartRetryTimer { secs: 1 }]
+}
+
+test "d2: a refused stream with an expired token drops the session" {
+    let m = creating()
+    run(mut m, .CreateOk { session_id: "s1", token: token_at(NOW + 10) })
+    let effects = m.step(.StreamRefused { now: NOW + 10, jitter: 0.5 })
+    assert m.phase() == .NoSession
+    assert m.session().is_none()
+    assert m.notice() == .Some(NOTICE_TOKEN_EXPIRED)
+    assert effects == [Effect.CancelRetryTimer, .Net(.Disconnect), .Persist]
+}
+
+test "d2: a refused stream with a valid token retries" {
+    let a = active()
+    let b = a.clone()
+    let effects = a.step(.StreamRefused { now: NOW, jitter: 0.5 })
+    assert effects == b.step(.StreamEnded { jitter: 0.5 })
+    assert effects.len() == 1 && effects[0] is .StartRetryTimer { .. }
+    assert a == b
+    assert a.phase() == .Active
+    assert a.session().is_some() && a.notice().is_none()
+    assert !a.votes_may_be_missing()
+    // no session: ignored
+    let n = SessionMachine.new()
+    assert n.step(.StreamRefused { now: NOW, jitter: 0.5 }).is_empty()
+}
+
+fn all_events() -> Vec<Event> {
+    [
+        Event.UserCreate { emoji_ids: emojis() },
+        .CreateOk { session_id: "s2", token: live() },
+        .CreateFailed { title: .None, status: .Some(500) },
+        .AppStart { session: one_option(0), token: live(), now: NOW },
+        .StreamOpened,
+        .StreamProved,
+        .StreamEnded { jitter: 0.3 },
+        .StreamEnded { jitter: std.f64.NAN },
+        .StreamIdleTimeout,
+        .RetryTimerFired,
+        .Tick,
+        .Reconnect,
+        .Vote { emoji: "\u{1F44D}" },
+        .Vote { emoji: "" },
+        .Terminate,
+        .Other { name: "x" },
+        .UserEnd { now: NOW },
+        .UserEnd { now: NOW + 1_000_000 },
+        .EndFailed { status: .None },
+        .EndFailed { status: .Some(404) },
+        .NetUnavailable,
+        .ResumeFailed { gone: true },
+        .DismissNotice,
+    ]
+}
+
+test "the machine is total" {
+    let retrying = connected()
+    run(mut retrying, .StreamEnded { jitter: 0.5 })
+    let starts: Vec<SessionMachine> = [SessionMachine.new(), creating(), active(), connected(), retrying, ended()]
+    let events = all_events()
+    for start in starts {
+        for first in events {
+            let m = start.clone()
+            run(mut m, first.clone())
+            // A second event on the result must not trap either.
+            for second in events {
+                let after = m.clone()
+                run(mut after, second.clone())
+            }
+        }
+    }
+
+    // Events that make no sense in a phase leave the machine equal to before.
+    let ignored: Vec<(SessionMachine, Event)> = [
+        (SessionMachine.new(), Event.Vote { emoji: "\u{1F44D}" }),
+        (SessionMachine.new(), Event.Terminate),
+        (SessionMachine.new(), Event.StreamOpened),
+        (SessionMachine.new(), Event.Reconnect),
+        (SessionMachine.new(), Event.EndFailed { status: .None }),
+        (creating(), Event.Vote { emoji: "\u{1F44D}" }),
+        (creating(), Event.Terminate),
+        (connected(), Event.CreateOk { session_id: "z", token: live() }),
+    ]
+    for (start, event) in ignored {
+        let m = start.clone()
+        assert m.step(event.clone()).is_empty()
+        assert m == start
+    }
+}
+
+test "the footer says when the server cannot be reached" {
+    let m = SessionMachine.new()
+    assert m.pill() == .Ready
+    run(mut m, .ServerChecked { reachable: false })
+    assert m.pill() == .Offline
+    // Its button asks again.
+    assert m.step(.Reconnect) == [Effect.Net(.CheckServer)]
+    run(mut m, .ServerChecked { reachable: true })
+    assert m.pill() == .Ready
+    assert m.step(.Reconnect).is_empty()
+}

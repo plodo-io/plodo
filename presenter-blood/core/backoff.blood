@@ -1,0 +1,37 @@
+//! Reconnect backoff (plan B16): 1, 2, 4, 8, 16 s, stays at 16 (64 until 2026-12-28: too long in the middle of a talk),
+//! reset when a stream proves alive, with +-10 % jitter from a caller-supplied number so the package needs no RNG.
+
+namespace plodo_core.backoff
+
+/// Longest base delay in seconds.
+pub const MAX_SECS: u32 = 16
+
+/// Backoff state.
+@derive(Eq, Show)
+pub struct Backoff {
+    priv next_secs: u32 = 1,
+}
+
+/// Starts at 1 s.
+pub fn Backoff.new() -> Backoff {
+    Backoff {}
+}
+
+/// Base delay (seconds) of the next retry, then doubles (capped at 16).
+pub fn Backoff.next_base_secs(mut b: Backoff) -> u32 {
+    let now = b.next_secs
+    b.next_secs = std.num.min(now * 2, MAX_SECS)
+    now
+}
+
+/// Delay in seconds with jitter: `base * (0.9 + 0.2 * unit)`, `unit` in [0, 1) (clamped).
+pub fn Backoff.next_delay_secs(mut b: Backoff, unit: f64) -> f64 {
+    let base = b.next_base_secs().to_f64()
+    let jitter = if std.f64.is_nan(unit) { 0.5 } else { std.f64.clamp(unit, 0.0, 1.0) }
+    base * (0.9 + 0.2 * jitter)
+}
+
+/// The stream proved alive: back to 1 s.
+pub fn Backoff.reset(mut b: Backoff) {
+    b.next_secs = 1
+}

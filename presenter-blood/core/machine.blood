@@ -1,0 +1,503 @@
+//! Session state machine (plan 5.3): one pure method, [`SessionMachine.step`], from machine and event to effects.
+//!
+//! Transition table (phase / stream state; anything not listed is ignored and changes nothing):
+//!
+//! | event                   | from                          | to                                             | effects                                                |
+//! |-------------------------|-------------------------------|------------------------------------------------|--------------------------------------------------------|
+//! | UserCreate              | NoSession                     | Creating                                       | Net(CreateSession)                                     |
+//! | CreateOk                | Creating                      | Active / Connecting                            | Persist, Net(Connect)                                  |
+//! | CreateFailed            | Creating                      | NoSession + notice                             |                                                        |
+//! | AppStart (live token)   | NoSession                     | Active / Connecting                            | Net(Connect)                                           |
+//! | AppStart (expired)      | NoSession                     | NoSession + notice (M3)                        | Persist                                                |
+//! | StreamOpened            | Active                        | stream Connected                               | CancelRetryTimer if retrying                           |
+//! | StreamProved            | Active                        | backoff reset                                  |                                                        |
+//! | StreamEnded             | Active                        | stream Retrying (B19)                          | StartRetryTimer                                        |
+//! | StreamLost              | Active                        | gap flag set (B19)                             |                                                        |
+//! | StreamIdleTimeout       | Active                        | stream Connecting, gap flag set, no backoff    | CancelRetryTimer, Net(Connect)                         |
+//! | StreamRefused (live)    | Active                        | as StreamEnded (D2)                            | StartRetryTimer                                        |
+//! | StreamRefused (expired) | Active                        | NoSession + notice (M3, D2)                    | CancelRetryTimer, Disconnect, Persist                  |
+//! | Tick                    | Active                        | Retrying in_secs - 1                           |                                                        |
+//! | RetryTimerFired         | Active (Retrying)             | stream Connecting                              | Net(Connect)                                           |
+//! | Reconnect               | Active (any stream state)     | stream Connecting                              | CancelRetryTimer, Net(Connect)                         |
+//! | Vote (counted)          | Active                        | count + 1                                      | Persist, Spawn                                         |
+//! | Terminate               | Active                        | NoSession + notice "Session was closed" (B14)  | CancelRetryTimer, Disconnect, Persist                  |
+//! | UserEnd (live token)    | Active                        | NoSession, silent: the DELETE runs behind      | Net(EndSession), CancelRetryTimer, Disconnect, Persist |
+//! | UserEnd (expired)       | Active                        | NoSession + notice (M3), no DELETE             | CancelRetryTimer, Disconnect, Persist                  |
+//! | EndFailed               | any                           | unchanged: the DELETE failed (B11)             |                                                        |
+//! | Other (stream event)    | any                           | unchanged (F10)                                |                                                        |
+
+namespace plodo_core.machine
+
+/// Notice shown after `terminate` (B14).
+pub const NOTICE_TERMINATED: str = "Session was closed"
+// OPEN: the plan fixes no text for these two notices; the wording is mine.
+/// Notice when create fails without a ProblemDetails title.
+pub const NOTICE_CREATE_FAILED: str = "Could not create the session"
+/// Notice when the host token has expired (M3).
+pub const NOTICE_TOKEN_EXPIRED: str = "Session expired"
+
+/// Where the session is in its life.
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    /// No session.
+    NoSession,
+    /// Create request in flight.
+    Creating,
+    /// Session exists.
+    Active,
+}
+
+/// State of the event stream.
+@derive(Copy, Eq, Show)
+pub enum StreamState {
+    /// No stream wanted.
+    Idle,
+    /// Connecting, not yet open.
+    Connecting,
+    /// Open (HTTP 200, event-stream).
+    Connected,
+    /// Waiting to retry, with the seconds left.
+    Retrying { in_secs: u32 },
+    /// Stream closed and not retrying.
+    Closed,
+}
+
+/// What the status pill shows (B9).
+@derive(Copy, Eq, Show)
+pub enum Pill {
+    /// No session.
+    Ready,
+    /// No session, and the server cannot be reached.
+    Offline,
+    /// A session is being created.
+    Starting,
+    /// Connecting to the stream.
+    Connecting,
+    /// Stream open.
+    Connected,
+    /// Waiting to retry, with the seconds left.
+    Reconnecting { in_secs: u32 },
+}
+
+/// The text on the pill.
+pub fn Pill.label(p: Pill) -> str {
+    match p {
+        .Ready => "Ready",
+        .Offline => "No connection",
+        .Starting => "Starting\u{2026}",
+        .Connecting => "Connecting\u{2026}",
+        .Connected => "Connected",
+        .Reconnecting { in_secs } => "Reconnecting in ${in_secs}s",
+    }
+}
+
+/// Commands for the net thread (plan 4.6).
+@derive(Eq, Show)
+pub enum NetCmd {
+    /// POST a session with these emoji.
+    CreateSession(Vec<str>),
+    /// DELETE the session.
+    EndSession,
+    /// Open the event stream.
+    Connect,
+    /// Close the event stream.
+    Disconnect,
+    /// Ask whether the server can be reached; answered with [`Event.ServerChecked`].
+    CheckServer,
+    /// Stop the net thread.
+    Shutdown,
+}
+
+/// Something that happened.
+@derive(Eq, Show)
+pub enum Event {
+    /// Whether the server answered when it was asked.
+    ServerChecked { reachable: bool },
+    /// The presenter has seen the warning about a gap. The next gap brings it back.
+    DismissMissing,
+    /// The user asks to create a session with these emoji.
+    UserCreate { emoji_ids: Vec<str> },
+    /// Create succeeded: server session id and host JWT.
+    CreateOk { session_id: str, token: str },
+    /// Create failed: ProblemDetails title and HTTP status, if any.
+    CreateFailed { title: Option<str>, status: Option<u16> },
+    /// App start with a restored session, its host token and the Unix seconds.
+    AppStart { session: plodo_core.session.Session, token: str, now: i64 },
+    /// The stream opened.
+    StreamOpened,
+    /// The open stream delivered something or lasted a while: the connection is good again.
+    StreamProved,
+    /// The stream failed or closed. `jitter` is in [0, 1).
+    StreamEnded { jitter: f64 },
+    /// The stream has stayed away past `plodo_core.app.LOST_ALERT_AFTER_S`.
+    StreamLost,
+    /// The stream ended by the client's own read timeout (proactive reconnect, D22): no marker, no backoff. The machine
+    /// connects at once; if that connect does not open, the ordinary path applies.
+    StreamIdleTimeout,
+    /// The stream connect was answered 401 or 403 (decision D2).
+    StreamRefused { now: i64, jitter: f64 },
+    /// The retry timer fired.
+    RetryTimerFired,
+    /// One second passed.
+    Tick,
+    /// The user presses reconnect.
+    Reconnect,
+    /// A `vote` stream event.
+    Vote { emoji: str },
+    /// A `terminate` stream event.
+    Terminate,
+    /// A stream event with any other name.
+    Other { name: str },
+    /// The user asks to end the session.
+    UserEnd { now: i64 },
+    /// The DELETE of an ended session failed (the driver may still be trying). The session stays ended. The status is
+    /// `.None` for a transport error.
+    EndFailed { status: Option<u16> },
+    /// The net thread is not there to take a request: only a restart helps.
+    NetUnavailable,
+    /// A session was saved, but it cannot be taken up again. `gone`: never, so it is forgotten; otherwise it stays
+    /// saved for another launch.
+    ResumeFailed { gone: bool },
+    /// The user dismisses the notice.
+    DismissNotice,
+}
+
+/// Something for the app to carry out.
+@derive(Eq, Show)
+pub enum Effect {
+    /// Send to the net thread.
+    Net(NetCmd),
+    /// Save the session (or its absence) and token.
+    Persist,
+    /// A counted vote: start a particle for this emoji.
+    Spawn(str),
+    /// Start the retry timer.
+    StartRetryTimer { secs: u32 },
+    /// Cancel the retry timer.
+    CancelRetryTimer,
+}
+
+/// The session state machine.
+@derive(Eq, Show)
+pub struct SessionMachine {
+    priv phase: Phase = Phase.NoSession,
+    priv stream: StreamState = StreamState.Idle,
+    priv session: Option<plodo_core.session.Session> = .None,
+    priv token: Option<str> = .None,
+    priv backoff: plodo_core.backoff.Backoff = plodo_core.backoff.Backoff.new(),
+    /// The text of the message line shown to the user.
+    priv notice: Option<str> = .None,
+    priv votes_may_be_missing: bool = false,
+    /// The last time the server was asked, or written to, it did not answer.
+    priv unreachable: bool = false,
+    priv pending_options: Vec<str> = [],
+}
+
+/// A machine with no session.
+pub fn SessionMachine.new() -> SessionMachine {
+    SessionMachine {}
+}
+
+/// Current phase.
+pub fn SessionMachine.phase(m: SessionMachine) -> Phase {
+    m.phase
+}
+
+/// Current stream state.
+pub fn SessionMachine.stream(m: SessionMachine) -> StreamState {
+    m.stream
+}
+
+/// The session, if any.
+pub fn SessionMachine.session(m: SessionMachine) -> Option<view plodo_core.session.Session> {
+    match m.session {
+        .Some(session) => .Some(session),
+        .None => .None,
+    }
+}
+
+/// The host token, if any.
+pub fn SessionMachine.token(m: SessionMachine) -> Option<str> {
+    m.token.clone()
+}
+
+/// The notice, if any.
+pub fn SessionMachine.notice(m: SessionMachine) -> Option<str> {
+    m.notice.clone()
+}
+
+/// True while votes may have been lost in a stream gap (B19).
+pub fn SessionMachine.votes_may_be_missing(m: SessionMachine) -> bool {
+    m.votes_may_be_missing
+}
+
+/// True while a create request is in flight (B12). Ending does not wait for the server.
+pub fn SessionMachine.is_busy(m: SessionMachine) -> bool {
+    m.phase == .Creating
+}
+
+/// True whenever a session exists (B9).
+pub fn SessionMachine.can_reconnect(m: SessionMachine) -> bool {
+    m.session.is_some()
+}
+
+/// What the status pill shows (B9).
+pub fn SessionMachine.pill(m: SessionMachine) -> Pill {
+    if m.phase == .Creating {
+        return .Starting
+    }
+    if m.session.is_none() {
+        return if m.unreachable { .Offline } else { .Ready }
+    }
+    match m.stream {
+        .Connected => .Connected,
+        .Retrying { in_secs } => .Reconnecting { in_secs },
+        .Closed => .Reconnecting { in_secs: 0 },
+        .Idle | .Connecting => .Connecting,
+    }
+}
+
+priv fn SessionMachine.has_session(m: SessionMachine) -> bool {
+    m.phase == .Active
+}
+
+priv fn SessionMachine.token_expired(m: SessionMachine, now: i64) -> bool {
+    if m.token is .Some(token) { plodo_core.jwt.is_expired(token, now) } else { true }
+}
+
+/// Back to NoSession; the effects close the stream and save the absence.
+priv fn SessionMachine.drop_session(mut m: SessionMachine, move notice: Option<str>) -> Vec<Effect> {
+    m.phase = .NoSession
+    m.stream = .Idle
+    m.session = .None
+    m.token = .None
+    m.backoff.reset()
+    m.votes_may_be_missing = false
+    m.pending_options.clear()
+    m.notice = notice
+    [.CancelRetryTimer, .Net(.Disconnect), .Persist]
+}
+
+priv fn SessionMachine.start_session(
+    mut m: SessionMachine,
+    move session: plodo_core.session.Session,
+    move token: str,
+) -> Vec<Effect> {
+    m.phase = .Active
+    m.stream = .Connecting
+    m.session = .Some(session)
+    m.token = .Some(token)
+    m.backoff.reset()
+    m.votes_may_be_missing = false
+    m.notice = .None
+    [.Net(.Connect)]
+}
+
+priv fn SessionMachine.record_vote(mut m: SessionMachine, emoji: str) -> bool {
+    let .Some(session) = m.session.take() else { return false }
+    let counted = session.record_vote(emoji)
+    m.session = .Some(session)
+    counted
+}
+
+priv fn SessionMachine.create_failed(mut m: SessionMachine, move title: Option<str>, status: Option<u16>) -> Vec<Effect> {
+    if m.phase != .Creating {
+        return []
+    }
+    m.phase = .NoSession
+    m.pending_options.clear()
+    // No status and no title: the request never went out, and there is nothing to say about why.
+    let text = match status {
+        .None if title.is_some() => plodo_core.strings.START_OFFLINE.clone(),
+        .Some(code) if code >= 500 => plodo_core.strings.START_SERVER_TROUBLE.clone(),
+        _ => usable_title(move title),
+    }
+    m.notice = .Some(text)
+    // No answer at all: the footer says so, until the server can be reached again.
+    if status.is_none() {
+        m.unreachable = true
+        return [.Net(.CheckServer)]
+    }
+    []
+}
+
+priv fn usable_title(move title: Option<str>) -> str {
+    let text = title.unwrap_or("")
+    if text.trim().is_empty() { NOTICE_CREATE_FAILED.clone() } else { text }
+}
+
+/// Applies one event and returns the effects to carry out. Total: never traps.
+pub fn SessionMachine.step(mut m: SessionMachine, move e: Event) -> Vec<Effect> {
+    match move e {
+        .UserCreate { emoji_ids } => {
+            if m.phase != .NoSession {
+                return []
+            }
+            m.phase = .Creating
+            m.notice = .None
+            m.pending_options = emoji_ids.clone()
+            [.Net(.CreateSession(emoji_ids))]
+        }
+        .CreateOk { session_id, token } => {
+            if m.phase != .Creating {
+                return []
+            }
+            let chosen = std.mem.replace(mut m.pending_options, [])
+            let options = [plodo_core.session.VoteOption { emoji: emoji.clone() } for emoji in chosen]
+            let session = plodo_core.session.Session { id: session_id, options }
+            let effects: Vec<Effect> = [.Persist]
+            for effect in move m.start_session(move session, move token) {
+                effects.push(effect)
+            }
+            effects
+        }
+        .CreateFailed { title, status } => m.create_failed(move title, status),
+        .ServerChecked { reachable } => {
+            m.unreachable = !reachable
+            []
+        }
+        .DismissMissing => {
+            m.votes_may_be_missing = false
+            []
+        }
+        .AppStart { session, token, now } => {
+            if m.phase != .NoSession {
+                return []
+            }
+            if plodo_core.jwt.is_expired(token, now) {
+                m.notice = .Some(NOTICE_TOKEN_EXPIRED.clone())
+                return [.Persist]
+            }
+            m.start_session(move session, move token)
+        }
+        .StreamOpened => {
+            if !m.has_session() {
+                return []
+            }
+            let was_retrying = m.stream is .Retrying { .. }
+            m.stream = .Connected
+            m.unreachable = false
+            if was_retrying { [.CancelRetryTimer] } else { [] }
+        }
+        // Not on open: a server that answers and closes at once would otherwise be asked again every second.
+        .StreamProved => {
+            if m.has_session() {
+                m.backoff.reset()
+            }
+            []
+        }
+        .StreamEnded { jitter } => {
+            if !m.has_session() {
+                return []
+            }
+            let delay = m.backoff.next_delay_secs(jitter)
+            let secs = std.f64.max(std.f64.ceil(delay), 1.0).to_u32()
+            m.stream = .Retrying { in_secs: secs }
+            [.StartRetryTimer { secs }]
+        }
+        // Away for longer than the server holds reactions: some may really be gone. A shorter gap loses none.
+        .StreamLost => {
+            if m.has_session() {
+                m.votes_may_be_missing = true
+            }
+            []
+        }
+        // Silence past the server's keep-alives: the connection was dead for a while, so votes may be lost.
+        .StreamIdleTimeout => {
+            if !m.has_session() {
+                return []
+            }
+            m.votes_may_be_missing = true
+            m.stream = .Connecting
+            [.CancelRetryTimer, .Net(.Connect)]
+        }
+        .StreamRefused { now, jitter } => {
+            if !m.has_session() {
+                return []
+            }
+            if m.token_expired(now) {
+                m.drop_session(.Some(NOTICE_TOKEN_EXPIRED.clone()))
+            } else {
+                m.step(.StreamEnded { jitter })
+            }
+        }
+        .Tick => {
+            if m.has_session() {
+                if m.stream is .Retrying { in_secs } {
+                    m.stream = .Retrying { in_secs: std.u32.saturating_sub(in_secs, 1) }
+                }
+            }
+            []
+        }
+        .RetryTimerFired => {
+            if !m.has_session() || !(m.stream is .Retrying { .. }) {
+                return []
+            }
+            m.stream = .Connecting
+            [.Net(.Connect)]
+        }
+        .Reconnect => {
+            if !m.has_session() {
+                return if m.unreachable { [.Net(.CheckServer)] } else { [] }
+            }
+            if m.stream == .Idle {
+                return []
+            }
+            // The client ends its own stream (B9, B19): first backoff step.
+            if m.stream == .Connected {
+                m.backoff.reset()
+            }
+            m.stream = .Connecting
+            [.CancelRetryTimer, .Net(.Connect)]
+        }
+        .Vote { emoji } => {
+            if !m.has_session() || !m.record_vote(emoji) {
+                return []
+            }
+            // OPEN: every counted vote gives a Persist effect (counts survive a restart, B19).
+            [.Persist, .Spawn(emoji)]
+        }
+        .Terminate => {
+            if !m.has_session() {
+                return []
+            }
+            m.drop_session(.Some(NOTICE_TERMINATED.clone()))
+        }
+        .Other { .. } => [],
+        .UserEnd { now } => {
+            if m.phase != .Active {
+                return []
+            }
+            if m.token_expired(now) {
+                return m.drop_session(.Some(NOTICE_TOKEN_EXPIRED.clone()))
+            }
+            // Optimistic: over for the presenter at once. The DELETE comes first, while the net thread has the token.
+            let effects: Vec<Effect> = [.Net(.EndSession)]
+            for effect in move m.drop_session(.None) {
+                effects.push(effect)
+            }
+            effects
+        }
+        .EndFailed { .. } => [],
+        .NetUnavailable => {
+            if m.phase == .Creating {
+                m.phase = .NoSession
+                m.pending_options.clear()
+            }
+            m.unreachable = true
+            m.notice = .Some(plodo_core.strings.NEEDS_RESTART.clone())
+            []
+        }
+        .ResumeFailed { gone } => {
+            if m.phase != .NoSession {
+                return []
+            }
+            m.notice = .Some(plodo_core.strings.NOT_RESUMED.clone())
+            if gone { [.Persist] } else { [] }
+        }
+        .DismissNotice => {
+            m.notice = .None
+            []
+        }
+    }
+}

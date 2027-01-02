@@ -1,0 +1,24 @@
+namespace plodo_core.emoji
+
+test "m5: the palette matches the server's rule, in order" {
+    // The server rejects ASCII in options (plan M5): every id is all non-ASCII.
+    let names: Vec<str> = []
+    for i in 0..PALETTE.len() {
+        let e = PALETTE[i].clone()
+        assert !e.id.is_empty()
+        for c in e.id.chars() {
+            let code: u32 = c
+            assert code > 127
+        }
+        for c in e.asset_id.chars() {
+            let code: u32 = c
+            assert (code >= 48 && code <= 57) || (code >= 97 && code <= 102)
+        }
+        names.push(e.name.clone())
+    }
+    assert std.text.join(names, ",") == "Like,Love,Applause,Celebrate,Funny,Mind blown,Thinking,Dislike"
+    assert PALETTE[1].id.len() == 6 // the heart keeps U+FE0F
+    assert find("\u{2764}") == .Some(1)
+    assert PALETTE[1].asset_id == "2764"
+    assert strip_vs16("\u{2615}\u{FE0F}") == "\u{2615}"
+}

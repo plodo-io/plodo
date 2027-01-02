@@ -1,0 +1,183 @@
+//! Every user-visible text of the three screens. Whitespace of the original templates is collapsed to single spaces.
+//! Inline links and emoji split a paragraph into consecutive segments.
+
+namespace plodo_core.strings
+
+
+// --- Tab bar (components/TabMenu.vue) ---
+/// Tab title of the session screen.
+pub const TAB_SESSION: str = "Session"
+/// Tab title of the settings screen.
+pub const TAB_SETTINGS: str = "Settings"
+
+// --- Setup (views/SetupScreen.vue, components/VotingConfigurator.vue) ---
+/// Title of the setup screen.
+pub const SETUP_TITLE: str = "New session"
+/// Subtitle of the setup screen.
+pub const SETUP_SUBTITLE: str = "Pick up to three reactions"
+/// Text of the start button.
+pub const SETUP_START: str = "Start session"
+/// The Start button while the session is being created (it may be tried more than once).
+pub const SETUP_STARTING: str = "Starting…"
+/// Small link under the setup screen.
+pub const SETUP_FOOTER_SUPPORT_LINK: str = "Support plodo"
+/// Target of the support link.
+pub const SETUP_FOOTER_SUPPORT_URL: str = "https://github.com/sponsors/larsbaunwall"
+/// Text of the site link.
+pub const SETUP_FOOTER_SITE_LINK: str = "plodo.io"
+/// Target of the site link.
+pub const SETUP_FOOTER_SITE_URL: str = "https://www.plodo.io"
+/// The terms line under the footnotes of the setup screen: words, link, target.
+pub const SETUP_TERMS_BEFORE: str = "By starting a session you accept the"
+/// Link text of the terms line.
+pub const SETUP_TERMS_LINK: str = "terms"
+/// Target of the terms link.
+pub const SETUP_TERMS_URL: str = "https://www.plodo.io/terms"
+
+// --- Session (views/PlayingSession.vue) ---
+/// Tooltip of the id button and the copy button.
+pub const SESSION_COPY_TOOLTIP: str = "Copy session code"
+/// Tooltip of the button that copies the join QR code as a picture.
+pub const SESSION_QR_TOOLTIP: str = "Copy QR code for your slides"
+/// The link's half of the copy button, and its chip on the invitation.
+pub const SESSION_LINK_TOOLTIP: str = "Copy the link to the join page"
+/// Row label of the display select.
+pub const SESSION_SCREEN_LABEL: str = "Screen"
+/// Row label of the celebration switch.
+pub const SESSION_CELEBRATE_LABEL: str = "Show celebration"
+/// Tooltip of the celebration switch.
+pub const SESSION_CELEBRATE_TOOLTIP: str = "Toggle celebration on screen"
+/// Text of the end button.
+pub const SESSION_END: str = "End session"
+/// Placeholder of the display select (components/ScreenSelectionDropdown.vue).
+pub const SCREEN_PLACEHOLDER: str = "Select screen"
+/// Tooltip of the reconnect button (components/SessionHealth.vue).
+pub const RECONNECT_TOOLTIP: str = "Reconnect"
+
+// --- Settings (views/SettingsScreen.vue) ---
+/// Heading of the first block.
+pub const SETTINGS_CELEBRATION_TITLE: str = "Celebration"
+/// Row of the layout picker in the settings.
+pub const SETTINGS_LAYOUT_LABEL: str = "Reaction layout"
+/// Row of *Reactions on screen* on the session screen, and the tooltip of its choices.
+pub const SESSION_DENSITY_LABEL: str = "Reactions on screen"
+pub const SESSION_DENSITY_TOOLTIP: str = "How calm your screen stays"
+/// Row of the edge glow switch in the settings, and its tooltip.
+pub const SETTINGS_GLOW_LABEL: str = "Edge glow"
+pub const SETTINGS_GLOW_TOOLTIP: str = "A soft glow in the colour of each emoji where it enters the screen"
+pub const SETTINGS_SCREEN_LABEL: str = "Celebration screen"
+/// Text of the issue button.
+pub const SETTINGS_ISSUE_BUTTON: str = "Report a bug or idea"
+/// Target of the issue button.
+pub const SETTINGS_ISSUE_URL: str = "https://github.com/plodo-io/plodo/issues/new"
+/// The row about data: Apple asks for the privacy policy to be reachable from inside the app.
+pub const SETTINGS_PRIVACY_LINK: str = "Privacy policy"
+/// Target of [`SETTINGS_PRIVACY_LINK`].
+pub const SETTINGS_PRIVACY_URL: str = "https://www.plodo.io/privacy"
+/// The attributions and licence texts of everything the app contains.
+pub const SETTINGS_LICENCES_URL: str = "https://github.com/plodo-io/plodo/blob/master/presenter/THIRD_PARTY_LICENSES.txt"
+/// Heading "Privacy".
+pub const SETTINGS_PRIVACY_TITLE: str = "Privacy"
+/// Heading "About".
+pub const SETTINGS_ABOUT_TITLE: str = "About"
+/// About paragraph 1.
+pub const SETTINGS_ABOUT_P1: str = "plodo started out as an idea to get audiences more involved during online and offline presentations."
+/// The two links under it.
+pub const SETTINGS_INVOLVED_LINK: str = "Source code"
+pub const SETTINGS_LICENCES_LINK: str = "Licences"
+/// Get-involved paragraph, link target.
+pub const SETTINGS_INVOLVED_URL: str = "https://github.com/plodo-io/plodo"
+// OPEN: the three screens carry no text for these new elements; wording is mine.
+/// Marker on a stat card while the stream gap may have lost votes (B19).
+pub const VOTES_MAY_BE_MISSING: str = "votes may be missing"
+
+// --- Tooltips and notices added in plodo's Rust app; the wording is ours. ---
+/// Tooltip of the pin button.
+pub const PIN_TOOLTIP: str = "Keep this window above other apps"
+/// Tooltip of the session tab.
+pub const TAB_SESSION_TOOLTIP: str = "Your session and its reactions"
+/// Tooltip of the settings tab.
+pub const TAB_SETTINGS_TOOLTIP: str = "Screen, layout and about"
+/// Tooltip of an empty reaction slot.
+pub const SLOT_CHOOSE_TOOLTIP: str = "Pick a reaction"
+/// Tooltip of a filled reaction slot.
+pub const SLOT_REMOVE_TOOLTIP: str = "Remove this reaction"
+/// Tooltip of a reaction that waits because three are picked.
+pub const SLOT_FULL_TOOLTIP: str = "Three at most. Remove one first."
+/// Tooltip of the start button.
+pub const START_TOOLTIP: str = "Start a session with these reactions"
+/// Tooltip of the start button while nothing is chosen.
+pub const START_DISABLED_TOOLTIP: str = "Pick a reaction first"
+/// Tooltip of the end button.
+pub const END_TOOLTIP: str = "Stop collecting reactions"
+/// Tooltip of the display select.
+pub const SCREEN_TOOLTIP: str = "Where the reactions appear"
+/// Tooltip of the issue button.
+pub const ISSUE_TOOLTIP: str = "Report a bug or idea on GitHub"
+/// Tooltip of the dismiss button of a notice.
+pub const DISMISS_TOOLTIP: str = "Hide this message"
+/// Notice after copying the session code.
+pub const COPIED_CODE: str = "Code copied"
+/// The toast after the link to the join page was copied.
+pub const COPIED_LINK: str = "Link copied"
+/// Notice after the QR code was copied.
+pub const COPIED_QR: str = "QR code copied"
+/// The emoji drawn beside the four above.
+pub const COPIED_EMOJI: str = "\u{1F4CB}"
+/// The toasts for the connection of a running session.
+pub const CONNECTION_LOST: str = "Connection lost"
+pub const CONNECTED_AGAIN: str = "Connected again"
+pub const CONNECTED_AGAIN_EMOJI: str = "\u{1F64C}"
+/// Alert: a new session's stream has not opened yet, so no reaction can arrive.
+pub const NOT_CONNECTED_YET: str = "Reactions can't reach you just yet"
+/// Toast: the server is slow to answer Start.
+pub const SLOW_START: str = "Still warming up, hang on"
+pub const SLOW_START_EMOJI: str = "\u{1F914}"
+/// Alert: Start got no answer.
+pub const START_OFFLINE: str = "Can't reach plodo. Are you online?"
+/// Alert: Start was answered with a server error.
+pub const START_SERVER_TROUBLE: str = "plodo is catching its breath. Try again shortly"
+/// Alert: the part that talks to the server is gone.
+pub const NEEDS_RESTART: str = "plodo tripped. Restart it to carry on"
+/// Alert at launch: a session was saved, but its key is gone.
+pub const NOT_RESUMED: str = "Couldn't bring back your last session"
+/// The warning about a gap can be put away: its accessible name and tooltip.
+pub const DISMISS_MISSING: str = "Dismiss the warning"
+/// The emoji beside a message that something went wrong.
+pub const JOIN_SHOW: str = "Show on screen"
+/// The same two on the live row, beside a QR code icon.
+pub const JOIN_SHOW_SHORT: str = "Show"
+pub const JOIN_HIDE_SHORT: str = "Hide"
+pub const JOIN_HIDE: str = "Hide from screen"
+pub const JOIN_SHOW_TOOLTIP: str = "Show the join code in a window of its own"
+pub const JOIN_HIDE_TOOLTIP: str = "Close the window with the join code"
+pub const JOIN_WINDOW_TITLE: str = "plodo join code"
+pub const NOTICE_EMOJI: str = "\u{1F615}"
+/// The production site; a QA or local build replaces it with its backend's.
+pub const SITE_URL: str = "https://www.plodo.io"
+/// Status while nobody has reacted yet.
+pub const SESSION_WAITING: str = "Waiting for the first reaction"
+/// After the number of reactions of the last minute.
+pub const SESSION_PACE: str = "reactions in the last minute"
+/// The same for one.
+pub const SESSION_PACE_ONE: str = "reaction in the last minute"
+/// Title of the busiest thirty seconds.
+pub const SESSION_MOMENT: str = "Biggest moment"
+/// Title of the recap.
+pub const RECAP_TITLE: str = "Take a bow"
+/// Under the total on the recap's card.
+pub const RECAP_CARD_REACTIONS: str = "reactions from your audience"
+/// Captions of the three figures on the card.
+pub const RECAP_CARD_LENGTH: str = "talk length"
+pub const RECAP_CARD_MOMENT: str = "loudest moment"
+pub const RECAP_CARD_FAVOURITE: str = "crowd favourite"
+/// The card's signature.
+pub const RECAP_CARD_SITE: str = "plodo.io"
+/// Closes the recap.
+pub const RECAP_DONE: str = "Done"
+/// The name of the share button on the card: it copies the card.
+pub const RECAP_PICTURE: str = "Copy picture"
+/// Tooltip of [`RECAP_PICTURE`].
+pub const RECAP_PICTURE_TOOLTIP: str = "Copy this card, to paste on a slide or in a message"
+/// Said when it is on the clipboard.
+pub const COPIED_PICTURE: str = "Picture copied"

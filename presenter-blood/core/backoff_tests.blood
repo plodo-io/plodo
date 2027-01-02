@@ -1,0 +1,15 @@
+namespace plodo_core.backoff
+
+test "b16: backoff sequence" {
+    // 1,2,4..16, stays at 16; reset once a stream proves alive (not merely on open).
+    let b = Backoff.new()
+    let seq = [b.next_base_secs() for _ in 0..9]
+    assert seq == [1, 2, 4, 8, 16, 16, 16, 16, 16]
+    b.reset()
+    assert b.next_base_secs() == 1
+    // Jitter +-10 %.
+    let c = Backoff.new()
+    assert std.f64.abs(c.next_delay_secs(0.0) - 0.9) < 1e-9
+    assert std.f64.abs(c.next_delay_secs(0.5) - 2.0) < 1e-9
+    assert std.f64.abs(c.next_delay_secs(0.999_999) - 4.4) < 1e-3
+}

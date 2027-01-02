@@ -1,0 +1,100 @@
+/// The edge glow's picture: a bright thin rim on the screen edge with a soft bloom inwards, dying away to both ends.
+/// A port of `plodo-ui/src/overlay/glow.rs`.
+namespace plodo_app
+
+/// Samples along the edge and into the screen. Small: the bitmap is stretched and smooth.
+pub const ALONG: u64 = 128
+pub const DEPTH: u64 = 96
+const RIM: f32 = 0.33
+const BLOOM: f32 = 0.29
+
+/// The side of the screen a band lies on.
+@derive(Copy, Eq, Show)
+pub enum Side {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// The side a point of the screen's edge is on.
+pub fn Side.of(at: (f64, f64), size: (f64, f64)) -> Side {
+    let (x, y) = at
+    let (w, h) = size
+    let best = Side.Top
+    let nearest = y
+    for (side, distance) in [(Side.Bottom, h - y), (Side.Left, x), (Side.Right, w - x)] {
+        if distance < nearest {
+            best = side
+            nearest = distance
+        }
+    }
+    best
+}
+
+pub fn Side.horizontal(s: Side) -> bool {
+    s == .Top || s == .Bottom
+}
+
+/// The width and height of a band picture on this side.
+pub fn Side.picture(s: Side) -> (u64, u64) {
+    if s.horizontal() { (ALONG, DEPTH) } else { (DEPTH, ALONG) }
+}
+
+fn channel(a: u8, b: u8, t: f32) -> f32 {
+    a.to_f32() + (b.to_f32() - a.to_f32()) * t
+}
+
+fn linear(c: f32) -> f32 {
+    if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}
+
+fn encoded(l: f32) -> f32 {
+    if l <= 0.0031308 { l * 12.92 } else { 1.055 * std.f32.pow(l, 1.0 / 2.4) - 0.055 }
+}
+
+/// The colour (0 to 255) to upload so that `colour` at `alpha` is what reaches the screen. `ui` blends a transparent
+/// window in linear light and encodes the premultiplied result, while macOS composites encoded values, so a
+/// see-through pixel comes out far too bright. This undoes it for one alpha; a fade on top still runs in linear light.
+pub fn on_clear_window(colour: f32, alpha: f32) -> f32 {
+    if alpha <= 0.0 {
+        return colour
+    }
+    encoded(std.f32.min(linear(colour / 255.0 * alpha) / alpha, 1.0)) * 255.0
+}
+
+/// Straight-alpha RGBA of the band `key`: from its first colour at one end to its second in the middle and on.
+pub fn band_pixels(key: BandKey) -> Vec<u8> {
+    let (width, height) = key.side.picture()
+    let data: Vec<u8> = Vec.with_capacity(width * height * 4)
+    for y in 0..height {
+        for x in 0..width {
+            let (i, j) = match key.side {
+                .Top => (x, y),
+                .Bottom => (x, height - 1 - y),
+                .Left => (y, x),
+                .Right => (y, width - 1 - x),
+            }
+            let u = i.to_f32() / (ALONG - 1).to_f32()
+            let v = j.to_f32() / (DEPTH - 1).to_f32()
+            let ends = std.f32.pow(std.f32.max(std.f32.sin(std.f32.PI * u), 0.0), 1.6)
+            // The rim is a few points deep; the bloom fades slowly across the whole band and ends at nothing.
+            let core = std.f32.exp(-(v / 0.045) * (v / 0.045))
+            let soft = (1.0 - v) * (1.0 - v)
+            let alpha = std.f32.min((RIM * core + BLOOM * soft) * ends, 1.0)
+            // The rim is lit: nearer to white than its colour.
+            let lit = 0.2 * core
+            // The first half flows into the reaction's colour, the rest stays.
+            let t = std.f32.min(u * 2.0, 1.0)
+            for c in [
+                channel(key.from.0, key.to.0, t),
+                channel(key.from.1, key.to.1, t),
+                channel(key.from.2, key.to.2, t),
+            ] {
+                data.push(std.f32.round(on_clear_window(c + (255.0 - c) * lit, alpha)).to_u8())
+            }
+            data.push(std.f32.round(alpha * 255.0).to_u8())
+        }
+    }
+    data
+}

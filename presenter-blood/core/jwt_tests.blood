@@ -1,0 +1,44 @@
+namespace plodo_core.jwt
+
+fn token_of(payload: str) -> str {
+    "e30.${std.enc.base64_str(std.bytes.of_str(payload), .UrlNoPad)}.sig"
+}
+
+test "the lifetime comes from exp and the claims are read" {
+    let t = token_of(r#"{"exp":1700000000,"session_id":"abc","role":"Host"}"#)
+    let c = decode(t)?
+    assert c.exp == .Some(1_700_000_000)
+    assert c.session_id == .Some("abc")
+    assert c.role == .Some("Host")
+    assert !c.is_expired(1_699_999_999)
+    assert c.is_expired(1_700_000_000) // at exp it is over
+    assert is_expired(t, 1_800_000_000)
+    let d = decode(token_of(r#"{"role":["Presenter","x"]}"#))?
+    assert d.role == .Some("Presenter")
+}
+
+test "an exp that is not a number is not taken for a lifetime" {
+    // Only a number is a lifetime: a string, a bool or a null is ignored (the token then has no known expiry).
+    let cases: Vec<str> = [r#""1700000000""#, "true", "null", "[1700000000]"]
+    for exp in cases {
+        let c = decode(token_of("{\"exp\":$exp}"))?
+        assert c.exp == .None
+    }
+    // A float is truncated, which is what a JSON number written as 1.7e9 means.
+    assert decode(token_of(r#"{"exp":1.7e9}"#))?.exp == .Some(1_700_000_000)
+}
+
+test "padded base64 is accepted" {
+    let payload = std.enc.base64_str(std.bytes.of_str(r#"{"exp":5}"#), .UrlNoPad)
+    assert decode("e30.$payload==.sig")?.exp == .Some(5)
+}
+
+test "a malformed jwt is an error" {
+    assert (try decode("")) == .Err(JwtError.Malformed)
+    assert (try decode("a.b")) == .Err(JwtError.Malformed)
+    assert (try decode("a.b.c.d")) == .Err(JwtError.Malformed)
+    assert (try decode("a.!!!.c")) == .Err(JwtError.Base64)
+    assert (try decode(token_of("[1]"))) == .Err(JwtError.Json)
+    assert (try decode(token_of("nope"))) == .Err(JwtError.Json)
+    assert is_expired("garbage", 0)
+}

@@ -1,0 +1,50 @@
+namespace plodo_api
+
+/// Feeds the chunks through one parser and returns what was reported.
+fn replayed(chunks: [Vec<u8>]) -> Vec<str> {
+    let inbox = std.sync.Channel<Input>.unbounded()
+    let parser = http.SseParser.new()
+    for chunk in chunks {
+        // Only malformed input fails, and these tests feed none.
+        assert (try deliver(mut parser, chunk.view_of(), 0, inbox)).is_ok()
+    }
+    let events: Vec<str> = []
+    while inbox.try_recv() is .Ok(input) {
+        if input is .Stream { signal, .. } {
+            if signal is .Item(event) { events.push("$event") }
+        }
+    }
+    std.sync.Channel.release(move inbox)
+    events
+}
+
+fn bytes(s: str) -> Vec<u8> {
+    std.bytes.of_str(s)
+}
+
+test "framing: comments, CRLF, terminate and other names" {
+    let raw = ": hello\r\nevent: vote\r\ndata: ❤️\r\n\r\n: ka\n\nevent: terminate\ndata:\n\nevent: audienceJoined\ndata: x\n\n"
+    let events = replayed([bytes(raw)])
+    let want: Vec<str> = [
+        "${StreamEvent.Vote("❤️")}",
+        "${StreamEvent.Terminate}",
+        "${StreamEvent.Other("audienceJoined")}",
+    ]
+    assert events == want
+}
+
+test "reads split inside a code point and many data lines" {
+    let all = bytes("event: vote\ndata: 👍\n\nevent: vote\ndata: a\ndata: b\n\n")
+    let want: Vec<str> = ["${StreamEvent.Vote("👍")}", "${StreamEvent.Vote("a\nb")}"]
+    assert replayed([all.slice(0, 18), all.slice(18, all.len())]) == want
+    let single: Vec<Vec<u8>> = [all.slice(i, i + 1) for i in 0..all.len()]
+    assert replayed(single.view_of()) == want
+}
+
+test "only 401 and 403 are an auth failure" {
+    for status in [401u16, 403] {
+        assert ConnectError.is_auth_failure(.Status { status, problem: .None })
+    }
+    assert !ConnectError.is_auth_failure(.Status { status: 500, problem: .None })
+    assert !ConnectError.is_auth_failure(.Timeout)
+}

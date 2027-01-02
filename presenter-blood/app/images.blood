@@ -1,0 +1,136 @@
+/// The pictures of the windows. A picture belongs to the window it was uploaded to, so each window's are listed
+/// apart. `draw` only reads the ids; `sync_images` uploads between two frames.
+namespace plodo_app
+
+/// The colour an icon is painted in.
+@derive(Copy, Eq)
+pub enum Ink {
+    Primary,
+    Secondary,
+    Muted,
+    Strong,
+    White,
+    Footnote,
+}
+
+pub fn Ink.hex(ink: Ink, dark: bool) -> i32 {
+    match ink {
+        .Primary => if dark { 0xC3D3FF } else { 0x06064F },
+        .Secondary => if dark { 0xC3D3FF } else { 0x0000CD },
+        .Muted => if dark { 0xA1A1A6 } else { 0x7A7A7A },
+        .Strong => if dark { 0xF5F5F7 } else { 0x363636 },
+        .White => 0xFFFFFF,
+        .Footnote => if dark { 0x98989D } else { 0x86868B },
+    }
+}
+
+/// Every icon a screen asks for, by file name in `presenter/assets/icons/solid`.
+const ICONS: [(str, Ink); 12] = [
+    ("bullhorn", Ink.Primary),
+    ("bullhorn", Ink.Muted),
+    ("cog", Ink.Primary),
+    ("cog", Ink.Muted),
+    ("play", Ink.White),
+    ("play", Ink.Footnote),
+    ("copy", Ink.Secondary),
+    ("copy", Ink.White),
+    ("external-link-alt", Ink.Muted),
+    ("undo", Ink.Muted),
+    ("qrcode", Ink.Secondary),
+    ("qrcode", Ink.White),
+]
+
+/// Pixels of an icon's square picture: twice its largest size in points.
+const ICON_PX: u32 = 44
+
+pub struct Icon {
+    pub name: str,
+    pub ink: Ink,
+    pub dark: bool,
+    pub id: ui.ImageId,
+}
+
+/// The pictures of all windows.
+pub struct Images {
+    pub icons: Vec<Icon> = [],
+    pub logo_light: ui.ImageId = ui.ImageId { raw: 0 },
+    pub logo_dark: ui.ImageId = ui.ImageId { raw: 0 },
+    /// The white logo on the recap card.
+    pub logo_white: ui.ImageId = ui.ImageId { raw: 0 },
+    /// The QR code in the main window and in the join window, and the link it encodes.
+    pub qr: ui.ImageId = ui.ImageId { raw: 0 },
+    pub qr_url: str = "",
+    pub join_qr: ui.ImageId = ui.ImageId { raw: 0 },
+    pub join_url: str = "",
+    /// In the overlay window.
+    pub bands: Vec<(BandKey, ui.ImageId)> = [],
+}
+
+pub fn Images.icon(m: Images, name: str, ink: Ink, dark: bool) -> ui.ImageId {
+    for icon in m.icons {
+        if icon.name == name && icon.ink == ink && icon.dark == dark {
+            return icon.id
+        }
+    }
+    ui.ImageId.none()
+}
+
+pub fn Images.band(m: Images, key: BandKey) -> ui.ImageId {
+    for (have, id) in m.bands {
+        if have == key {
+            return id
+        }
+    }
+    ui.ImageId.none()
+}
+
+/// Width over height of the wordmark.
+pub const LOGO_ASPECT: f32 = 363.58 / 119.34
+
+/// A picture file drawn into `w` by `h` pixels; `tint` below zero keeps its colours.
+pub fn raster(path: str, w: u32, h: u32, tint: i32) -> Vec<u8> needs { Mac, std.sys.Stdio } {
+    let len = w.to_u64() * h.to_u64() * 4
+    let out: Vec<u8> = Vec.filled(len, 0)
+    if !Mac.raster(bytes(path).view_of(), w, h, tint, mut out.items.slice_mut(0, len)) {
+        std.sys.Stdio.eprintln("plodo: cannot draw $path")
+    }
+    out
+}
+
+fn upload(path: str, w: u32, h: u32, tint: i32, mut window: ui.Window) -> ui.ImageId needs { Mac, ui.WindowHost, std.sys.Stdio } {
+    let pixels = raster(path, w, h, tint)
+    window.upload_image(pixels.view_of(), w.to_u64(), h.to_u64())
+}
+
+/// Uploads the main window's icons and logos from the asset folder of the Rust app.
+pub fn load_main(mut images: Images, assets: str, mut window: ui.Window) needs { Mac, ui.WindowHost, std.sys.Stdio } {
+    for (name, ink) in ICONS {
+        for dark in [false, true] {
+            let id = upload("$assets/icons/solid/$name.svg", ICON_PX, ICON_PX, ink.hex(dark), mut window)
+            images.icons.push(Icon { name: name.clone(), ink, dark, id })
+        }
+    }
+    let wide: u32 = 240
+    let high = (wide.to_f32() / LOGO_ASPECT).to_u32()
+    images.logo_light = upload("$assets/brand/plodo-logo.svg", wide, high, -1, mut window)
+    images.logo_dark = upload("$assets/brand/plodo-logo-dark.svg", wide, high, -1, mut window)
+    images.logo_white = upload("$assets/brand/plodo-logo.svg", wide, high, 0xFFFFFF, mut window)
+}
+
+/// The join QR code of `url` as a picture in `window`, reusing the slot `old`.
+pub fn upload_qr(url: str, logo: Picture, old: ui.ImageId, mut window: ui.Window) -> ui.ImageId
+    needs { Mac, ui.WindowHost } {
+    let picture = qr_picture(url, logo)
+    window.replace_image(old, picture.rgba.view_of(), picture.side, picture.side)
+}
+
+/// The logo in the middle of the QR code.
+pub fn badge_logo(assets: str) -> Picture needs { Mac, std.sys.Stdio } {
+    Picture { side: 256, rgba: raster("$assets/../packaging/plodo-1024.png", 256, 256, -1) }
+}
+
+/// Copies the QR code of `url` to the pasteboard as a picture.
+pub fn copy_qr(url: str) -> bool needs { Mac } {
+    let picture = qr_picture(url, Picture {})
+    picture.side > 0 && Mac.copy_image(picture.rgba.view_of(), picture.side.to_u32(), picture.side.to_u32())
+}

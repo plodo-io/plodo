@@ -1,0 +1,115 @@
+/// Endpoint configuration: defaults per build profile, overridable by `PLODO_API` and `PLODO_STREAM`.
+namespace plodo_api
+
+pub const ENV_API: str = "PLODO_API"
+pub const ENV_STREAM: str = "PLODO_STREAM"
+
+const QA_API: str = "https://api-qa.plodo.io"
+const QA_SITE: str = "https://www-qa.plodo.io"
+const PROD_API: str = "https://api.plodo.io"
+const PROD_SITE: str = "https://www.plodo.io"
+
+/// The two hosts of the backend. REST and stream live on different hosts and are set independently.
+@derive(std.Eq, std.Show)
+pub struct Endpoints {
+    /// Origin of the REST API, without the version segment and without a trailing slash.
+    pub api: str,
+    /// Full URL of the event stream, without a trailing slash.
+    pub stream: str,
+}
+
+/// A configuration value that cannot be used.
+@derive(std.Eq)
+pub struct ConfigError {
+    pub var: str,
+    pub value: str,
+}
+
+impl std.Show for ConfigError {
+    fn show(e: ConfigError, mut out: str) {
+        out.push("${e.var} must be an http or https URL, got \"${e.value}\"")
+    }
+}
+
+/// QA for a debug build, production for a release build.
+pub fn Endpoints.defaults(debug_build: bool) -> Endpoints {
+    let api = if debug_build { QA_API } else { PROD_API }
+    Endpoints { api: api.clone(), stream: "$api/session-stream" }
+}
+
+/// The profile default, then each override from `lookup` (variable name to value).
+pub fn Endpoints.resolve(debug_build: bool, lookup: str -> Option<str>) -> Endpoints fails { ConfigError } {
+    let e = Endpoints.defaults(debug_build)
+    if lookup(ENV_API) is .Some(v) {
+        e.api = checked_url(debug_build, ENV_API, v)?
+    }
+    if lookup(ENV_STREAM) is .Some(v) {
+        e.stream = checked_url(debug_build, ENV_STREAM, v)?
+    }
+    e
+}
+
+/// [[Endpoints.resolve]] against the process environment.
+pub fn Endpoints.from_env(debug_build: bool) -> Endpoints needs { std.sys.Env } fails { ConfigError } {
+    Endpoints.resolve(debug_build) { name => std.sys.Env.var(name) }?
+}
+
+/// Origin of the website that belongs to this backend: the page a session's join link opens.
+/// Any other origin (a local server) serves the site itself.
+pub fn Endpoints.site(e: Endpoints) -> str {
+    match e.api {
+        "https://api-qa.plodo.io" => QA_SITE.clone(),
+        "https://api.plodo.io" => PROD_SITE.clone(),
+        _ => e.api.clone(),
+    }
+}
+
+/// The text up to the first of `/`, `?` or `#`.
+priv fn authority(s: str) -> str {
+    let end = s.find("/") ?? s.len()
+    end = std.num.min(end, s.find("?") ?? s.len())
+    end = std.num.min(end, s.find("#") ?? s.len())
+    s[0..end].clone()
+}
+
+/// What follows `http://` or `https://`, in lower case.
+priv fn after_scheme(lower: str) -> Option<str> {
+    if lower.starts_with("http://") { return .Some(lower[7..lower.len()].clone()) }
+    if lower.starts_with("https://") { return .Some(lower[8..lower.len()].clone()) }
+    .None
+}
+
+/// A usable URL without trailing slashes. A release build sends the bearer token only over TLS: plain http
+/// is accepted for this machine (a local stub) and, in a debug build, anywhere.
+priv fn checked_url(debug_build: bool, var: str, value: str) -> str fails { ConfigError } {
+    let url = value.trim()
+    let lower = std.text.ascii_lower_str(url)
+    let rest = after_scheme(lower) ?? ""
+    let blank = url.contains(" ") || url.contains("\t") || url.contains("\n") || url.contains("\r")
+    if authority(rest).is_empty() || blank {
+        fail ConfigError { var: var.clone(), value: value.clone() }
+    }
+    let end = url.len()
+    while url[0..end].ends_with("/") {
+        end -= 1
+    }
+    if !debug_build && lower.starts_with("http://") && !is_loopback(authority(rest)) {
+        fail ConfigError { var: var.clone(), value: url[0..end].clone() }
+    }
+    url[0..end].clone()
+}
+
+priv fn is_loopback(host_port: str) -> bool {
+    // Whatever precedes the last `@` is user information, not the host.
+    let parts = host_port.split("@")
+    let host = parts[parts.len() - 1].clone()
+    let name = if host.starts_with("[") {
+        host[1..(host.find("]") ?? host.len())].clone()
+    } else {
+        host[0..(host.find(":") ?? host.len())].clone()
+    }
+    match name {
+        "localhost" | "127.0.0.1" | "::1" => true,
+        _ => false,
+    }
+}

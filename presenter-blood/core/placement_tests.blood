@@ -1,0 +1,35 @@
+namespace plodo_core.placement
+
+const AREA: Rect = Rect { x: 0, y: 0, w: 1920, h: 1040 }
+const WIN: (u32, u32) = (400, 715)
+
+test "a window taller than the screen is drawn smaller" {
+    // 1080p less the menu bar at 100 %: room to spare.
+    assert fit(634.0, 1032, 1.0) == 1.0f32
+    // The same screen at 200 %: 516 points.
+    let k = fit(634.0, 1032, 2.0)
+    assert 634.0f32 * k <= 516.0f32 - 31.0f32 && k >= 0.7f32
+    // Never unreadably small, and a nonsense scale changes nothing.
+    assert fit(634.0, 400, 2.0) == 0.7f32
+    assert fit(634.0, 1032, 0.0) == 1.0f32
+}
+
+test "placement rules" {
+    // menu bar icon at the top right, window hangs below it, 4 px gap
+    assert window_origin(.Some(Rect { x: 1700, y: 0, w: 24, h: 24 }), WIN, AREA) == (1512, 28)
+    // no rectangle: centred
+    assert window_origin(.None, WIN, AREA) == (760, 162)
+    // kept inside: icon at the far right edge and at the far left
+    assert window_origin(.Some(Rect { x: 1900, y: 0, w: 20, h: 20 }), WIN, AREA).0 == 1920 - 400
+    assert window_origin(.Some(Rect { x: 0, y: 0, w: 20, h: 20 }), WIN, AREA).0 == 0
+    // would leave at the bottom
+    assert window_origin(.Some(Rect { x: 900, y: 1000, w: 20, h: 20 }), WIN, AREA).1 == 1040 - 715
+    // work area with an offset (second panel, negative origin)
+    assert window_origin(.None, WIN, Rect { x: -1920, y: 24, w: 1920, h: 1056 }) == (-1160, 24 + 170)
+    // window larger than the area: pinned to the top-left
+    assert window_origin(.None, (5000, 5000), AREA) == (0, 0)
+    // extreme values do not overflow
+    let far = Rect { x: std.i32.MAX, y: std.i32.MAX, w: std.i32.MAX, h: std.i32.MAX }
+    let huge = Rect { x: std.i32.MIN, y: std.i32.MIN, w: std.i32.MAX, h: std.i32.MAX }
+    let _ = window_origin(.Some(far), (std.u32.MAX, std.u32.MAX), huge)
+}

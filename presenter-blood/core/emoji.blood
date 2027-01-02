@@ -1,0 +1,42 @@
+//! The palette of eight vote emoji and their Twemoji asset ids.
+
+namespace plodo_core.emoji
+
+/// One palette entry.
+@derive(Eq, Show)
+pub struct PaletteEmoji {
+    /// Option id exactly as the old app sends it (U+FE0F included where it has one).
+    pub id: str,
+    /// English name.
+    pub name: str,
+    /// Lowercase hex codepoints without U+FE0F (Twemoji file stem).
+    pub asset_id: str,
+}
+
+/// Palette order and names: what an audience says to a talk.
+pub const PALETTE: [PaletteEmoji; 8] = [
+    PaletteEmoji { id: "\u{1F44D}", name: "Like", asset_id: "1f44d" },
+    PaletteEmoji { id: "\u{2764}\u{FE0F}", name: "Love", asset_id: "2764" },
+    PaletteEmoji { id: "\u{1F44F}", name: "Applause", asset_id: "1f44f" },
+    PaletteEmoji { id: "\u{1F389}", name: "Celebrate", asset_id: "1f389" },
+    PaletteEmoji { id: "\u{1F602}", name: "Funny", asset_id: "1f602" },
+    PaletteEmoji { id: "\u{1F92F}", name: "Mind blown", asset_id: "1f92f" },
+    PaletteEmoji { id: "\u{1F914}", name: "Thinking", asset_id: "1f914" },
+    PaletteEmoji { id: "\u{1F44E}", name: "Dislike", asset_id: "1f44e" },
+]
+
+/// Removes every U+FE0F, for comparing emoji strings.
+pub fn strip_vs16(s: str) -> str {
+    s.replace("\u{FE0F}", "")
+}
+
+/// The position in [`PALETTE`] of the entry with this id, ignoring U+FE0F on both sides.
+pub fn find(id: str) -> Option<u64> {
+    let wanted = strip_vs16(id)
+    for i in 0..PALETTE.len() {
+        if strip_vs16(PALETTE[i].id) == wanted {
+            return .Some(i)
+        }
+    }
+    .None
+}

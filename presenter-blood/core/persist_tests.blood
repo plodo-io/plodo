@@ -1,0 +1,152 @@
+namespace plodo_core.persist
+
+layer NoStore: CredentialStore {
+    fn get(session_id: str) -> Option<str> fails { StoreError } { fail .Unavailable }
+    fn set(session_id: str, token: str) fails { StoreError } { fail .Unavailable }
+    fn delete(session_id: str) fails { StoreError } { fail .Unavailable }
+}
+
+fn token_at(exp: i64) -> str {
+    "e30.${std.enc.base64_str(std.bytes.of_str("{\"exp\":$exp}"), .UrlNoPad)}.sig"
+}
+
+fn a_session() -> plodo_core.session.Session {
+    plodo_core.session.Session {
+        id: "sess-1",
+        options: [
+            plodo_core.session.VoteOption { emoji: "\u{1F44D}", count: 3 },
+            plodo_core.session.VoteOption { emoji: "\u{2764}\u{FE0F}" },
+        ],
+    }
+}
+
+test "defaults and bad input" {
+    let want = Prefs {}
+    assert want.celebrate // a new installation celebrates
+    assert !Prefs.from_json_text(r#"{"celebrate": false}"#)?.celebrate // switched off stays off
+    let good: Vec<str> = ["{}", r#"{"unknown": [1,2], "celebrate": true}"#]
+    for text in good {
+        assert Prefs.from_json_text(text)? == want
+    }
+    assert Prefs.from_json_text(r#"{"celebrate": true}"#)?.session.is_none()
+    let bad: Vec<str> = ["", "not json", "[1]", r#"{"celebrate": "yes"}"#, r#"{"session": 5}"#]
+    for text in bad {
+        let parsed: Option<Prefs> = try Prefs.from_json_text(text)
+        assert parsed.is_none()
+    }
+}
+
+test "prefs of an older version keep the original layout and get the glow" {
+    let old = Prefs.from_json_text(r#"{"celebrate": true}"#)?
+    assert old.layout == .BottomRight && old.glow
+    // The glow is on unless the file says otherwise: someone who switched it off keeps it off.
+    assert Prefs {}.glow
+    assert old.density == .Full // an older file shows everything
+    assert !Prefs.from_json_text(r#"{"glow": false}"#)?.glow
+    // A layout name this version does not know is an error to log; the caller falls back to the defaults.
+    let unknown: Option<Prefs> = try Prefs.from_json_text(r#"{"layout": "diagonal"}"#)
+    assert unknown.is_none()
+}
+
+test "keys and display round trip" {
+    let prefs = Prefs {
+        display: .Some(plodo_core.display.DisplayKey { name: "DP-1", position: (-1920, 0), size: (1920, 1080) }),
+        layout: plodo_core.layout.Layout.AllSides,
+        density: plodo_core.throttle.Density.Calm,
+        ending: [Ending { id: "OLD-ONE", expires: .Some(5) }],
+        recap: .Some(plodo_core.app.Recap {}),
+        session: .Some(a_session()),
+        window: .Some(WindowPlacement { position: (10, 20), size: (300, 200) }),
+    }
+    let text = prefs.to_json_text()
+    let json = std.json.Value.parse(text)?
+    let keys: Vec<str> = ["celebrate", "density", "display", "ending", "glow", "layout", "pinned", "recap", "session", "window"]
+    assert json.len() == keys.len()
+    for key in keys {
+        assert json.get_view(key).is_some()
+    }
+    assert text.contains(r#""layout": "all-sides""#)
+    assert text.contains(r#""DP-1""#)
+    assert text.contains(r#""sess-1""#)
+    assert Prefs.from_json_text(text)? == prefs
+}
+
+test "b13: the token is not in the prefs" {
+    provide { CredentialStore.Memory } {
+        let token = token_at(2_000_000_000)
+        let prefs = Prefs {}
+        save_session(mut prefs, a_session(), token)?
+        assert prefs.session.is_some()
+        let text = prefs.to_json_text()
+        assert !text.contains(token)
+        assert !text.contains("sig")
+        assert CredentialStore.get("sess-1")? == .Some(token)
+    }
+}
+
+test "f14: a session round trip through the store" {
+    provide { CredentialStore.Memory } {
+        let token = token_at(2_000_000_000)
+        let prefs = Prefs {}
+        save_session(mut prefs, a_session(), token)?
+        let read = Prefs.from_json_text(prefs.to_json_text())?
+        let restored = restore_session(mut read)?
+        assert restored == .Some(Resumable { session: a_session(), token })
+        // clearing removes both halves
+        clear_session(mut read)?
+        assert read.session.is_none()
+        assert CredentialStore.get("sess-1")? == .None
+        assert restore_session(mut read)? == .None
+    }
+}
+
+test "f14: an expired token is dropped at app start" {
+    provide { CredentialStore.Memory } {
+        let now: i64 = 1_700_000_000
+        let prefs = Prefs {}
+        save_session(mut prefs, a_session(), token_at(now - 1))?
+        let restored = restore_session(mut prefs)?
+        assert restored.is_some()
+        if restored is .Some(found) {
+            let m = plodo_core.machine.SessionMachine.new()
+            let _ = m.step(.AppStart { session: found.session.clone(), token: found.token.clone(), now })
+            assert m.session().is_none()
+            assert m.notice().is_some()
+        }
+    }
+}
+
+test "r11: the memory store does not survive a restart" {
+    let text = provide { CredentialStore.Memory } {
+        let prefs = Prefs {}
+        save_session(mut prefs, a_session(), token_at(2_000_000_000))?
+        prefs.to_json_text()
+    }
+    provide { CredentialStore.Memory } {
+        let prefs = Prefs.from_json_text(text)?
+        assert prefs.session.is_some()
+        assert (try restore_session(mut prefs)) == .Err(Lost.Gone)
+        assert prefs.session.is_none() // the stale saved session is cleared
+    }
+}
+
+test "an unavailable store" {
+    provide { NoStore } {
+        let prefs = Prefs {}
+        assert (try save_session(mut prefs, a_session(), "t")) == .Err(StoreError.Unavailable)
+        assert prefs.session.is_none()
+        prefs.session = .Some(a_session())
+        assert (try restore_session(mut prefs)) == .Err(Lost.Unreadable)
+        assert prefs.session.is_none()
+        let empty = Prefs {}
+        assert restore_session(mut empty)? == .None
+    }
+}
+
+test "the show output of an ended session has no token" {
+    let pending = PendingEnd.new("sess-1", "secret-token")
+    let text = "$pending"
+    assert text.contains("sess-1")
+    assert !text.contains("secret-token")
+    assert pending.token() == "secret-token"
+}

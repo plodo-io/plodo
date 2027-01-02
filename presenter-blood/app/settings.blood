@@ -1,0 +1,115 @@
+/// Settings, after `plodo-ui/src/screens/settings.rs`, without the parts this build has no use for (usage data, the
+/// tour, updates).
+namespace plodo_app
+
+pub fn settings_screen(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    v.col("body", ui.Box { pad: ui.Insets.xy(24.0, 4.0) }) { mut v =>
+        header(mut v, "celebration", s, plodo_core.strings.SETTINGS_CELEBRATION_TITLE)
+        card(mut v, "celebration-card", s, ui.Insets.zero()) { mut v =>
+            row(mut v, "screen", s, plodo_core.strings.SESSION_SCREEN_LABEL) { mut v =>
+                screen_picker(mut v, "picker", s)
+            }
+            hairline(mut v, "a", s)
+            layout_picker(mut v, s)
+            hairline(mut v, "b", s)
+            row(mut v, "glow", s, plodo_core.strings.SETTINGS_GLOW_LABEL) { mut v =>
+                toggle(mut v, "switch", s, s.core.glow, .Do(.SetGlow(!s.core.glow)))
+            }
+        }
+        header(mut v, "privacy", s, plodo_core.strings.SETTINGS_PRIVACY_TITLE)
+        card(mut v, "privacy-card", s, ui.Insets.zero()) { mut v =>
+            outward(mut v, "policy", s, plodo_core.strings.SETTINGS_PRIVACY_LINK, .Privacy)
+        }
+        header(mut v, "about", s, plodo_core.strings.SETTINGS_ABOUT_TITLE)
+        card(mut v, "about-card", s, ui.Insets.zero()) { mut v =>
+            outward(mut v, "support", s, plodo_core.strings.SETUP_FOOTER_SUPPORT_LINK, .Support)
+            hairline(mut v, "c", s)
+            outward(mut v, "issue", s, plodo_core.strings.SETTINGS_ISSUE_BUTTON, .Issue)
+        }
+        gap(mut v, "d", 10.0)
+        v.col("story", ui.Box { pad: ui.Insets.xy(12.0, 0.0), gap: 8.0 }) { mut v =>
+            let wrap = v.style(ui.Style { color: .Some(p.muted), font: Role.Tag.font() })
+            v.text_box("text", plodo_core.strings.SETTINGS_ABOUT_P1, .Fill, .Hug, wrap)
+            v.row("links", ui.Box { gap: 4.0 }) { mut v =>
+                link(mut v, "source", plodo_core.strings.SETTINGS_INVOLVED_LINK, .Tag, p.secondary, .Do(.OpenLink(.Source)))
+                line(mut v, "dot", "·", .Tag, p.muted)
+                link(mut v, "licences", plodo_core.strings.SETTINGS_LICENCES_LINK, .Tag, p.secondary, .Do(.OpenLink(.Licences)))
+            }
+        }
+    }
+}
+
+fn header(mut v: ui.View<Msg>, key: str, s: App, title: str) {
+    let p = s.palette()
+    v.col(key, ui.Box { pad: ui.Insets { left: 12.0, top: 14.0, bottom: 6.0 } }) { mut v =>
+        line(mut v, "title", title, .TagBold, p.muted)
+    }
+}
+
+/// A row that opens a page in the browser.
+fn outward(mut v: ui.View<Msg>, key: str, s: App, label: str, to: plodo_core.app.Link) {
+    let p = s.palette()
+    let style = v.style(ui.Style { radius: 12.0, hover_bg: .Some(p.hover) })
+    let box = ui.Box {
+        h: .Fixed { pt: 42.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(12.0, 0.0), style,
+    }
+    v.row(key, box) { mut v =>
+        line(mut v, "label", label, .Body, p.text)
+        icon(mut v, "icon", s, "external-link-alt", .Muted, 13.0)
+    }
+    v.on_click(.Do(.OpenLink(to)))
+}
+
+/// Four small pictures of a screen, each lit where the reactions come from.
+fn layout_picker(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    v.col("layout", ui.Box { pad: ui.Insets.xy(12.0, 12.0), gap: 10.0 }) { mut v =>
+        line(mut v, "label", plodo_core.strings.SETTINGS_LAYOUT_LABEL, .Body, p.text)
+        v.row("tiles", ui.Box { justify: .SpaceBetween }) { mut v =>
+            let at: u64 = 0
+            for layout in plodo_core.layout.ALL {
+                let on = s.core.layout == layout
+                v.col_ix(at, ui.Box { w: .Fixed { pt: 78.0 }, align: .Center, gap: 5.0 }) { mut v =>
+                    let ring = v.style(ui.Style {
+                        radius: 5.0, border_w: 2.0, border: .Some(if on { p.primary } else { ui.Color.clear() }),
+                    })
+                    v.col("ring", ui.Box { w: .Hug, pad: ui.Insets.all(2.0), style: ring }) { mut v =>
+                        preview(mut v, layout)
+                    }
+                    line(mut v, "name", layout.label(), if on { .TagBold } else { .Tag }, if on { p.primary } else { p.muted })
+                }
+                v.on_click(.Do(.SetLayout(layout)))
+                at += 1
+            }
+        }
+    }
+}
+
+/// The zones of a layout on a 60 by 38 screen.
+fn preview(mut v: ui.View<Msg>, layout: plodo_core.layout.Layout) {
+    let screen = v.style(ui.Style {
+        radius: 3.0, clip_children: true,
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x06064F, 1.0), to: ui.Color.from_rgb(0x0000CD, 1.0), vertical: false }),
+    })
+    v.stack("screen", ui.Box { w: .Fixed { pt: 60.0 }, h: .Fixed { pt: 38.0 }, style: screen }) { mut v =>
+        match layout {
+            .BottomRight => zone(mut v, "zone", 40.0, 25.0, 20.0, 13.0)
+            .BottomLeft => zone(mut v, "zone", 0.0, 25.0, 20.0, 13.0)
+            .FullWidth => zone(mut v, "zone", 0.0, 30.0, 60.0, 8.0)
+            .AllSides => {
+                zone(mut v, "top", 0.0, 0.0, 60.0, 5.0)
+                zone(mut v, "bottom", 0.0, 33.0, 60.0, 5.0)
+                zone(mut v, "left", 0.0, 5.0, 5.0, 28.0)
+                zone(mut v, "right", 55.0, 5.0, 5.0, 28.0)
+            }
+        }
+    }
+}
+
+fn zone(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x64B5F6, 1.0)) })
+        v.rect("lit", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style })
+    }
+}

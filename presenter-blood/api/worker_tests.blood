@@ -1,0 +1,328 @@
+namespace plodo_api
+
+/// What one connection attempt of the fake does.
+enum Attempt {
+    Fail(ConnectError),
+    /// Opens, gives these events, then ends like this, or stays quiet until it is dropped.
+    Open { events: Vec<StreamEvent>, end: Option<StreamEnd> },
+}
+
+/// Scripts the fake backend and reads what it was asked.
+service Fake {
+    fn push(attempt: Attempt)
+    fn answer_health(reachable: bool)
+    /// The next `count` DELETEs fail with this status (0: no answer).
+    fn fail_ends(count: u64, status: u16)
+    fn ends() -> u64
+    fn connects() -> u64
+}
+
+struct Script {
+    attempts: Vec<Attempt> = [],
+    health: Vec<bool> = [],
+    end_failures: u64 = 0,
+    end_status: u16 = 0,
+    ends: u64 = 0,
+    connects: u64 = 0,
+}
+
+layer Backend.Fake: Backend, Fake needs { std.tasks.Tasks } {
+    let script: std.sync.Shared<std.sync.Mutex<Script>> = std.sync.Shared.new_mutex(Script {})
+
+    fn push(attempt: Attempt) {
+        std.sync.Shared.with_mutex(script, |mut s: Script| { s.attempts.push(attempt.clone()) })
+    }
+    fn answer_health(reachable: bool) {
+        std.sync.Shared.with_mutex(script, |mut s: Script| { s.health.push(reachable) })
+    }
+    fn fail_ends(count: u64, status: u16) {
+        std.sync.Shared.with_mutex(script, |mut s: Script| {
+            s.end_failures = count
+            s.end_status = status
+        })
+    }
+    fn ends() -> u64 {
+        std.sync.Shared.with_mutex(script, |mut s: Script| -> u64 { s.ends })
+    }
+    fn connects() -> u64 {
+        std.sync.Shared.with_mutex(script, |mut s: Script| -> u64 { s.connects })
+    }
+
+    fn create(options: [str], install: Option<std.Redacted<str>>) -> Created fails { ApiError } {
+        if options.is_empty() { fail ApiError.Status { status: 400, problem: .None } }
+        Created { session_id: "s1", token: std.Redacted.new("tok") }
+    }
+    fn end(session_id: str, token: std.Redacted<str>) -> EndOutcome fails { ApiError } {
+        let failure: Option<u16> = .None
+        std.sync.Shared.with_mutex(script, |mut s: Script| {
+            s.ends += 1
+            if s.end_failures > 0 {
+                s.end_failures -= 1
+                failure = .Some(s.end_status)
+            }
+        })
+        let .Some(status) = failure else { return .Ended }
+        if status == 0 { fail ApiError.Transport("fake: no answer") }
+        fail ApiError.Status { status, problem: .None }
+    }
+    fn healthy() -> bool {
+        let answer = true
+        std.sync.Shared.with_mutex(script, |mut s: Script| {
+            if !s.health.is_empty() { answer = s.health.remove(0) ?? true }
+        })
+        answer
+    }
+    fn stream(token: std.Redacted<str>, generation: u64, current: std.sync.Atomic<u64>, inbox: std.sync.Channel<Input>) {
+        let attempt = Attempt.Fail(.Transport("fake: refused"))
+        std.sync.Shared.with_mutex(script, |mut s: Script| {
+            s.connects += 1
+            if !s.attempts.is_empty() { attempt = s.attempts.remove(0) ?? Attempt.Fail(.Timeout) }
+        })
+        match move attempt {
+            .Fail(error) => {
+                let _ = inbox.try_send(.Stream { generation, signal: .Failed(move error) })
+            },
+            .Open { events, end } => {
+                let _ = inbox.try_send(.Stream { generation, signal: .Opened })
+                for event in move events {
+                    let _ = inbox.try_send(.Stream { generation, signal: .Item(move event) })
+                }
+                if end is .Some(how) {
+                    let _ = inbox.try_send(.Stream { generation, signal: .Ended(how.clone()) })
+                    return
+                }
+                while current.load(.Acquire) == generation {
+                    let _ = try std.tasks.sleep(std.time.millis(5))
+                }
+            },
+        }
+    }
+}
+
+layer Environment.Fixed: Environment {
+    fn now_unix() -> i64 { 1_000 }
+    fn jitter() -> f64 { 0.5 }
+}
+
+/// Settings with times short enough for a test.
+fn quick() -> Settings {
+    Settings {
+        endpoints: Endpoints.defaults(true),
+        app_version: "2.0.0-test",
+        proved_after_ms: 150,
+        health_recheck_ms: 50,
+        end_first_wait_ms: 10,
+        end_longest_wait_ms: 40,
+        end_attempts: 3,
+        quit_grace_ms: 500,
+    }
+}
+
+/// The next event as text, or `nothing` after the wait.
+fn next_within(events: std.sync.Channel<Event>, ms: u64) -> str {
+    match events.recv_timeout(ms * 1_000_000) {
+        .Ok(event) => "$event",
+        .Err(_) => "nothing",
+    }
+}
+
+fn next_event(events: std.sync.Channel<Event>) -> str {
+    next_within(events, 3_000)
+}
+
+fn shown(move event: Event) -> str {
+    "$event"
+}
+
+/// Runs the worker over the fake while `script` drives it, then shuts it down.
+@inline
+fn driving(settings: Settings, script: |std.sync.Channel<Input>, std.sync.Channel<Event>| -> ())
+    needs { Backend, Environment, std.sys.Clock, std.tasks.Tasks } {
+    let inbox = std.sync.Channel<Input>.unbounded()
+    let events = std.sync.Channel<Event>.unbounded()
+    scope {
+        let worker = fork { run(inbox, events, settings) }
+        script(inbox, events)
+        assert send(inbox, .Shutdown)
+        let _ = std.tasks.Task.join(move worker)
+    }
+    std.sync.Channel.release(move inbox)
+    std.sync.Channel.release(move events)
+}
+
+/// A restored session, so that `Connect` has a token.
+fn restore(inbox: std.sync.Channel<Input>) {
+    let _ = send(inbox, .Restore { session_id: "s1", token: std.Redacted.new("tok") })
+}
+
+test "create, connect, votes, end" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.push(.Open { events: [.Vote("👍"), .Vote("👎"), .Terminate, .Other("x")], end: .None })
+        driving(quick()) { inbox, events =>
+            let _ = send(inbox, .CreateSession { options: ["👍", "👎"], install: .None })
+            assert next_event(events).starts_with("Event.CreateOk")
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamOpened)
+            assert next_event(events) == shown(.StreamProved)
+            assert next_event(events) == shown(.Vote { emoji: "👍" })
+            assert next_event(events) == shown(.Vote { emoji: "👎" })
+            assert next_event(events) == shown(.Terminate)
+            assert next_event(events) == shown(.Other { name: "x" })
+            let _ = send(inbox, .EndSession)
+            assert next_event(events) == shown(.SessionEnded { session_id: "s1" })
+        }
+        assert Fake.ends() == 1
+    }
+}
+
+test "a failed create is reported with the words for the user" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        driving(quick()) { inbox, events =>
+            let _ = send(inbox, .CreateSession { options: [], install: .None })
+            assert next_event(events) == shown(.CreateFailed { title: "The server could not complete the request.", status: .Some(400) })
+        }
+    }
+}
+
+test "a failed connect, a refused one and one without a session" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.push(.Fail(.Timeout))
+        Fake.push(.Fail(.Status { status: 401, problem: .None }))
+        driving(quick()) { inbox, events =>
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamEnded { jitter: 0.5 })
+            restore(inbox)
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamEnded { jitter: 0.5 })
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamRefused { now: 1_000, jitter: 0.5 })
+            // One Connect is one attempt: nothing else happens on its own.
+            assert next_within(events, 100) == "nothing"
+        }
+        assert Fake.connects() == 2
+    }
+}
+
+test "a read timeout is told apart from a closed stream" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.push(.Open { events: [], end: .Some(.ReadTimeout) })
+        Fake.push(.Open { events: [], end: .Some(.ClosedByServer) })
+        driving(quick()) { inbox, events =>
+            restore(inbox)
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamOpened)
+            assert next_event(events) == shown(.StreamIdleTimeout)
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamOpened)
+            assert next_event(events) == shown(.StreamEnded { jitter: 0.5 })
+        }
+    }
+}
+
+test "a quiet stream proves itself after a while, once" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.push(.Open { events: [], end: .None })
+        driving(quick()) { inbox, events =>
+            restore(inbox)
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamOpened)
+            assert next_within(events, 50) == "nothing"
+            assert next_event(events) == shown(.StreamProved)
+            assert next_within(events, 300) == "nothing"
+        }
+    }
+}
+
+test "a dropped stream is not heard again" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.push(.Open { events: [], end: .None })
+        Fake.push(.Open { events: [.Vote("new")], end: .None })
+        driving(quick()) { inbox, events =>
+            restore(inbox)
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamOpened)
+            let _ = send(inbox, .Connect)
+            assert next_event(events) == shown(.StreamOpened)
+            assert next_event(events) == shown(.StreamProved)
+            assert next_event(events) == shown(.Vote { emoji: "new" })
+            let _ = send(inbox, .Disconnect)
+            assert next_within(events, 200) == "nothing"
+        }
+    }
+}
+
+test "the retry timer ticks every second and fires" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        driving(quick()) { inbox, events =>
+            let timer = std.time.Timer.start()
+            let _ = send(inbox, .StartRetryTimer { secs: 2 })
+            assert next_event(events) == shown(.Tick)
+            assert next_event(events) == shown(.RetryTimerFired)
+            assert timer.elapsed_ms() >= 1_900
+            // A cancelled timer says nothing.
+            let _ = send(inbox, .StartRetryTimer { secs: 1 })
+            let _ = send(inbox, .CancelRetryTimer)
+            assert next_within(events, 1_200) == "nothing"
+        }
+    }
+}
+
+test "an end is tried again until the server has heard it" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.fail_ends(2, 0)
+        driving(quick()) { inbox, events =>
+            restore(inbox)
+            let _ = send(inbox, .EndSession)
+            assert next_event(events) == shown(.SessionEnded { session_id: "s1" })
+        }
+        assert Fake.ends() == 3
+    }
+}
+
+test "an end without an answer is reported once and still tried" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.fail_ends(7, 0)
+        driving(quick()) { inbox, events =>
+            restore(inbox)
+            let _ = send(inbox, .EndSession)
+            assert next_event(events) == shown(.EndFailed { status: .None })
+            assert next_event(events) == shown(.SessionEnded { session_id: "s1" })
+        }
+        assert Fake.ends() == 8
+    }
+}
+
+test "a refusal that stands is not tried again" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.fail_ends(9, 400)
+        driving(quick()) { inbox, events =>
+            let _ = send(inbox, .RetryEnd { session_id: "old", token: std.Redacted.new("tok") })
+            assert next_event(events) == shown(.EndFailed { status: .Some(400) })
+            assert next_within(events, 200) == "nothing"
+        }
+        assert Fake.ends() == 1
+    }
+}
+
+test "a server that does not answer is asked again" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.answer_health(false)
+        driving(quick()) { inbox, events =>
+            let _ = send(inbox, .CheckServer)
+            assert next_event(events) == shown(.ServerChecked { reachable: false })
+            assert next_event(events) == shown(.ServerChecked { reachable: true })
+            assert next_within(events, 200) == "nothing"
+        }
+    }
+}
+
+test "shutdown waits for a delete that is under way" {
+    provide { std.tasks.PoolTasks, std.sys.Clock.Live, Environment.Fixed, Backend.Fake } {
+        Fake.fail_ends(1, 0)
+        driving(quick()) { inbox, _ =>
+            restore(inbox)
+            let _ = send(inbox, .EndSession)
+        }
+        assert Fake.ends() == 2
+    }
+}

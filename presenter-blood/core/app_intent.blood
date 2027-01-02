@@ -1,0 +1,147 @@
+//! What can happen to the app, and what the shell carries out.
+
+namespace plodo_core.app
+
+/// Everything that can happen to the app.
+@derive(Eq, Show)
+pub enum Intent {
+    /// Put the palette emoji `id` into an empty slot (0 to 2).
+    ChooseEmoji { slot: u64, id: str },
+    /// Press a slot: a chosen one is unselected.
+    PressSlot(u64),
+    /// Clear all slots.
+    ResetDraft,
+    /// Open the dropdown of an empty slot.
+    OpenDropdown(u64),
+    /// Close the open dropdown.
+    CloseDropdown,
+    /// Start the session with the chosen emoji.
+    Start,
+    /// Copy the session id.
+    CopySessionId,
+    /// Copy the join QR code (a picture) to the clipboard.
+    CopyJoinQr,
+    /// Something reached the clipboard: say so.
+    Copied(Copied),
+    /// The notice has been up long enough.
+    CopyExpired,
+    /// Copy the link to the join page.
+    CopyJoinLink,
+    /// Copies the recap's card as a picture.
+    CopyRecapPicture,
+    /// Leave the recap for a new session.
+    CloseRecap,
+    /// The celebration switch.
+    SetCelebrate(bool),
+    /// Keep the main window on top, or not.
+    SetPinned(bool),
+    /// Choose where the reactions are shown.
+    SetLayout(plodo_core.layout.Layout),
+    /// Switch the edge glow on or off (for every layout).
+    SetGlow(bool),
+    /// How many reactions are drawn.
+    SetDensity(plodo_core.throttle.Density),
+    /// Choose a display.
+    ChooseDisplay(plodo_core.display.DisplayKey),
+    /// End the session (Unix seconds).
+    EndSession { now: i64 },
+    /// Reconnect the stream.
+    Reconnect,
+    /// Go to a tab. `Setup` and `Session` are one tab: it shows the session when there is one.
+    GoTab(Route),
+    /// Dismiss the notice.
+    DismissNotice,
+    /// Put away the warning that votes may be missing.
+    DismissMissing,
+    /// The display list changed.
+    DisplaysChanged(Vec<plodo_core.display.DisplayInfo>),
+    /// The overlay reported its capabilities after `show()`.
+    OverlayReported(plodo_core.overlay.Report),
+    /// An event from the network or a timer.
+    Session(plodo_core.machine.Event),
+    /// The half-second sample tick, in seconds on the caller's clock.
+    Sample { t: f64 },
+    /// Preferences and session restored at start.
+    Restore(Restored),
+    /// Open one of the app's links in the browser.
+    OpenLink(Link),
+    /// Show the join code in its own window, or take it away.
+    ToggleJoinWindow,
+    /// The presenter closed that window.
+    JoinWindowClosed,
+}
+
+/// What is read back at start. `Restored {}` is what a new installation starts with.
+@derive(Eq, Show)
+pub struct Restored {
+    /// Saved celebration switch.
+    pub celebrate: bool = true,
+    /// Saved "stay on top" switch.
+    pub pinned: bool = false,
+    /// Saved layout of the reactions.
+    pub layout: plodo_core.layout.Layout = plodo_core.layout.Layout.BottomRight,
+    /// Saved edge glow switch.
+    pub glow: bool = true,
+    /// Saved choice of how many reactions are drawn.
+    pub density: plodo_core.throttle.Density = plodo_core.throttle.Density.Full,
+    /// Saved display choice.
+    pub display: Option<plodo_core.display.DisplayKey> = .None,
+    /// Saved session and its token.
+    pub session: Option<plodo_core.persist.Resumable> = .None,
+    /// The saved talk of that session.
+    pub talk: Option<plodo_core.persist.SavedTalk> = .None,
+    /// The recap that was up, or that of a saved session which cannot be resumed.
+    pub recap: Option<Recap> = .None,
+    /// A session was saved, but it cannot be resumed.
+    pub session_lost: Option<plodo_core.persist.Lost> = .None,
+    /// Unix seconds, for the token check (M3).
+    pub now: i64 = 0,
+    /// Seconds on the sample clock, where the rate histories start.
+    pub t: f64 = std.f64.NAN,
+}
+
+/// Commands for the overlay.
+@derive(Eq, Show)
+pub enum OverlayCmd {
+    /// Show the overlay.
+    Show,
+    /// Hide the overlay.
+    Hide,
+    /// Start a particle.
+    Spawn(str),
+    /// How many reactions are drawn.
+    Density(plodo_core.throttle.Density),
+    /// Move to a display.
+    MoveTo(plodo_core.display.DisplayKey),
+    /// How the next reactions look: where they come from, and whether they glow at the edge.
+    Look { layout: plodo_core.layout.Layout, glow: bool },
+}
+
+/// What the shell carries out.
+@derive(Eq, Show)
+pub enum Effect {
+    /// Open the window with the join code, or close it.
+    ShowJoinWindow(bool),
+    /// Put the recap's card on the clipboard as a picture.
+    CopyRecapPicture,
+    /// Send to the net thread.
+    Net(plodo_core.machine.NetCmd),
+    /// Start the retry timer.
+    StartRetryTimer { secs: u32 },
+    /// Cancel the retry timer.
+    CancelRetryTimer,
+    /// Command to the overlay.
+    Overlay(OverlayCmd),
+    /// Put text on the clipboard.
+    CopyText(str),
+    /// Put a branded QR code of this join link on the clipboard as a picture.
+    CopyJoinQr(str),
+    /// Open a URL in the browser.
+    OpenUrl(str),
+    /// Save the preferences (celebrate, pinned, display, layout, glow, density).
+    SavePrefs,
+    /// Save the session and token (the machine's Persist).
+    SaveSession,
+    /// The presenter ended this session: keep what it takes to tell the server until it has answered.
+    RememberEnd(plodo_core.persist.PendingEnd),
+}

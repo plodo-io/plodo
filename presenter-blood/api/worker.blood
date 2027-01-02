@@ -1,0 +1,493 @@
+/// The net worker: carries out the session machine's network commands and reports what happens.
+///
+/// It has no session state machine and computes no backoff: one `Connect` is one connection attempt, and
+/// the machine decides, through `StartRetryTimer`, when to connect again. The one retry loop of its own is
+/// for ending a session: the machine has forgotten it by then, so the DELETE is tried again here, quietly,
+/// for as long as the worker runs. `Event.SessionEnded` says when the server has heard it.
+///
+/// Everything slow runs in a few long-lived tasks that take their work from a channel and answer through
+/// the inbox, so a command is served at any moment. The loop itself never waits for the network.
+///
+/// ```
+/// let inbox = std.sync.Channel<plodo_api.Input>.unbounded()
+/// let events = std.sync.Channel<plodo_api.Event>.unbounded()
+/// scope {
+///     let net = fork { plodo_api.serve(inbox, events, settings) }
+///     plodo_api.send(inbox, .CheckServer)             // never blocks
+///     while events.try_recv() is .Ok(event) { .. }    // once per UI frame
+///     plodo_api.send(inbox, .Shutdown)
+///     let _ = std.tasks.Task.join(move net)
+/// }
+/// ```
+namespace plodo_api
+
+/// What the UI asks for.
+pub enum Command {
+    /// Ask whether the server can be reached; answered with `ServerChecked`.
+    CheckServer,
+    CreateSession { options: Vec<str>, install: Option<std.Redacted<str>> },
+    EndSession,
+    /// Open the event stream; a still open stream or attempt is replaced.
+    Connect,
+    Disconnect,
+    /// Start the retry timer; a running timer is replaced.
+    StartRetryTimer { secs: u32 },
+    CancelRetryTimer,
+    /// The DELETE of a session ended in an earlier run, which the server has not answered yet.
+    RetryEnd { session_id: str, token: std.Redacted<str> },
+    /// The id and token of a session restored at app start (`Connect` carries none).
+    Restore { session_id: str, token: std.Redacted<str> },
+    Shutdown,
+}
+
+/// What the worker reports: the session machine's events.
+@derive(std.Show)
+pub enum Event {
+    ServerChecked { reachable: bool },
+    CreateOk { session_id: str, token: std.Redacted<str> },
+    CreateFailed { title: str, status: Option<u16> },
+    /// The DELETE of an ended session failed (it may still be tried). The session stays ended.
+    EndFailed { status: Option<u16> },
+    /// The server has heard that this session is over (or no longer knows it): nothing is left to try.
+    SessionEnded { session_id: str },
+    StreamOpened,
+    /// The open stream delivered something or lasted a while.
+    StreamProved,
+    StreamEnded { jitter: f64 },
+    /// The client's own read timeout: reconnect at once, votes may be lost.
+    StreamIdleTimeout,
+    /// The stream connect was answered 401 or 403.
+    StreamRefused { now: i64, jitter: f64 },
+    Tick,
+    RetryTimerFired,
+    Vote { emoji: str },
+    Terminate,
+    Other { name: str },
+}
+
+/// The worker's single queue: commands from the UI and answers from its own tasks.
+pub enum Input {
+    Command(Command),
+    Created(Result<Created, ApiError>),
+    Healthy(bool),
+    Stream { generation: u64, signal: StreamSignal },
+    EndDone { session_id: str, error: Option<ApiError> },
+}
+
+/// Queues one command without blocking; `false` when the inbox is closed.
+pub fn send(inbox: std.sync.Channel<Input>, move command: Command) -> bool {
+    inbox.try_send(.Command(move command)).is_ok()
+}
+
+priv struct Credentials {
+    session_id: str,
+    token: std.Redacted<str>,
+}
+
+@derive(Copy)
+priv struct Timer {
+    started_ns: u64,
+    secs: u32,
+    ticks_sent: u32 = 0,
+}
+
+/// The DELETE of an ended session, until the server has answered it.
+priv struct PendingEnd {
+    session_id: str,
+    token: std.Redacted<str>,
+    attempts: u64 = 0,
+    wait_ms: u64,
+    /// When to try next; `None` while a try is under way.
+    due_ns: Option<u64>,
+    /// The failure has been reported already.
+    reported: bool = false,
+}
+
+/// A REST call for one of the request tasks.
+priv enum Request {
+    Create { options: Vec<str>, install: Option<std.Redacted<str>> },
+    Health,
+    End { session_id: str, token: std.Redacted<str> },
+}
+
+/// A connection attempt for one of the stream tasks.
+priv struct Connection {
+    token: std.Redacted<str>,
+    generation: u64,
+}
+
+/// The queues to the tasks, and which connection counts: an older one stops and its signals are dropped.
+priv struct Queues {
+    requests: std.sync.Channel<Request>,
+    connections: std.sync.Channel<Connection>,
+    current: std.sync.Atomic<u64>,
+}
+
+/// What the loop holds.
+priv struct State {
+    creds: Option<Credentials> = .None,
+    timer: Option<Timer> = .None,
+    open: bool = false,
+    /// Since when the open stream has been waiting to prove itself.
+    unproved_ns: Option<u64> = .None,
+    checking: bool = false,
+    recheck_ns: Option<u64> = .None,
+    ends: Vec<PendingEnd> = [],
+    /// Set by `Shutdown`: when to stop waiting for ends.
+    quit_ns: Option<u64> = .None,
+}
+
+const NS_PER_MS: u64 = 1_000_000
+const NS_PER_SEC: u64 = 1_000_000_000
+const IDLE_WAIT_NS: u64 = 60_000_000_000
+
+priv fn perform_requests(requests: std.sync.Channel<Request>, inbox: std.sync.Channel<Input>)
+    needs { Backend } {
+    while true {
+        let request = requests.recv() catch { std.sync.ChannelClosed { .. } => return }
+        let answer = match move request {
+            .Create { options, install } => Input.Created(try Backend.create(options.view_of(), install)),
+            .Health => Input.Healthy(Backend.healthy()),
+            .End { session_id, token } => {
+                let result = try Backend.end(session_id, token)
+                Input.EndDone { session_id: move session_id, error: result.err() }
+            },
+        }
+        let _ = inbox.try_send(move answer)
+    }
+}
+
+priv fn perform_connections(queues: Queues, inbox: std.sync.Channel<Input>) needs { Backend } {
+    while true {
+        let c = queues.connections.recv() catch { std.sync.ChannelClosed { .. } => return }
+        Backend.stream(c.token, c.generation, queues.current, inbox)
+    }
+}
+
+priv fn report(events: std.sync.Channel<Event>, move event: Event) {
+    // A closed channel means the app is gone: nobody is left to tell.
+    let _ = events.try_send(move event)
+}
+
+priv fn ask(queues: Queues, move request: Request) {
+    // The queue is unbounded and open as long as the loop runs.
+    let _ = queues.requests.try_send(move request)
+}
+
+priv fn check_server(mut state: State, queues: Queues) {
+    state.recheck_ns = .None
+    if !state.checking {
+        state.checking = true
+        ask(queues, .Health)
+    }
+}
+
+/// Drops the current connection, and whatever it still has to say.
+priv fn disconnect(mut state: State, queues: Queues) {
+    let _ = queues.current.fetch_add(1, .AcqRel)
+    state.open = false
+    state.unproved_ns = .None
+}
+
+priv fn connect(mut state: State, queues: Queues, events: std.sync.Channel<Event>) needs { Environment } {
+    // One Connect, one attempt.
+    disconnect(mut state, queues)
+    if state.creds is .Some(c) {
+        let connection = Connection { token: c.token.clone(), generation: queues.current.load(.Acquire) }
+        let _ = queues.connections.try_send(move connection)
+    } else {
+        report(events, .StreamEnded { jitter: Environment.jitter() })
+    }
+}
+
+priv fn add_end(mut state: State, settings: Settings, move session_id: str, move token: std.Redacted<str>)
+    needs { std.sys.Clock } {
+    state.ends.push(PendingEnd {
+        session_id: move session_id,
+        token: move token,
+        wait_ms: settings.end_first_wait_ms,
+        due_ns: .Some(std.sys.Clock.now()),
+    })
+}
+
+/// Whether another attempt may do better.
+priv fn may_pass(e: ApiError) -> bool {
+    match e.status() {
+        .Some(s) => s == 408 || s == 429 || s >= 500,
+        .None => true,
+    }
+}
+
+/// One try of a DELETE is over: forget it, or set the time of the next one.
+priv fn end_done(
+    mut state: State,
+    settings: Settings,
+    session_id: str,
+    move error: Option<ApiError>,
+    events: std.sync.Channel<Event>,
+) needs { std.sys.Clock } {
+    for i in 0..state.ends.len() {
+        if state.ends[i].session_id != session_id || state.ends[i].due_ns.is_some() { continue }
+        let now = std.sys.Clock.now()
+        let .Some(e) = error else {
+            // Ended, or already gone.
+            report(events, .SessionEnded { session_id: session_id.clone() })
+            let _ = state.ends.try_remove(i)
+            return
+        }
+        state.ends[i].attempts += 1
+        if may_pass(e) && state.ends[i].attempts < settings.end_attempts {
+            state.ends[i].due_ns = .Some(now + state.ends[i].wait_ms * NS_PER_MS)
+            state.ends[i].wait_ms = std.num.min(state.ends[i].wait_ms * 2, settings.end_longest_wait_ms)
+            return
+        }
+        // Nobody is shown this; a failure is only counted, once.
+        if !state.ends[i].reported {
+            state.ends[i].reported = true
+            report(events, .EndFailed { status: e.status() })
+        }
+        // A refusal that stands is left for the next start. Anything else is tried on, slowly, so that it
+        // goes out when the connection returns.
+        if may_pass(e) {
+            state.ends[i].attempts = 0
+            state.ends[i].due_ns = .Some(now + settings.end_longest_wait_ms * NS_PER_MS)
+        } else {
+            let _ = state.ends.try_remove(i)
+        }
+        return
+    }
+}
+
+/// How long the loop may sleep before something is due.
+priv fn next_wait_ns(state: State, settings: Settings, now: u64) -> u64 {
+    let due = now + IDLE_WAIT_NS
+    if state.timer is .Some(t) {
+        due = std.num.min(due, t.started_ns + next_second(t) * NS_PER_SEC)
+    }
+    if state.unproved_ns is .Some(since) {
+        due = std.num.min(due, since + settings.proved_after_ms * NS_PER_MS)
+    }
+    if state.recheck_ns is .Some(at) { due = std.num.min(due, at) }
+    if state.quit_ns is .Some(at) { due = std.num.min(due, at) }
+    for end in state.ends {
+        if end.due_ns is .Some(at) { due = std.num.min(due, at) }
+    }
+    due.saturating_sub(now)
+}
+
+/// The second of the timer at which it next has something to say.
+priv fn next_second(t: Timer) -> u64 {
+    std.num.min(t.ticks_sent + 1, t.secs).to_u64()
+}
+
+/// The stream is good: told once.
+priv fn prove(mut state: State, events: std.sync.Channel<Event>) {
+    if state.unproved_ns is .Some(_) {
+        state.unproved_ns = .None
+        report(events, .StreamProved)
+    }
+}
+
+priv fn prove_if_lasted(mut state: State, settings: Settings, events: std.sync.Channel<Event>)
+    needs { std.sys.Clock } {
+    if state.unproved_ns is .Some(since) {
+        if std.sys.Clock.now() >= since + settings.proved_after_ms * NS_PER_MS { prove(mut state, events) }
+    }
+}
+
+/// Carries out whatever has become due.
+priv fn fire_due(mut state: State, settings: Settings, queues: Queues, events: std.sync.Channel<Event>)
+    needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if state.timer is .Some(t) {
+        if now >= t.started_ns + next_second(t) * NS_PER_SEC {
+            if t.ticks_sent + 1 < t.secs {
+                state.timer = .Some(Timer { started_ns: t.started_ns, secs: t.secs, ticks_sent: t.ticks_sent + 1 })
+                report(events, .Tick)
+            } else {
+                state.timer = .None
+                report(events, .RetryTimerFired)
+            }
+        }
+    }
+    prove_if_lasted(mut state, settings, events)
+    if state.recheck_ns is .Some(at) {
+        if now >= at { check_server(mut state, queues) }
+    }
+    for i in 0..state.ends.len() {
+        if state.ends[i].due_ns is .Some(at) {
+            if now >= at {
+                state.ends[i].due_ns = .None
+                ask(queues, .End { session_id: state.ends[i].session_id.clone(), token: state.ends[i].token.clone() })
+            }
+        }
+    }
+}
+
+priv fn on_command(
+    mut state: State,
+    settings: Settings,
+    move command: Command,
+    queues: Queues,
+    events: std.sync.Channel<Event>,
+) needs { Environment, std.sys.Clock } {
+    match move command {
+        .Shutdown => {
+            state.quit_ns = .Some(std.sys.Clock.now() + settings.quit_grace_ms * NS_PER_MS)
+        },
+        .CheckServer => check_server(mut state, queues),
+        .CreateSession { options, install } => {
+            ask(queues, .Create { options: move options, install: move install })
+        },
+        .EndSession => {
+            if std.mem.replace(mut state.creds, .None) is .Some(c) {
+                add_end(mut state, settings, c.session_id.clone(), c.token.clone())
+            } else {
+                // The machine sends EndSession only with a session, so a token is always there.
+                report(events, .EndFailed { status: .None })
+            }
+        },
+        .Connect => connect(mut state, queues, events),
+        .Disconnect => disconnect(mut state, queues),
+        .StartRetryTimer { secs } => {
+            state.timer = .Some(Timer { started_ns: std.sys.Clock.now(), secs })
+        },
+        .CancelRetryTimer => { state.timer = .None },
+        .RetryEnd { session_id, token } => add_end(mut state, settings, move session_id, move token),
+        .Restore { session_id, token } => {
+            state.creds = .Some(Credentials { session_id: move session_id, token: move token })
+        },
+    }
+}
+
+priv fn on_stream(
+    mut state: State,
+    settings: Settings,
+    move signal: StreamSignal,
+    events: std.sync.Channel<Event>,
+) needs { Environment, std.sys.Clock } {
+    match move signal {
+        .Opened => {
+            state.open = true
+            state.unproved_ns = .Some(std.sys.Clock.now())
+            report(events, .StreamOpened)
+        },
+        .Failed(error) => {
+            if error.is_auth_failure() {
+                report(events, .StreamRefused { now: Environment.now_unix(), jitter: Environment.jitter() })
+            } else {
+                report(events, .StreamEnded { jitter: Environment.jitter() })
+            }
+        },
+        .Item(item) => {
+            prove(mut state, events)
+            report(events, match move item {
+                .Vote(emoji) => Event.Vote { emoji: move emoji },
+                .Terminate => Event.Terminate,
+                .Other(name) => Event.Other { name: move name },
+            })
+        },
+        .Ended(end) => {
+            // It lived long enough, though the timer had no turn.
+            prove_if_lasted(mut state, settings, events)
+            state.open = false
+            state.unproved_ns = .None
+            if end is .ReadTimeout {
+                report(events, .StreamIdleTimeout)
+            } else {
+                report(events, .StreamEnded { jitter: Environment.jitter() })
+            }
+        },
+    }
+}
+
+priv fn on_input(
+    mut state: State,
+    settings: Settings,
+    move input: Input,
+    queues: Queues,
+    events: std.sync.Channel<Event>,
+) needs { Environment, std.sys.Clock } {
+    match move input {
+        .Command(command) => on_command(mut state, settings, move command, queues, events),
+        .Created(result) => match move result {
+            .Ok(created) => {
+                state.creds = .Some(Credentials { session_id: created.session_id.clone(), token: created.token.clone() })
+                report(events, .CreateOk { session_id: created.session_id.clone(), token: created.token.clone() })
+            },
+            // The server's own words, or why there are none (offline, too slow).
+            .Err(e) => report(events, .CreateFailed { title: e.user_message(), status: e.status() }),
+        },
+        .Healthy(reachable) => {
+            state.checking = false
+            if !reachable {
+                state.recheck_ns = .Some(std.sys.Clock.now() + settings.health_recheck_ms * NS_PER_MS)
+            }
+            report(events, .ServerChecked { reachable })
+        },
+        .Stream { generation, signal } => {
+            if generation == queues.current.load(.Acquire) {
+                on_stream(mut state, settings, move signal, events)
+            }
+        },
+        .EndDone { session_id, error } => end_done(mut state, settings, session_id, move error, events),
+    }
+}
+
+/// The loop itself: until a shutdown is due or the inbox is closed.
+priv fn serve_inbox(
+    settings: Settings,
+    queues: Queues,
+    inbox: std.sync.Channel<Input>,
+    events: std.sync.Channel<Event>,
+) needs { Environment, std.sys.Clock } {
+    let state = State {}
+    while true {
+        fire_due(mut state, settings, queues, events)
+        if state.quit_ns is .Some(at) {
+            if state.ends.is_empty() || std.sys.Clock.now() >= at { break }
+        }
+        let wait = next_wait_ns(state, settings, std.sys.Clock.now())
+        let input = match move inbox.recv_timeout(wait) {
+            .Ok(input) => input,
+            // One arm for both: 0.0.30 refuses `.Err(.Closed)` beside `.Err(_)` here (`view_escapes`).
+            .Err(e) => if e is .Closed { break } else { continue },
+        }
+        on_input(mut state, settings, move input, queues, events)
+    }
+    disconnect(mut state, queues)
+}
+
+/// Runs until `Command.Shutdown` or until the inbox is closed. Blocks: run it in its own task.
+pub fn run(
+    inbox: std.sync.Channel<Input>,
+    events: std.sync.Channel<Event>,
+    settings: Settings,
+) needs { Backend, Environment, std.sys.Clock, std.tasks.Tasks } {
+    let queues = Queues {
+        requests: std.sync.Channel<Request>.unbounded(),
+        connections: std.sync.Channel<Connection>.unbounded(),
+        current: std.sync.Atomic.new(0u64),
+    }
+    scope {
+        // Several of each, so that a slow request or a connect that hangs holds nothing else up.
+        let first = fork { perform_requests(queues.requests, inbox) }
+        let second = fork { perform_requests(queues.requests, inbox) }
+        let third = fork { perform_requests(queues.requests, inbox) }
+        let one = fork { perform_connections(queues, inbox) }
+        let other = fork { perform_connections(queues, inbox) }
+
+        serve_inbox(settings, queues, inbox, events)
+
+        std.sync.Channel.close(queues.requests)
+        std.sync.Channel.close(queues.connections)
+        std.tasks.Task.cancel(move first)
+        std.tasks.Task.cancel(move second)
+        std.tasks.Task.cancel(move third)
+        std.tasks.Task.cancel(move one)
+        std.tasks.Task.cancel(move other)
+    }
+    let Queues { requests, connections, .. } = move queues
+    std.sync.Channel.release(move requests)
+    std.sync.Channel.release(move connections)
+}

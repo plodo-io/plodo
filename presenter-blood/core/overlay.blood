@@ -1,0 +1,66 @@
+//! The overlay degradation rule (plan section 8, last paragraph).
+//!
+//! After `show()` the overlay reports click-through, always-on-top and placement. If any of the three is not supported
+//! the overlay is hidden again and the reason is shown next to the switch: an opaque or click-blocking window over a
+//! live presentation must be impossible.
+
+namespace plodo_core.overlay
+
+/// What the overlay reported for one capability.
+@derive(Copy, Eq, Show)
+pub enum Capability {
+    /// Works.
+    Supported,
+    /// The platform cannot do it.
+    Unsupported,
+    /// It should work but failed.
+    Failed,
+}
+
+/// The three capabilities read after `show()`.
+@derive(Copy, Eq, Show)
+pub struct Report {
+    /// Clicks pass through the overlay.
+    pub click_through: Capability = Capability.Supported,
+    /// The overlay stays above other windows.
+    pub always_on_top: Capability = Capability.Supported,
+    /// The overlay can be put on the chosen display.
+    pub placement: Capability = Capability.Supported,
+}
+
+/// Whether another try may do better: nothing is missing from this platform. Showing an overlay that cannot let clicks
+/// through again would only get in the presenter's way.
+pub fn Report.may_pass(r: Report) -> bool {
+    r.click_through != .Unsupported && r.always_on_top != .Unsupported && r.placement != .Unsupported
+}
+
+/// Whether the celebration can be shown.
+@derive(Eq, Show)
+pub enum Status {
+    /// Usable.
+    Ok,
+    /// Not usable; the text names what is missing.
+    Unavailable(str),
+}
+
+priv fn note_problem(mut problems: Vec<str>, name: str, capability: Capability) {
+    match capability {
+        .Supported => {}
+        .Unsupported => { problems.push("$name unsupported") }
+        .Failed => { problems.push("$name failed") }
+    }
+}
+
+/// Applies the rule: `Ok` only when all three are `Supported`.
+// OPEN: the plan fixes no wording for the reason; "Celebration unavailable: ..." is mine.
+pub fn evaluate(report: Report) -> Status {
+    let problems: Vec<str> = []
+    note_problem(mut problems, "click-through", report.click_through)
+    note_problem(mut problems, "always-on-top", report.always_on_top)
+    note_problem(mut problems, "placement", report.placement)
+    if problems.is_empty() {
+        .Ok
+    } else {
+        .Unavailable("Celebration unavailable: ${std.text.join(problems, ", ")}")
+    }
+}

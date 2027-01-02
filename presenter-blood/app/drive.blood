@@ -1,0 +1,69 @@
+/// For trying the app without a pointer: commands read from a file, one a line, each done once. Set
+/// `PLODO_BLOOD_DRIVE` to the file. A click by hand does the same through the same messages.
+namespace plodo_app
+
+/// Does the next new command of the file at `path`, if there is one.
+pub fn drive_step(mut s: App, host: Host, mut r: ui.app.Runner<Win, Msg>, path: str)
+    needs { Mac, plodo_core.persist.CredentialStore, ui.WindowHost, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return,
+        std.Malformed { .. } => return,
+    }
+    let lines = text.lines()
+    if s.driven >= lines.len() {
+        return
+    }
+    let words = lines[s.driven].split(" ")
+    s.driven += 1
+    let word = words[0].clone()
+    let argument = if words.len() > 1 { words[1].clone() } else { "" }
+    if word == "windows" {
+        let main = Mac.window_number(bytes("plodo (Blood)").view_of())
+        let overlay = Mac.window_number(bytes("plodo (Blood) celebration").view_of())
+        let join = Mac.window_number(bytes(plodo_core.strings.JOIN_WINDOW_TITLE).view_of())
+        std.sys.Stdio.eprintln("windows main=$main overlay=$overlay join=$join")
+        return
+    }
+    if word == "state" {
+        let pill = s.core.pill().label()
+        std.sys.Stdio.eprintln("state route=${s.core.route} pill=$pill flying=${s.overlay.particles.len()} glows=${s.overlay.glows.len()}")
+        return
+    }
+    let msg: Option<Msg> = match word {
+        "pick" => {
+            let index: Option<u64> = try { std.num.parse_u64(argument)? }
+            match index {
+                .Some(i) => {
+                    if i < plodo_core.emoji.PALETTE.len() {
+                        let slot = s.core.setup.chosen_count()
+                        .Some(.Do(.ChooseEmoji { slot, id: plodo_core.emoji.PALETTE[i].id.clone() }))
+                    } else {
+                        .None
+                    }
+                }
+                .None => .None
+            }
+        }
+        "start" => .Some(.Do(.Start)),
+        "end" => .Some(.Do(.EndSession { now: s.unix })),
+        "done" => .Some(.Do(.CloseRecap)),
+        "copy-recap" => .Some(.Do(.CopyRecapPicture)),
+        "copy-link" => .Some(.Do(.CopyJoinLink)),
+        "settings" => .Some(.Do(.GoTab(.Settings))),
+        "session" => .Some(.Do(.GoTab(if s.core.session().is_some() { .Session } else { .Setup }))),
+        "join" => .Some(.Do(.ToggleJoinWindow)),
+        "pin" => .Some(.Do(.SetPinned(!s.core.pinned))),
+        "layout" => .Some(.Do(.SetLayout(plodo_core.layout.ALL[std.num.parse_u64(argument) ?? 0u64]))),
+        "screens" => .Some(.ToggleScreens),
+        "close" => .Some(.Close),
+        "quit" => .Some(.Quit),
+        _ => .None,
+    }
+    if word == "dark" || word == "light" {
+        s.forced_dark = .Some(word == "dark")
+        s.dark = word == "dark"
+    } else if move msg is .Some(m) {
+        update(mut s, host, move m)
+    }
+    r.invalidate_all()
+}

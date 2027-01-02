@@ -1,0 +1,229 @@
+/// The event stream: one connection per call, no reconnect loop (the session state machine owns retry
+/// timing). The token goes into a header only, never into the URL (B13).
+namespace plodo_api
+
+/// An event of the stream.
+@derive(std.Eq, std.Show)
+pub enum StreamEvent {
+    /// `vote`: the emoji exactly as received (U+FE0F kept).
+    Vote(str),
+    /// `terminate`: the server closed the session.
+    Terminate,
+    /// Any other event name; the data is dropped.
+    Other(str),
+}
+
+/// How an open stream ended.
+@derive(std.Eq, std.Show)
+pub enum StreamEnd {
+    /// The server finished the body cleanly.
+    ClosedByServer,
+    /// A transport error, a cut in the middle of the body, or bytes that cannot be parsed.
+    Broken(str),
+    /// No bytes arrived within the read timeout.
+    ReadTimeout,
+}
+
+/// Why a connect failed.
+@derive(std.Eq, std.Show)
+pub enum ConnectError {
+    Status { status: u16, problem: Option<Problem> },
+    /// 200, but not `text/event-stream`.
+    WrongContentType(Option<str>),
+    /// No response head within the connect timeout.
+    Timeout,
+    /// No response: connection refused, DNS, TLS, reset.
+    Transport(str),
+}
+
+/// 401 or 403: the token is not accepted.
+pub fn ConnectError.is_auth_failure(e: ConnectError) -> bool {
+    match e {
+        .Status { status, .. } => status == 401 || status == 403,
+        _ => false,
+    }
+}
+
+/// What one connection reports, in order: `Failed`, or `Opened`, `Item`s and `Ended`.
+@derive(std.Eq, std.Show)
+pub enum StreamSignal {
+    Opened,
+    Failed(ConnectError),
+    Item(StreamEvent),
+    Ended(StreamEnd),
+}
+
+/// At most this much of an error body is read on a failed connect.
+const ERROR_BODY_LIMIT: u64 = 65_536
+
+/// How often silence is measured, so that a computer that wakes from sleep notices a dead stream quickly.
+const SILENCE_SLICE_MS: u64 = 1_000
+
+priv fn emit(inbox: std.sync.Channel<Input>, generation: u64, move signal: StreamSignal) {
+    // A closed inbox means the worker is gone: nobody is left to tell.
+    let _ = inbox.try_send(.Stream { generation, signal })
+}
+
+priv fn slice_ms(settings: Settings) -> u64 {
+    if settings.read_timeout_ms == 0 { return SILENCE_SLICE_MS }
+    std.num.min(SILENCE_SLICE_MS, std.num.max(settings.read_timeout_ms / 4, 1))
+}
+
+priv fn stream_request(settings: Settings, token: std.Redacted<str>) -> http.ClientRequest fails { http.InvalidHeader } {
+    // The idle limit is only a wait slice: silence is measured here, across slices. No total limit.
+    let timeout = http.ClientTimeout {
+        connect_ms: settings.connect_timeout_ms,
+        headers_ms: settings.connect_timeout_ms,
+        total_ms: 0,
+        idle_ms: slice_ms(settings),
+    }
+    http.ClientRequest.get(settings.endpoints.stream)
+        .with_timeout(timeout)
+        .with_header("Accept", "text/event-stream")?
+        .with_header("X-App-Version", settings.app_version)?
+        .with_bearer(token.expose())?
+}
+
+/// Opens one connection and reports it to `inbox` until it ends or `current` no longer names its generation
+/// (it was replaced or dropped; noticed within one silence slice).
+pub fn follow_stream(
+    settings: Settings,
+    token: std.Redacted<str>,
+    generation: u64,
+    current: std.sync.Atomic<u64>,
+    inbox: std.sync.Channel<Input>,
+) needs { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock, http.HostLookup, std.tasks.Tasks } {
+    // The scope gives the token with which stopping the worker interrupts a blocked read.
+    scope {
+        connection(settings, token, generation, current, std.tasks.scope_token(), inbox)
+    }
+}
+
+priv fn connection(
+    settings: Settings,
+    token: std.Redacted<str>,
+    generation: u64,
+    current: std.sync.Atomic<u64>,
+    cancel: std.tasks.CancelToken,
+    inbox: std.sync.Channel<Input>,
+) needs { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock, http.HostLookup, std.tasks.Tasks } {
+    let req = try {
+        stream_request(settings, token)?
+    } catch {
+        e => {
+            emit(inbox, generation, .Failed(.Transport("invalid request header: ${e}")))
+            return
+        },
+    }
+    let config = http.StreamConfig { allow_http: true, allow_private_ips: true }
+    let stream = try {
+        http.HttpStream.open_with_cancel(req, config, cancel)?
+    } catch {
+        e => {
+            emit(inbox, generation, .Failed(connect_error(e)))
+            return
+        },
+    }
+    defer http.HttpStream.close(move stream)
+
+    if stream.status() != 200 {
+        let status = stream.status()
+        let body = error_body(mut stream, cancel)
+        emit(inbox, generation, .Failed(.Status { status, problem: Problem.parse(body.view_of()) }))
+        return
+    }
+    let content_type = stream.header("content-type")
+    if !is_event_stream(content_type) {
+        emit(inbox, generation, .Failed(.WrongContentType(move content_type)))
+        return
+    }
+    emit(inbox, generation, .Opened)
+    let .Some(end) = read_events(settings, mut stream, generation, current, cancel, inbox) else { return }
+    emit(inbox, generation, .Ended(move end))
+}
+
+priv fn connect_error(e: http.ClientError) -> ConnectError {
+    match e {
+        http.ClientError.Request { kind, .. } =>
+            if kind is .Timeout { ConnectError.Timeout } else { ConnectError.Transport("${kind}") },
+        http.ClientError.Response { kind, .. } => ConnectError.Transport("${kind}"),
+    }
+}
+
+priv fn is_event_stream(content_type: Option<str>) -> bool {
+    let .Some(ct) = content_type else { return false }
+    std.text.ascii_lower_str(ct.trim()).starts_with("text/event-stream")
+}
+
+/// The body of a refusal, as far as it arrives without a pause.
+priv fn error_body(mut stream: http.HttpStream, cancel: std.tasks.CancelToken) -> Vec<u8>
+    needs { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    let body: Vec<u8> = []
+    while body.len() < ERROR_BODY_LIMIT {
+        // After a failure, whatever arrived is all there is.
+        let next = try stream.next_chunk_with_cancel(cancel)
+        let .Ok(.Some(chunk)) = move next else { break }
+        std.Vec.append_move(mut body, move chunk)
+    }
+    body
+}
+
+/// Reads until the stream ends. `None` when the connection was dropped: then nothing is to be reported.
+priv fn read_events(
+    settings: Settings,
+    mut stream: http.HttpStream,
+    generation: u64,
+    current: std.sync.Atomic<u64>,
+    cancel: std.tasks.CancelToken,
+    inbox: std.sync.Channel<Input>,
+) -> Option<StreamEnd> needs { http.Tls, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+    let parser = http.SseParser.new()
+    // Silence is the longer of two clocks: the monotonic one stands still while a computer sleeps, the
+    // wall clock does not (but can be set back).
+    let heard = std.sys.Clock.now()
+    let heard_wall = std.time.wall_ns()
+    while current.load(.Acquire) == generation {
+        try {
+            let .Some(chunk) = stream.next_chunk_with_cancel(cancel)? else {
+                if cancel.is_cancelled() { return .None }
+                return .Some(.ClosedByServer)
+            }
+            heard = std.sys.Clock.now()
+            heard_wall = std.time.wall_ns()
+            deliver(mut parser, chunk.view_of(), generation, inbox)?
+        } catch {
+            http.ClientError.Request { kind, .. } => match kind {
+                .Timeout { .. } => {
+                    let asleep = std.num.max(std.time.wall_ns() - heard_wall, 0).to_u64()
+                    let silent = std.num.max(std.sys.Clock.now() - heard, asleep)
+                    if settings.read_timeout_ms != 0 && silent >= settings.read_timeout_ms * 1_000_000 {
+                        return .Some(.ReadTimeout)
+                    }
+                },
+                .Cancelled => return .None,
+                _ => return .Some(.Broken("${kind}")),
+            },
+            http.ClientError.Response { kind, .. } => return .Some(.Broken("${kind}")),
+            http.BadReply { at } => return .Some(.Broken("unreadable event at byte $at")),
+        }
+    }
+    .None
+}
+
+/// Feeds one read to the parser and reports every event it completes.
+pub fn deliver(
+    mut parser: http.SseParser,
+    bytes: [u8],
+    generation: u64,
+    inbox: std.sync.Channel<Input>,
+) fails { http.BadReply } {
+    let at: u64 = 0
+    while parser.step(bytes, mut at)? is .Some(ev) {
+        let event = match ev.event {
+            "vote" => StreamEvent.Vote(ev.data.clone()),
+            "terminate" => StreamEvent.Terminate,
+            _ => StreamEvent.Other(ev.event.clone()),
+        }
+        emit(inbox, generation, .Item(move event))
+    }
+}

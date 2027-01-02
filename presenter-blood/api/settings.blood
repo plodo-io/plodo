@@ -1,0 +1,28 @@
+namespace plodo_api
+
+/// Everything the net worker is told at start. The defaults are the product's; tests shorten the times.
+pub struct Settings {
+    pub endpoints: Endpoints,
+    /// Sent as `X-App-Version`.
+    pub app_version: str,
+    /// Whole-request limit of a REST call.
+    pub request_timeout_ms: u64 = 15_000,
+    /// Waits before a create or end is tried again after a failure that may pass. Longer than the 10 seconds
+    /// Cloudflare blocks an address for. Empty: one try only.
+    pub retry_waits_ms: Vec<u64> = [2_000, 10_000],
+    /// Limit for connecting to the stream and for its response head.
+    pub connect_timeout_ms: u64 = 10_000,
+    /// Silence (keep-alives included) after which an open stream is ended. The server sends one every 20 s.
+    pub read_timeout_ms: u64 = 30_000,
+    /// How long an open stream that delivers nothing has to last to count as good.
+    pub proved_after_ms: u64 = 5_000,
+    /// How often a server that did not answer is asked again.
+    pub health_recheck_ms: u64 = 30_000,
+    /// The DELETE of an ended session: the first wait between tries, doubled up to the longest, and after how
+    /// many tries without an answer the failure is reported.
+    pub end_first_wait_ms: u64 = 1_000,
+    pub end_longest_wait_ms: u64 = 60_000,
+    pub end_attempts: u64 = 20,
+    /// How long a shutdown waits for a DELETE that is still under way.
+    pub quit_grace_ms: u64 = 2_000,
+}

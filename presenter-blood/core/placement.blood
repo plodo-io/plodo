@@ -1,0 +1,54 @@
+//! Where the main window opens relative to the menu bar icon (plan 4.2), and how large it is drawn.
+
+namespace plodo_core.placement
+
+/// Gap between the icon and the window, in pixels.
+pub const MACOS_GAP: i64 = 4
+
+/// A rectangle in desktop pixels.
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// Room for the OS frame around the content.
+priv const FRAME: f32 = 40.0
+/// Below this the text gets too small to read; the content scrolls instead.
+priv const SMALLEST: f32 = 0.7
+
+/// Window origin: centred under `icon` (the menu bar icon's rectangle), or centred in the work area without one.
+/// `window` is the window size and `work_area` the primary display's work area. The result always lies inside the work
+/// area (pinned to its top-left when the window is larger).
+pub fn window_origin(icon: Option<Rect>, window: (u32, u32), work_area: Rect) -> (i32, i32) {
+    let wx = work_area.x.to_i64()
+    let wy = work_area.y.to_i64()
+    let ww = work_area.w.to_i64()
+    let wh = work_area.h.to_i64()
+    let w = window.0.to_i64()
+    let h = window.1.to_i64()
+    let (x, y) = if icon is .Some(i) {
+        (i.x.to_i64() + i.w.to_i64() / 2 - w / 2, i.y.to_i64() + i.h.to_i64() + MACOS_GAP)
+    } else {
+        (wx + (ww - w) / 2, wy + (wh - h) / 2)
+    }
+    (inside(x, wx, ww - w), inside(y, wy, wh - h))
+}
+
+/// How large the window and everything in it is drawn, from 1 down: less than 1 where the display, in points, is too
+/// short for `content` points and the frame around them. `work_height` is the work area in desktop pixels.
+pub fn fit(content: f32, work_height: u32, scale: f64) -> f32 {
+    if !std.f64.is_finite(scale) || scale <= 0.0 {
+        return 1.0
+    }
+    let room = (work_height.to_f64() / scale).to_f32() - FRAME
+    std.f32.clamp(room / content, SMALLEST, 1.0)
+}
+
+/// `v` limited to `[lo, lo + room]`, `lo` when `room` is negative.
+priv fn inside(v: i64, lo: i64, room: i64) -> i32 {
+    let limited = std.num.clamp(v, lo, lo + std.num.max(room, 0))
+    std.num.clamp(limited, std.i32.MIN.to_i64(), std.i32.MAX.to_i64()).to_i32()
+}

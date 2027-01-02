@@ -1,0 +1,64 @@
+namespace plodo_core.display
+
+fn screen(name: str, x: i32, w: u32, h: u32, primary: bool) -> DisplayInfo {
+    DisplayInfo { name: name.clone(), position: (x, 0), size: (w, h), primary }
+}
+
+fn named(title: str, x: i32, primary: bool) -> DisplayInfo {
+    let d = screen("M", x, 1920, 1080, primary)
+    d.title = .Some(title.clone())
+    d
+}
+
+fn label_texts(displays: [DisplayInfo]) -> str {
+    std.text.join([entry.label.clone() for entry in labels(displays)], ", ")
+}
+
+test "b15: display labels" {
+    let list: Vec<DisplayInfo> = [
+        screen("B", 1920, 2560, 1440, false),
+        screen("A", 0, 3840, 2160, true),
+        screen("C", 4480, 1280, 720, false),
+    ]
+    assert label_texts(list) == "Primary, External 1, External 2"
+    let none: Vec<DisplayInfo> = []
+    assert labels(none).is_empty()
+    // no flagged primary: the first is taken
+    assert label_texts([screen("X", 0, 10, 20, false)]) == "Primary"
+}
+
+test "named displays are listed by name" {
+    let list: Vec<DisplayInfo> = [
+        named("Projector", 1920, false),
+        named("Laptop", 0, true),
+        named("Projector", 3840, false),
+    ]
+    assert label_texts(list) == "Laptop, Projector, Projector 2"
+}
+
+test "a display is re-resolved, and falls back" {
+    let a = screen("A", 0, 1920, 1080, true)
+    let b = screen("B", 1920, 2560, 1440, false)
+    let list: Vec<DisplayInfo> = [a.clone(), b.clone()]
+    // exact
+    assert resolve(b.key(), list) == .Some(1)
+    // moved by a rearrangement: unique name+size
+    let moved = b.clone()
+    moved.position = (-2560, 0)
+    assert resolve(b.key(), [a.clone(), moved]) == .Some(1)
+    // gone: no match, fallback is the primary
+    assert resolve(b.key(), [a.clone()]) == .None
+    assert effective(.Some(b.key()), [a.clone()]) == .Some(a.key())
+    assert effective(.None, list) == .Some(a.key())
+    let none: Vec<DisplayInfo> = []
+    assert effective(.Some(b.key()), none) == .None
+    // two identical monitors: exact wins, a moved one is ambiguous
+    let t1 = screen("T", 0, 100, 100, true)
+    let t2 = screen("T", 100, 100, 100, false)
+    assert resolve(t2.key(), [t1.clone(), t2.clone()]) == .Some(1)
+    let gone = t2.key()
+    gone.position = (999, 0)
+    assert resolve(gone, [t1, t2]) == .None
+    // saved and read back
+    assert std.json.decode<DisplayKey>(std.json.encode(b.key()))? == b.key()
+}

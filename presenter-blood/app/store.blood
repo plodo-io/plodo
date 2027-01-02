@@ -1,0 +1,126 @@
+/// The settings file and what is kept in it between launches. Tokens are never in the file: they are in the
+/// credential store.
+namespace plodo_app
+
+/// The settings at `path`, or the defaults when there is no file or it cannot be read.
+pub fn read_prefs(path: str) -> plodo_core.persist.Prefs needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => return plodo_core.persist.Prefs {},
+        std.Malformed { .. } => return plodo_core.persist.Prefs {},
+    }
+    plodo_core.persist.Prefs.from_json_text(text) catch {
+        std.json.Bad { .. } => plodo_core.persist.Prefs {}
+    }
+}
+
+/// Writes the settings, whole: to a file beside it first, so that a crash cannot leave half a file.
+pub fn write_prefs(prefs: plodo_core.persist.Prefs, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let done: Option<()> = try {
+        std.sys.Fs.make_dir_all(std.path.parent(path)?)?
+        let part = "$path.part"
+        std.sys.write_text(part, prefs.to_json_text())?
+        std.sys.Fs.rename(part, path)?
+    }
+    if done.is_none() {
+        std.sys.Stdio.eprintln("plodo: could not save the settings")
+    }
+}
+
+/// Unix seconds.
+pub fn unix_now() -> i64 needs { std.sys.Clock } {
+    std.time.wall_ns() / 1_000_000_000
+}
+
+/// Brings the saved session, its talk and its recap in line with the core.
+pub fn save_session(mut s: App, host: Host) needs { plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    s.prefs.recap = match s.core.recap {
+        .Some(r) => .Some(r.clone()),
+        .None => .None,
+    }
+    let running: Option<plodo_core.session.Session> = match s.core.session() {
+        .Some(session) => .Some(session.to_owned()),
+        .None => .None,
+    }
+    if running is .Some(session) {
+        if s.core.machine.token() is .Some(token) {
+            let saved: Option<()> = try { plodo_core.persist.save_session(mut s.prefs, session, token)? }
+            if saved.is_none() {
+                std.sys.Stdio.eprintln("plodo: the session cannot be kept for a restart")
+            }
+        }
+        s.prefs.talk = .Some(plodo_core.persist.SavedTalk {
+            session_id: session.id.clone(),
+            saved_at: unix_now(),
+            timeline: s.core.timeline.clone(),
+        })
+    } else {
+        let cleared: Option<()> = try { plodo_core.persist.clear_session(mut s.prefs)? }
+        if cleared.is_none() {
+            std.sys.Stdio.eprintln("plodo: a token may be left in the Keychain")
+        }
+        s.prefs.talk = .None
+    }
+    write_prefs(s.prefs, host.prefs_path)
+}
+
+/// Keeps what it takes to tell the server that a session is over until it has answered.
+pub fn remember_end(mut s: App, host: Host, pending: plodo_core.persist.PendingEnd)
+    needs { plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Stdio } {
+    let account = plodo_core.persist.ending_account(pending.session_id)
+    let kept: Option<()> = try { plodo_core.persist.CredentialStore.set(account, pending.token())? }
+    if kept.is_none() {
+        std.sys.Stdio.eprintln("plodo: cannot keep the end of the session for a retry")
+    }
+    s.prefs.ending.push(plodo_core.persist.Ending { id: pending.session_id.clone() })
+    write_prefs(s.prefs, host.prefs_path)
+}
+
+/// The server has heard: nothing is left to tell.
+pub fn forget_end(mut s: App, host: Host, session_id: str) needs { plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Stdio } {
+    s.prefs.ending = s.prefs.ending.filter { e => e.id != session_id }
+    let account = plodo_core.persist.ending_account(session_id)
+    let gone: Option<()> = try { plodo_core.persist.CredentialStore.delete(account)? }
+    if gone.is_none() {
+        std.sys.Stdio.eprintln("plodo: a token may be left in the Keychain")
+    }
+    write_prefs(s.prefs, host.prefs_path)
+}
+
+/// Asks again for the ends the server has not answered, from an earlier run.
+pub fn retry_ends(prefs: plodo_core.persist.Prefs, host: Host) needs { plodo_core.persist.CredentialStore } {
+    for ending in prefs.ending {
+        let account = plodo_core.persist.ending_account(ending.id)
+        let found: Option<Option<str>> = try { plodo_core.persist.CredentialStore.get(account)? }
+        if found is .Some(stored) {
+            if stored is .Some(token) {
+                let _ = plodo_api.send(host.inbox,
+                    .RetryEnd { session_id: ending.id.clone(), token: std.Redacted.new(token.clone()) })
+            }
+        }
+    }
+}
+
+/// What the core is told at the start: the saved settings, the saved session with its token, and its talk.
+pub fn restored(mut prefs: plodo_core.persist.Prefs, t: f64) -> plodo_core.app.Restored
+    needs { plodo_core.persist.CredentialStore, std.sys.Clock } {
+    let session: Option<plodo_core.persist.Resumable> = .None
+    let lost: Option<plodo_core.persist.Lost> = .None
+    match try plodo_core.persist.restore_session(mut prefs) {
+        .Ok(found) => session = move found,
+        .Err(why) => lost = .Some(why),
+    }
+    plodo_core.app.Restored {
+        celebrate: prefs.celebrate,
+        pinned: prefs.pinned,
+        layout: prefs.layout,
+        glow: prefs.glow,
+        density: prefs.density,
+        display: prefs.display.clone(),
+        session: move session,
+        talk: prefs.talk.clone(),
+        recap: prefs.recap.clone(),
+        session_lost: lost,
+        now: unix_now(),
+        t,
+    }
+}

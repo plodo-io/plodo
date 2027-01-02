@@ -1,0 +1,216 @@
+//! Reaction motion: how an emoji flies up the overlay when a vote arrives (owner decision, 2026-12-20: livelier than
+//! the old gravity arc, in the way live-stream reaction overlays move).
+//!
+//! A [`Flight`] is fixed at spawn from ten random numbers; its [`FlightPose`] is a pure function of time, so any frame
+//! rate draws the same path, and nothing here reads a clock, the OS or an RNG.
+//!
+//! ```text
+//! pop      scale 0 -> overshoot -> 1 in the first 0.32 s (easeOutBack), opacity 0 -> 1 in the first 0.1 s
+//! rise     p = p0 + dir * rise * (1 - (1 - u)^2)    u = age / life, the emoji slows as it goes (dir is up for the
+//!                                                    bottom layouts, inward for the edge ones)
+//! drift    + side * drift * u                        a slight lean, sideways to dir
+//! sway     + side * amp * sin(2 pi f u + phase) * ramp(u)   starts straight, then waves like a bubble
+//! tilt     rotation = tilt * cos(2 pi f u + phase) * ramp(u)   leans into the sway, up to 0.28 rad (16 degrees)
+//! size     a per-emoji factor from 0.8 to 1.3
+//! fade     opacity falls to 0 over the last 38 % of the life, scale eases to 0.85 over the last 20 %
+//! ```
+
+namespace plodo_core.motion
+
+/// Seconds an emoji lives: the shortest and the longest.
+pub const LIFE_MIN_S: f64 = 2.4
+pub const LIFE_MAX_S: f64 = 3.6
+/// Seconds of the pop-in and of the opacity fade-in.
+pub const POP_S: f64 = 0.32
+pub const FADE_IN_S: f64 = 0.10
+/// Share of the life, from the end, over which the opacity falls to 0.
+pub const FADE_OUT_SHARE: f64 = 0.38
+/// Share of the life, from the end, over which the scale eases to [`END_SCALE`].
+pub const SHRINK_SHARE: f64 = 0.20
+pub const END_SCALE: f64 = 0.85
+/// Size factor range.
+pub const SIZE_MIN: f64 = 0.8
+pub const SIZE_MAX: f64 = 1.3
+/// Seconds the edge glow of a reaction lasts, and the seconds it takes to rise to its peak. The glow is short and
+/// soft: the slide is what the audience came to see.
+pub const GLOW_LIFE_S: f64 = 1.1
+pub const GLOW_RISE_S: f64 = 0.18
+/// Number of random numbers a flight takes at spawn.
+pub const RANDOMS: u64 = 10
+
+/// A little in from the edge, where the emoji is born.
+priv const INSET: f64 = 24.0
+
+/// One emoji in flight, fixed at spawn.
+@derive(Eq, Show)
+pub struct Flight {
+    /// The emoji (vote option id).
+    pub emoji: str,
+    /// Spawn time in seconds.
+    pub t_spawn: f64,
+    /// Start centre x and y.
+    pub x0: f64,
+    pub y0: f64,
+    /// Unit vector the emoji travels along (up for the bottom layouts), and the point of the screen edge it comes in at.
+    pub dir: (f64, f64),
+    pub edge: (f64, f64),
+    /// Seconds it lives.
+    pub life: f64,
+    /// Points it travels along `dir` over its life, and the sideways drift over its life (to the right of `dir`).
+    pub rise: f64,
+    pub drift: f64,
+    /// Sway amplitude in points, cycles over the life, and phase in radians.
+    pub sway_amp: f64,
+    pub sway_cycles: f64,
+    pub sway_phase: f64,
+    /// Tilt amplitude in radians.
+    pub tilt: f64,
+    /// Size factor.
+    pub size: f64,
+}
+
+/// Where and how to draw a flight.
+@derive(Copy, Eq, Show)
+pub struct FlightPose {
+    /// Centre x and y (y grows downwards), in points.
+    pub x: f64,
+    pub y: f64,
+    /// Scale: the pop, the size factor and the end shrink together.
+    pub scale: f64,
+    /// Rotation in radians, clockwise.
+    pub rotation: f64,
+    /// Opacity in `0..=1`.
+    pub opacity: f64,
+}
+
+/// Where a flight starts, which way it goes, and the band it stays in.
+@derive(Copy)
+priv struct Launch {
+    x0: f64,
+    y0: f64,
+    dir: (f64, f64),
+    edge: (f64, f64),
+    depth: f64,
+    drift: f64,
+}
+
+priv fn unit(v: f64) -> f64 {
+    if std.f64.is_finite(v) { std.f64.clamp(v, 0.0, 1.0) } else { 0.0 }
+}
+
+priv fn smoothstep(x: f64) -> f64 {
+    std.f64.smoothstep(0.0, 1.0, x)
+}
+
+/// easeOutBack: 0 at 0, 1 at 1, overshooting about 15 % on the way.
+priv fn ease_out_back(x: f64) -> f64 {
+    let c1 = 1.70158f64
+    let c3 = c1 + 1.0
+    let y = std.f64.clamp(x, 0.0, 1.0) - 1.0
+    1.0 + c3 * y * y * y + c1 * y * y
+}
+
+/// A flight that comes in at the bottom edge, at `x`.
+priv fn from_bottom(x: f64, h: f64, depth: f64, drift: f64) -> Launch {
+    Launch { x0: x, y0: h - INSET, dir: (0.0, -1.0), edge: (x, h), depth, drift }
+}
+
+/// `along` places the emoji along its edge; for all sides it also picks the edge. `lean` shapes the drift.
+priv fn launch(layout: plodo_core.layout.Layout, w: f64, h: f64, along: f64, lean: f64) -> Launch {
+    match layout {
+        .BottomRight => from_bottom(w * std.f64.lerp(0.74, 0.93, along), h, h / 3.0, w * std.f64.lerp(-0.03, 0.02, lean)),
+        .BottomLeft => from_bottom(w * std.f64.lerp(0.07, 0.26, along), h, h / 3.0, w * std.f64.lerp(-0.02, 0.03, lean)),
+        .FullWidth => from_bottom(w * std.f64.lerp(0.06, 0.94, along), h, h / 5.0, w * std.f64.lerp(-0.02, 0.02, lean)),
+        .AllSides => {
+            let side = std.f64.min(std.f64.floor(along * 4.0), 3.0)
+            let place = std.f64.clamp(along * 4.0 - side, 0.0, 1.0)
+            let depth = std.f64.min(w, h) / 6.0
+            let drift = std.f64.lerp(-0.04, 0.04, lean) * std.f64.min(w, h)
+            let x = w * std.f64.lerp(0.04, 0.96, place)
+            let y = h * std.f64.lerp(0.06, 0.94, place)
+            match side.to_u8() {
+                0 => from_bottom(x, h, depth, drift),
+                1 => Launch { x0: x, y0: INSET, dir: (0.0, 1.0), edge: (x, 0.0), depth, drift },
+                2 => Launch { x0: INSET, y0: y, dir: (1.0, 0.0), edge: (0.0, y), depth, drift },
+                _ => Launch { x0: w - INSET, y0: y, dir: (-1.0, 0.0), edge: (w, y), depth, drift },
+            }
+        }
+    }
+}
+
+/// A flight of `emoji` born at `t` on an overlay `w` by `h` points in `layout`, shaped by `randoms` (numbers in
+/// `0..=1`; anything else is clamped). The flight stays inside the band of its layout: the presentation comes first.
+pub fn Flight.spawn(
+    emoji: str,
+    t: f64,
+    w: f64,
+    h: f64,
+    layout: plodo_core.layout.Layout,
+    randoms: [f64; 10],
+) -> Flight {
+    let r: [f64; 10] = [0.0; 10]
+    for i in 0..RANDOMS {
+        r[i] = unit(randoms[i])
+    }
+    let from = launch(layout, w, h, r[1], r[3])
+    Flight {
+        emoji: emoji.clone(),
+        t_spawn: t,
+        x0: from.x0,
+        y0: from.y0,
+        dir: from.dir,
+        edge: from.edge,
+        life: std.f64.lerp(LIFE_MIN_S, LIFE_MAX_S, r[0]),
+        // Up to the end of the band, less the inset: the emoji fade out inside it.
+        rise: std.f64.max(from.depth - INSET, 1.0) * std.f64.lerp(0.45, 0.85, r[2]),
+        drift: from.drift,
+        sway_amp: std.f64.lerp(8.0, 26.0, r[4]),
+        sway_cycles: std.f64.lerp(1.1, 2.1, r[5]),
+        sway_phase: std.f64.TAU * r[6],
+        tilt: std.f64.lerp(0.10, 0.28, r[9]),
+        size: std.f64.lerp(SIZE_MIN, SIZE_MAX, r[7]) * std.f64.lerp(0.92, 1.08, r[8]),
+    }
+}
+
+/// Pose of the flight at time `t` (seconds); `.None` before the spawn and from the end of its life on. NaN or
+/// infinite times give `.None`.
+pub fn Flight.pose(f: Flight, t: f64) -> Option<FlightPose> {
+    let age = t - f.t_spawn
+    if !std.f64.is_finite(age) || age < 0.0 || age >= f.life || f.life <= 0.0 {
+        return .None
+    }
+    let u = age / f.life
+    let climb = 1.0 - (1.0 - u) * (1.0 - u)
+    let ramp = std.f64.min(u / 0.25, 1.0)
+    let wave = std.f64.TAU * f.sway_cycles * u + f.sway_phase
+    // Along `dir`, and sideways to it (to its right: `dir` up is a step to the right).
+    let (dir_x, dir_y) = f.dir
+    let along = f.rise * climb
+    let across = f.drift * u + f.sway_amp * std.f64.sin(wave) * ramp
+    let x = f.x0 + dir_x * along - dir_y * across
+    let y = f.y0 + dir_y * along + dir_x * across
+    let pop = if age < POP_S { ease_out_back(age / POP_S) } else { 1.0 }
+    let shrink = std.f64.lerp(1.0, END_SCALE, smoothstep((u - (1.0 - SHRINK_SHARE)) / SHRINK_SHARE))
+    let fade_in = smoothstep(age / FADE_IN_S)
+    let fade_out = 1.0 - smoothstep((u - (1.0 - FADE_OUT_SHARE)) / FADE_OUT_SHARE)
+    if !std.f64.is_finite(x) || !std.f64.is_finite(y) {
+        return .None
+    }
+    .Some(FlightPose {
+        x,
+        y,
+        scale: f.size * pop * shrink,
+        rotation: f.tilt * std.f64.cos(wave) * ramp,
+        opacity: fade_in * fade_out,
+    })
+}
+
+/// Strength of an edge glow `age` seconds after its reaction entered, in `0..=1`; `.None` before it and after its life.
+pub fn glow_opacity(age: f64) -> Option<f64> {
+    if !std.f64.is_finite(age) || age < 0.0 || age >= GLOW_LIFE_S {
+        return .None
+    }
+    let rise = smoothstep(age / GLOW_RISE_S)
+    let fall = 1.0 - smoothstep((age - GLOW_RISE_S) / (GLOW_LIFE_S - GLOW_RISE_S))
+    .Some(rise * fall)
+}

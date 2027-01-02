@@ -1,0 +1,828 @@
+namespace plodo_core.app
+
+const NOW: i64 = 1_000_000
+
+fn token_at(exp: i64) -> str {
+    "e30.${std.enc.base64_str(std.bytes.of_str("{\"exp\":$exp}"), .UrlNoPad)}.sig"
+}
+
+fn live_token() -> str {
+    token_at(NOW + 3600)
+}
+
+/// A token that ran out long ago.
+fn expired_token() -> str {
+    token_at(1000)
+}
+
+fn emoji_id(i: u64) -> str {
+    plodo_core.emoji.PALETTE[i].id.clone()
+}
+
+fn screen(name: str, x: i32, w: u32, h: u32, primary: bool) -> plodo_core.display.DisplayInfo {
+    plodo_core.display.DisplayInfo { name: name.clone(), position: (x, 0), size: (w, h), primary }
+}
+
+fn two_displays() -> Vec<plodo_core.display.DisplayInfo> {
+    [screen("A", 0, 1920, 1080, true), screen("B", 1920, 2560, 1440, false)]
+}
+
+fn display_key(i: u64) -> plodo_core.display.DisplayKey {
+    two_displays()[i].key()
+}
+
+/// Applies an intent whose effects the test does not look at.
+fn run(mut s: State, move intent: Intent) {
+    let _ = s.apply(move intent)
+}
+
+fn event(mut s: State, move e: plodo_core.machine.Event) {
+    run(mut s, .Session(move e))
+}
+
+fn choose(mut s: State, slot: u64, i: u64) {
+    run(mut s, .ChooseEmoji { slot, id: emoji_id(i) })
+}
+
+fn create_ok(mut s: State, id: str, token: str) {
+    event(mut s, .CreateOk { session_id: id.clone(), token: token.clone() })
+}
+
+/// A state with a running session on emoji 0 and 1.
+fn running() -> State {
+    let s = State.new()
+    choose(mut s, 0, 0)
+    choose(mut s, 1, 1)
+    run(mut s, .Start)
+    create_ok(mut s, "ZIT-JH7", live_token())
+    s
+}
+
+/// A state whose Start with the first emoji waits for the server.
+fn started() -> State {
+    let s = State.new()
+    choose(mut s, 0, 0)
+    run(mut s, .Start)
+    s
+}
+
+fn vote(mut s: State, i: u64) {
+    let emoji = if s.session() is .Some(session) { session.options[i].emoji.clone() } else { "" }
+    event(mut s, .Vote { emoji })
+}
+
+fn count_of(s: State, i: u64) -> u64 {
+    if s.session() is .Some(session) { session.options[i].count } else { std.u64.MAX }
+}
+
+fn chosen_text(s: State) -> str {
+    std.text.join(s.setup.chosen_ids(), " ")
+}
+
+/// `n` times half a second of sample ticks, from `t` on.
+fn wait(mut s: State, mut t: f64, seconds: f64) {
+    let end = t + seconds
+    while t < end {
+        t += 0.5
+        run(mut s, .Sample { t })
+    }
+}
+
+test "app: setup draft rules" {
+    let s = State.new()
+    assert !s.can_start()
+    assert s.setup.dropdown().len() == 8
+    choose(mut s, 0, 3)
+    assert s.can_start()
+    // no duplicate: the same emoji into another slot is ignored
+    choose(mut s, 1, 3)
+    assert s.setup.chosen_count() == 1
+    // dropdown offers the palette minus the chosen ones
+    let offered = s.setup.dropdown()
+    assert offered.len() == 7
+    assert !offered.contains(3)
+    // a filled slot cannot be overwritten, a bad slot or id does nothing
+    choose(mut s, 0, 4)
+    choose(mut s, 7, 4)
+    run(mut s, .ChooseEmoji { slot: 1, id: "x" })
+    run(mut s, .ChooseEmoji { slot: 1, id: "\u{1F44D}\u{FE0F}" })
+    assert s.setup.chosen_ids() == [emoji_id(3)]
+    // dropdown only for an empty slot; choosing closes it
+    run(mut s, .OpenDropdown(0))
+    assert s.setup.open_slot() == .None
+    run(mut s, .OpenDropdown(1))
+    assert s.setup.open_slot() == .Some(1)
+    run(mut s, .OpenDropdown(2))
+    assert s.setup.open_slot() == .Some(2)
+    run(mut s, .CloseDropdown)
+    assert s.setup.open_slot() == .None
+    run(mut s, .OpenDropdown(1))
+    choose(mut s, 1, 0)
+    assert s.setup.open_slot() == .None
+    // ids in slot order, byte for byte (the heart keeps U+FE0F)
+    choose(mut s, 2, 1)
+    assert s.setup.chosen_ids() == [emoji_id(3), emoji_id(0), emoji_id(1)]
+    assert s.setup.chosen_ids()[2].len() == 6
+    // pressing a chosen slot unselects it; pressing an empty one changes nothing
+    run(mut s, .PressSlot(1))
+    assert s.setup.chosen_ids() == [emoji_id(3), emoji_id(1)]
+    // the later pick moved up, so the empty slot is the last one
+    run(mut s, .PressSlot(2))
+    run(mut s, .PressSlot(9))
+    assert s.setup.chosen_count() == 2
+    run(mut s, .ResetDraft)
+    assert s.setup == SetupDraft {}
+    assert !s.can_start()
+    // Start with nothing chosen does nothing
+    assert s.apply(.Start).is_empty()
+    // Start sends the ids; not possible again while busy
+    choose(mut s, 0, 5)
+    choose(mut s, 1, 6)
+    choose(mut s, 2, 7)
+    let create: Vec<Effect> = [.Net(.CreateSession([emoji_id(5), emoji_id(6), emoji_id(7)]))]
+    assert s.apply(.Start) == create
+    assert s.machine.is_busy()
+    assert !s.can_start()
+    assert s.apply(.Start).is_empty()
+    // create failed: the draft is kept and the notice shown
+    event(mut s, .CreateFailed { title: .Some("Too many"), status: .Some(400) })
+    assert s.setup.chosen_count() == 3
+    assert s.route == .Setup
+    assert s.alert() == .Some("Too many")
+    assert s.can_start()
+}
+
+test "app: happy path" {
+    let s = State.new()
+    choose(mut s, 0, 3)
+    choose(mut s, 1, 4)
+    run(mut s, .Start)
+    assert s.route == .Setup
+    let created = s.apply(.Session(.CreateOk { session_id: "ABC", token: live_token() }))
+    assert created == [Effect.SaveSession, .Net(.Connect)]
+    assert s.route == .Session
+    assert s.histories.len() == 2
+    assert s.setup.chosen_count() == 0
+    assert s.pill() == .Connecting
+    event(mut s, .StreamOpened)
+    assert s.pill() == .Connected
+    for _ in 0..3 {
+        event(mut s, .Vote { emoji: emoji_id(3) })
+    }
+    event(mut s, .Vote { emoji: "\u{1F984}" })
+    assert count_of(s, 0) == 3 && count_of(s, 1) == 0
+    assert s.histories[0].rate() == 3
+    // The recap at once: nothing waits for the server. The end is saved before the DELETE is asked for.
+    let end = s.apply(.EndSession { now: NOW })
+    assert end[0] is .RememberEnd(_)
+    assert end[1] == .Net(.EndSession)
+    assert end.contains(.SaveSession)
+    assert s.route == .Setup
+    assert s.histories.is_empty()
+    // the old app rebuilt the configurator: the draft is empty again
+    assert s.setup.chosen_count() == 0
+    assert s.machine.phase() == .NoSession
+    assert s.machine.stream() == .Idle
+    assert s.pill() == .Ready
+    // the Session tab cannot be opened without a session; settings can
+    run(mut s, .GoTab(.Session))
+    assert s.route == .Setup
+    run(mut s, .GoTab(.Settings))
+    assert s.route == .Settings
+}
+
+test "app: end by terminate, and from settings" {
+    let s = running()
+    run(mut s, .GoTab(.Settings))
+    event(mut s, .Terminate)
+    // the user is on Settings: stays there; the tab leads to Setup now
+    assert s.route == .Settings
+    assert s.alert() == .Some(plodo_core.machine.NOTICE_TERMINATED)
+    run(mut s, .GoTab(.Session))
+    assert s.route == .Setup
+    let other = running()
+    event(mut other, .Terminate)
+    assert other.route == .Setup
+}
+
+test "b8: the switch and the display" {
+    let idle = State.new()
+    run(mut idle, .DisplaysChanged(two_displays()))
+    // without a session
+    let show: Vec<Effect> = [.Overlay(.Show), .SavePrefs]
+    let hide: Vec<Effect> = [.Overlay(.Hide), .SavePrefs]
+    assert idle.apply(.SetCelebrate(true)) == show
+    assert idle.apply(.SetCelebrate(false)) == hide
+    // with a session
+    let s = running()
+    run(mut s, .DisplaysChanged(two_displays()))
+    assert s.apply(.SetCelebrate(true)) == show
+    // a display change only moves
+    let b = display_key(1)
+    assert s.apply(.ChooseDisplay(b.clone())) == [Effect.Overlay(.MoveTo(b.clone())), .SavePrefs]
+    assert s.chosen_display() == .Some(b.clone())
+    // while the switch is off, still only a move
+    run(mut s, .SetCelebrate(false))
+    let a = display_key(0)
+    let moved = s.apply(.ChooseDisplay(a.clone()))
+    assert !moved.contains(.Overlay(.Show)) && !moved.contains(.Overlay(.Hide))
+    // an unknown display is refused
+    let ghost = plodo_core.display.DisplayKey { name: "Z", position: (5, 5), size: (1, 1) }
+    assert s.apply(.ChooseDisplay(ghost)).is_empty()
+    assert s.chosen_display() == .Some(a.clone())
+    // unplug the chosen one: back to primary, dropdown follows, overlay moves, nothing saved
+    run(mut s, .ChooseDisplay(b.clone()))
+    assert s.apply(.DisplaysChanged([two_displays()[0].clone()])) == [Effect.Overlay(.MoveTo(a.clone()))]
+    assert s.chosen_display() == .Some(a)
+    assert s.preferred_display() == .Some(b.clone())
+    // plugged in again: the stored choice returns
+    assert s.apply(.DisplaysChanged(two_displays())) == [Effect.Overlay(.MoveTo(b))]
+    // the same list again: nothing to do
+    assert s.apply(.DisplaysChanged(two_displays())).is_empty()
+}
+
+fn sample_and_vote(mut s: State, t: f64) {
+    run(mut s, .Sample { t })
+    event(mut s, .Vote { emoji: emoji_id(0) })
+}
+
+test "b21: sampling ignores the route" {
+    let s = running()
+    let t: f64 = 0.0
+    sample_and_vote(mut s, t)
+    let routes: Vec<Route> = [.Session, .Settings, .Session, .Settings]
+    for route in routes {
+        run(mut s, .GoTab(route))
+        wait(mut s, mut t, 5.0)
+        sample_and_vote(mut s, t)
+    }
+    // 5 votes over 20 s, the history lived through every tab switch
+    assert s.histories[0].rate() == 5
+    assert s.histories[1].rate() == 0
+    assert s.histories[0].len() > 10
+    // a non-finite time is ignored
+    run(mut s, .Sample { t: std.f64.NAN })
+    assert s.histories[0].rate() == 5
+    // no session: histories are empty and sampling does nothing
+    let idle = State.new()
+    run(mut idle, .Sample { t: 1.0 })
+    assert idle.histories.is_empty()
+}
+
+test "a sample older than the clock is ignored" {
+    let s = running()
+    run(mut s, .Sample { t: 59.5 })
+    assert s.clock == 59.5
+    event(mut s, .Vote { emoji: emoji_id(0) })
+    let before = s.histories.clone()
+    // a sample from before a posed scene: the clock stays, the histories stay
+    run(mut s, .Sample { t: 3.0 })
+    assert s.clock == 59.5
+    assert s.histories == before
+    // the same time, and a later one, still count
+    run(mut s, .Sample { t: 59.5 })
+    assert s.clock == 59.5
+    run(mut s, .Sample { t: 60.0 })
+    assert s.clock == 60.0
+}
+
+test "app: a vote spawns only when celebrating" {
+    let spawn = Effect.Overlay(.Spawn(emoji_id(0)))
+    // celebrate off: counted, no spawn
+    let s = running()
+    run(mut s, .SetCelebrate(false))
+    let fx = s.apply(.Session(.Vote { emoji: emoji_id(0) }))
+    assert !fx.contains(spawn)
+    assert fx.contains(.SaveSession)
+    assert count_of(s, 0) == 1
+    assert s.histories[0].rate() == 1
+    // celebrate on and overlay ok
+    run(mut s, .SetCelebrate(true))
+    assert s.apply(.Session(.Vote { emoji: emoji_id(0) })).contains(spawn)
+    // overlay unavailable: counted, not spawned
+    run(mut s, .OverlayReported(plodo_core.overlay.Report { click_through: plodo_core.overlay.Capability.Unsupported }))
+    assert !s.apply(.Session(.Vote { emoji: emoji_id(0) })).contains(spawn)
+    assert count_of(s, 0) == 3
+    assert s.histories[0].rate() == 3
+    // an unknown emoji is neither counted nor spawned
+    run(mut s, .OverlayReported(plodo_core.overlay.Report {}))
+    assert s.apply(.Session(.Vote { emoji: "\u{1F984}" })).is_empty()
+    // overlay unsupported: celebrate on gives no Show, off still hides
+    run(mut s, .OverlayReported(plodo_core.overlay.Report { placement: plodo_core.overlay.Capability.Unsupported }))
+    assert s.overlay_status is .Unavailable(_)
+    assert s.apply(.SetCelebrate(true)) == [Effect.SavePrefs]
+    assert s.apply(.SetCelebrate(false)) == [Effect.Overlay(.Hide), .SavePrefs]
+    // a report that is not fully supported hides the overlay again
+    let report = plodo_core.overlay.Report { always_on_top: plodo_core.overlay.Capability.Unsupported }
+    assert s.apply(.OverlayReported(report)) == [Effect.Overlay(.Hide)]
+}
+
+test "the site is named as people type it" {
+    let s = State.new()
+    assert s.site_name() == "plodo.io"
+    s.site = "http://localhost:8787"
+    assert s.site_name() == "localhost:8787"
+    assert s.displays().len() == 0
+}
+
+test "app: copy the code, the link and the qr" {
+    let idle = State.new()
+    assert idle.apply(.CopySessionId).is_empty()
+    assert idle.apply(.CopyJoinLink).is_empty()
+    assert idle.apply(.CopyJoinQr).is_empty()
+    let s = running()
+    let link = "https://www.plodo.io/start/ZIT-JH7"
+    assert s.apply(.CopySessionId) == [Effect.CopyText("ZIT-JH7")]
+    assert s.apply(.CopyJoinQr) == [Effect.CopyJoinQr(link.clone())]
+    assert s.apply(.CopyJoinLink) == [Effect.CopyText(link.clone())]
+    assert s.copied().map { move toast => toast.what } == .Some(.Link)
+}
+
+/// A restore of an installation that celebrates nothing, at `NOW`.
+fn restored_quiet() -> Restored {
+    Restored { celebrate: false, now: NOW, t: 0.0 }
+}
+
+test "app: restore at start" {
+    let s = State.new()
+    run(mut s, .DisplaysChanged(two_displays()))
+    let b = display_key(1)
+    let session = plodo_core.session.Session {
+        id: "RESTORED",
+        options: [
+            plodo_core.session.VoteOption { emoji: emoji_id(0), count: 40 },
+            plodo_core.session.VoteOption { emoji: emoji_id(1) },
+        ],
+    }
+    let fx = s.apply(.Restore(Restored {
+        display: .Some(b.clone()),
+        session: .Some(plodo_core.persist.Resumable { session, token: live_token() }),
+        now: NOW,
+        t: 10.0,
+    }))
+    assert fx == [Effect.Overlay(.MoveTo(b.clone())), .Overlay(.Show), .Net(.Connect)]
+    assert s.celebrate
+    assert s.chosen_display() == .Some(b.clone())
+    assert s.route == .Session
+    assert s.pill() == .Connecting
+    // the restored count is not a burst
+    assert s.histories[0].rate() == 0
+    run(mut s, .Sample { t: 10.5 })
+    assert s.histories[0].rate() == 0
+    event(mut s, .Vote { emoji: emoji_id(0) })
+    assert s.histories[0].rate() == 1
+
+    // the stored display is not there yet: the choice resolves when the list arrives
+    let later = State.new()
+    let restored = restored_quiet()
+    restored.display = .Some(b.clone())
+    assert later.apply(.Restore(restored)).is_empty()
+    assert later.chosen_display() == .None
+    assert later.apply(.DisplaysChanged(two_displays())) == [Effect.Overlay(.MoveTo(b))]
+
+    // an expired token: no session, a notice, the absence is saved
+    let old = State.new()
+    let stale = restored_quiet()
+    let empty = plodo_core.session.Session { id: "X", options: [] }
+    stale.session = .Some(plodo_core.persist.Resumable { session: empty, token: token_at(5) })
+    assert old.apply(.Restore(stale)) == [Effect.SaveSession]
+    assert old.route == .Setup
+    assert old.alert() == .Some(plodo_core.machine.NOTICE_TOKEN_EXPIRED)
+}
+
+fn look(layout: plodo_core.layout.Layout, glow: bool) -> Effect {
+    .Overlay(.Look { layout, glow })
+}
+
+test "app: layout and glow are set, applied to the overlay and saved" {
+    let s = State.new()
+    assert s.layout == .BottomRight && s.glow // bottom right with the edge glow by default
+    assert s.apply(.SetLayout(.AllSides)) == [look(.AllSides, true), .SavePrefs]
+    // The glow is separate: it keeps the layout, and a new layout keeps the glow.
+    assert s.apply(.SetGlow(false)) == [look(.AllSides, false), .SavePrefs]
+    assert s.apply(.SetLayout(.FullWidth)) == [look(.FullWidth, false), .SavePrefs]
+    assert s.layout == .FullWidth && !s.glow
+}
+
+test "app: a restored glow switched off tells the overlay, and the default look does not" {
+    let off = State.new()
+    let without = restored_quiet()
+    without.glow = false
+    let fx = off.apply(.Restore(without))
+    assert !off.glow // a glow that was switched off stays off
+    assert fx.contains(look(.BottomRight, false))
+    let on = State.new()
+    let quiet = on.apply(.Restore(restored_quiet()))
+    assert on.glow
+    assert !(quiet.any { e => e is .Overlay(.Look { .. }) }) // the overlay starts with this look already
+}
+
+test "app: restore brings back layout and glow and tells the overlay" {
+    let s = State.new()
+    let restored = restored_quiet()
+    restored.layout = .BottomLeft
+    let fx = s.apply(.Restore(restored))
+    assert s.layout == .BottomLeft && s.glow
+    assert fx.contains(look(.BottomLeft, true))
+}
+
+fn all_intents() -> Vec<Intent> {
+    let all: Vec<Intent> = [
+        .PressSlot(0),
+        .PressSlot(std.u64.MAX),
+        .ResetDraft,
+        .OpenDropdown(0),
+        .OpenDropdown(2),
+        .OpenDropdown(std.u64.MAX),
+        .CloseDropdown,
+        .Start,
+        .CopySessionId,
+        .CopyJoinQr,
+        .SetLayout(.AllSides),
+        .SetGlow(true),
+        .CopyJoinLink,
+        .SetCelebrate(true),
+        .SetCelebrate(false),
+        .ChooseDisplay(display_key(1)),
+        .EndSession { now: NOW },
+        .EndSession { now: std.i64.MAX },
+        .Reconnect,
+        .GoTab(.Setup),
+        .GoTab(.Session),
+        .GoTab(.Settings),
+        .DismissNotice,
+        .DisplaysChanged(two_displays()),
+        .DisplaysChanged([]),
+        .DisplaysChanged([screen("A", 0, 1, 1, false)]),
+        .OverlayReported(plodo_core.overlay.Report {}),
+        .OverlayReported(plodo_core.overlay.Report { click_through: plodo_core.overlay.Capability.Failed }),
+        .Sample { t: 0.0 },
+        .Sample { t: 1e9 },
+        .Sample { t: -5.0 },
+        .Sample { t: std.f64.NAN },
+        .Sample { t: std.f64.INFINITY },
+    ]
+    let with_session = Restored { display: .Some(display_key(0)), now: NOW }
+    let empty = plodo_core.session.Session { id: "R", options: [] }
+    with_session.session = .Some(plodo_core.persist.Resumable { session: empty, token: live_token() })
+    all.push(.Restore(with_session))
+    all.push(.Restore(Restored { celebrate: false, t: 3.0 }))
+    for slot in 0..4 {
+        for i in 0..plodo_core.emoji.PALETTE.len() {
+            all.push(.ChooseEmoji { slot, id: emoji_id(i) })
+        }
+    }
+    let events: Vec<plodo_core.machine.Event> = [
+        .UserCreate { emoji_ids: [] },
+        .UserCreate { emoji_ids: [emoji_id(0), emoji_id(1)] },
+        .CreateOk { session_id: "S", token: live_token() },
+        .CreateOk { session_id: "S", token: "junk" },
+        .CreateFailed { title: .None, status: .None },
+        .AppStart { session: plodo_core.session.Session { id: "A", options: [] }, token: live_token(), now: NOW },
+        .StreamOpened,
+        .StreamEnded { jitter: 0.5 },
+        .StreamEnded { jitter: std.f64.NAN },
+        .RetryTimerFired,
+        .Tick,
+        .Reconnect,
+        .Vote { emoji: emoji_id(0) },
+        .Vote { emoji: "" },
+        .Terminate,
+        .Other { name: "audienceJoined" },
+        .UserEnd { now: NOW },
+        .StreamProved,
+        .EndFailed { status: .None },
+        .EndFailed { status: .Some(404) },
+        .DismissNotice,
+    ]
+    for e in events {
+        all.push(.Session(e.clone()))
+    }
+    all
+}
+
+fn invariants(s: State) needs { std.test.Asserts } {
+    let options = if s.session() is .Some(session) { session.options.len() } else { 0 }
+    assert s.histories.is_empty() || s.histories.len() == options
+    if s.session().is_none() {
+        assert s.histories.is_empty()
+        assert s.route != .Session
+    }
+    assert s.setup.chosen_count() <= MAX_OPTIONS
+    let seen = Set.new<u64>()
+    for slot in s.setup.slots() {
+        if slot is .Some(i) {
+            assert seen.insert(i)
+        }
+    }
+}
+
+test "app: total" {
+    let intents = all_intents()
+    // every intent as the first and as the second step, from fresh and from a running session
+    let starts: Vec<State> = [State.new(), running()]
+    for first in intents {
+        for start in starts {
+            for second in intents {
+                let s = start.clone()
+                run(mut s, first.clone())
+                run(mut s, second.clone())
+                invariants(s)
+            }
+        }
+    }
+    // long deterministic walks
+    for seed in 1..=20 {
+        let x: u64 = seed
+        let s = State.new()
+        for _ in 0..600 {
+            x = std.u64.wrapping_add(std.u64.wrapping_mul(x, 6364136223846793005), 1442695040888963407)
+            run(mut s, intents[(x >> 33) % intents.len()].clone())
+            invariants(s)
+        }
+    }
+}
+
+test "stay on top is saved and restored" {
+    let s = State.new()
+    assert !s.pinned // off until asked for
+    assert s.apply(.SetPinned(true)) == [Effect.SavePrefs]
+    assert s.pinned
+    let restored = State.new()
+    run(mut restored, .Restore(Restored { celebrate: false, pinned: true, t: 0.0 }))
+    assert restored.pinned
+}
+
+test "copying the code says so until it expires" {
+    let s = running()
+    run(mut s, .CopySessionId)
+    assert s.copied() == .Some(Toast { what: .Code, number: 1 })
+    // Again restarts the notice, and the QR code replaces it (the app says so once the picture is there).
+    run(mut s, .CopySessionId)
+    assert s.copied() == .Some(Toast { what: .Code, number: 2 })
+    run(mut s, .Copied(.Qr))
+    assert s.copied() == .Some(Toast { what: .Qr, number: 3 })
+    run(mut s, .CopyExpired)
+    assert s.copied() == .None
+    // Without a session nothing is copied.
+    let idle = State.new()
+    run(mut idle, .CopySessionId)
+    assert idle.copied() == .None
+}
+
+test "an ended talk leaves a recap until it is dismissed" {
+    let s = running()
+    run(mut s, .Sample { t: 100.0 })
+    run(mut s, .Sample { t: 175.0 })
+    for _ in 0..3 {
+        vote(mut s, 0)
+    }
+    assert s.timeline.elapsed == 75
+    assert s.recap.is_none()
+    run(mut s, .EndSession { now: NOW })
+    let recap = s.recap.clone() ?? Recap {}
+    assert recap.options[0].1 == 3
+    assert recap.timeline.moment(.Some(0)) == .Some(plodo_core.timeline.Moment { at: 70, count: 3, option: 0 })
+    let fx = s.apply(.CloseRecap)
+    assert s.recap.is_none()
+    assert fx == [Effect.SaveSession] // gone from the disk too
+    assert s.apply(.CloseRecap).is_empty()
+}
+
+test "a talk without reactions leaves no recap" {
+    let s = running()
+    run(mut s, .EndSession { now: NOW })
+    assert s.recap.is_none()
+}
+
+fn restore_talk(
+    session: plodo_core.session.Session,
+    talk: plodo_core.persist.SavedTalk,
+) -> State {
+    let s = State.new()
+    run(mut s, .Restore(Restored {
+        celebrate: false,
+        session: .Some(plodo_core.persist.Resumable { session: session.clone(), token: live_token() }),
+        talk: .Some(talk.clone()),
+        now: NOW,
+        t: 5.0,
+    }))
+    s
+}
+
+test "a restart keeps the talk and counts the time away" {
+    let before = running()
+    run(mut before, .Sample { t: 0.0 })
+    run(mut before, .Sample { t: 30.0 })
+    vote(mut before, 0)
+    let session = if before.session() is .Some(found) { found.to_owned() } else {
+        plodo_core.session.Session { id: "", options: [] }
+    }
+    let talk = plodo_core.persist.SavedTalk {
+        session_id: session.id.clone(),
+        saved_at: NOW - 60,
+        timeline: before.timeline.clone(),
+    }
+    let s = restore_talk(session, talk)
+    assert s.timeline.elapsed == 90
+    run(mut s, .Sample { t: 15.0 })
+    assert s.timeline.elapsed == 100
+    assert s.timeline.bars(0)[3] == 1
+    let stranger = talk.clone()
+    stranger.session_id = "ANOTHER"
+    assert restore_talk(session, stranger).timeline.elapsed == 0 // another session's talk is not taken
+}
+
+/// What the disk held comes back: the recap that was up, or one made of a session whose token ran out in the meantime.
+test "a restart keeps the recap" {
+    let before = running()
+    run(mut before, .Sample { t: 0.0 })
+    vote(mut before, 0)
+    let session = if before.session() is .Some(found) { found.to_owned() } else {
+        plodo_core.session.Session { id: "", options: [] }
+    }
+    let talk = plodo_core.persist.SavedTalk {
+        session_id: session.id.clone(),
+        saved_at: NOW,
+        timeline: before.timeline.clone(),
+    }
+    run(mut before, .EndSession { now: NOW })
+    let saved = before.recap.clone()
+    assert saved.is_some()
+
+    let up = State.new()
+    run(mut up, .Restore(Restored { recap: saved.clone() }))
+    assert up.recap == saved
+
+    let expired = State.new()
+    let fx = expired.apply(.Restore(Restored {
+        now: NOW,
+        session: .Some(plodo_core.persist.Resumable { session, token: expired_token() }),
+        talk: .Some(talk),
+    }))
+    assert expired.session().is_none()
+    assert expired.recap == saved
+    assert fx.contains(.SaveSession)
+}
+
+test "a steady room is neither more nor less than the minute before" {
+    let offsets: [f64; 4] = [0.0, 1.0, 3.5, 7.0]
+    for offset in offsets {
+        let s = running()
+        let wrong: u64 = 0
+        for half in 0..600 {
+            run(mut s, .Sample { t: half.to_f64() / 2.0 + offset })
+            if half % 10 == 3 {
+                vote(mut s, 0)
+            }
+            if half >= 260 && s.pace() != (Pace { last_minute: 12, minute_before: .Some(12) }) {
+                wrong += 1
+            }
+        }
+        assert wrong == 0
+    }
+}
+
+fn stream_ended() -> plodo_core.machine.Event {
+    .StreamEnded { jitter: 0.5 }
+}
+
+test "a lost connection is an alert until it is back or put away" {
+    let s = started()
+    create_ok(mut s, "ABC-DEF", "t")
+    event(mut s, .StreamOpened)
+    let t: f64 = 0.0
+    // Back within a few seconds: nothing is said at all.
+    event(mut s, stream_ended())
+    wait(mut s, mut t, 3.0)
+    assert s.alert() == .None
+    assert !s.machine.votes_may_be_missing() // nothing was lost
+    event(mut s, .StreamOpened)
+    event(mut s, .StreamProved)
+    assert s.alert() == .None && s.copied() == .None
+
+    event(mut s, stream_ended())
+    wait(mut s, mut t, 11.0)
+    assert s.alert() == .Some("Connection lost")
+    assert s.machine.votes_may_be_missing() // away past what the server holds
+    run(mut s, .DismissNotice)
+    assert s.alert() == .None
+    event(mut s, .StreamOpened)
+    assert s.copied().map { move toast => toast.what } == .Some(.ConnectedAgain)
+    run(mut s, .CopyExpired)
+    // Opened and dropped at once: the same outage, so neither the alert that was put away nor the news again.
+    event(mut s, stream_ended())
+    wait(mut s, mut t, 11.0)
+    event(mut s, .StreamOpened)
+    assert s.alert() == .None && s.copied() == .None
+    event(mut s, .StreamProved)
+    event(mut s, stream_ended())
+    wait(mut s, mut t, 11.0)
+    assert s.alert() == .Some("Connection lost") // the next loss
+    event(mut s, .StreamOpened)
+    assert s.alert() == .None
+}
+
+test "a first stream and a start that are slow are said so" {
+    let s = started()
+    let t: f64 = 0.0
+    wait(mut s, mut t, 7.0)
+    assert s.copied() == .None
+    wait(mut s, mut t, 3.0)
+    assert s.copied() == .Some(Toast { what: .SlowStart, number: 1 })
+    let answered = s.clone()
+    event(mut answered, .CreateFailed { title: .None, status: .Some(503) })
+    assert answered.copied() == .None // the wait is over
+    wait(mut s, mut t, 30.0)
+    assert s.copied() == .Some(Toast { what: .SlowStart, number: 1 }) // once
+    create_ok(mut s, "ABC-DEF", "t")
+    wait(mut s, mut t, 7.0)
+    assert s.alert() == .None
+    wait(mut s, mut t, 3.0)
+    assert s.alert() == .Some(plodo_core.strings.NOT_CONNECTED_YET)
+    run(mut s, .CopyExpired)
+    event(mut s, .StreamOpened)
+    assert s.alert() == .None && s.copied() == .None
+}
+
+test "a saved session that cannot be resumed is said so" {
+    let s = State.new()
+    run(mut s, .Restore(Restored { session_lost: .Some(plodo_core.persist.Lost.Gone) }))
+    assert s.alert() == .Some(plodo_core.strings.NOT_RESUMED)
+}
+
+test "a sleep does not count towards the alert" {
+    let s = started()
+    create_ok(mut s, "ABC-DEF", "t")
+    event(mut s, .StreamOpened)
+    event(mut s, stream_ended())
+    run(mut s, .Sample { t: 1.0 })
+    run(mut s, .Sample { t: 3600.0 })
+    assert s.alert() == .None
+}
+
+test "a failed overlay is tried again, and an unsupported one is not" {
+    let cases: Vec<(plodo_core.overlay.Capability, bool)> = [
+        (plodo_core.overlay.Capability.Failed, true),
+        (plodo_core.overlay.Capability.Unsupported, false),
+    ]
+    let show = Effect.Overlay(.Show)
+    for (capability, again) in cases {
+        let s = State.new()
+        run(mut s, .OverlayReported(plodo_core.overlay.Report { placement: capability }))
+        run(mut s, .SetCelebrate(false))
+        assert s.apply(.SetCelebrate(true)).contains(show) == again
+        choose(mut s, 0, 0)
+        run(mut s, .Start)
+        assert s.apply(.Session(.CreateOk { session_id: "ABC-DEF", token: "t" })).contains(show) == again
+        // It worked this time: nothing more to try.
+        run(mut s, .OverlayReported(plodo_core.overlay.Report {}))
+        assert s.overlay_status == .Ok
+    }
+}
+
+test "the number of reactions is kept and handed to the overlay" {
+    let s = State.new()
+    assert s.density == .Full
+    assert s.apply(.SetDensity(.Calm)) == [Effect.Overlay(.Density(plodo_core.throttle.Density.Calm)), .SavePrefs]
+    assert s.apply(.SetDensity(.Calm)).is_empty()
+    let again = State.new()
+    run(mut again, .Restore(Restored { density: plodo_core.throttle.Density.Lively }))
+    assert again.density == .Lively
+}
+
+test "without a net thread the pill is not green" {
+    let s = State.new()
+    event(mut s, .NetUnavailable)
+    assert s.pill() == .Offline
+}
+
+test "the recap picture is asked of the app only when there is a recap" {
+    let s = State.new()
+    assert s.apply(.CopyRecapPicture).is_empty()
+    s.recap = .Some(Recap {})
+    assert s.apply(.CopyRecapPicture) == [Effect.CopyRecapPicture]
+    assert s.copied() == .None // said only once it is on the clipboard
+}
+
+test "the join window is shown and hidden during a session only" {
+    let idle = State.new()
+    assert idle.apply(.ToggleJoinWindow).is_empty()
+    assert !idle.join_window
+
+    let s = running()
+    assert s.apply(.ToggleJoinWindow) == [Effect.ShowJoinWindow(true)]
+    assert s.apply(.ToggleJoinWindow) == [Effect.ShowJoinWindow(false)]
+    run(mut s, .ToggleJoinWindow)
+    assert s.apply(.JoinWindowClosed).is_empty()
+    assert !s.join_window // its own close button
+}
+
+test "the join window closes when the session ends" {
+    let s = running()
+    run(mut s, .ToggleJoinWindow)
+    let fx = s.apply(.EndSession { now: NOW })
+    assert s.session().is_none() // ended at once
+    assert fx.contains(.ShowJoinWindow(false))
+    assert !s.join_window
+}

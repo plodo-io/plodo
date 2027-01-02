@@ -1,0 +1,239 @@
+/// The running session, after `plodo-ui/src/screens/session.rs`: the invitation while it is quiet, the room's
+/// reactions once they come, the controls of the celebration, and the end.
+namespace plodo_app
+
+/// Room the bars of a lane have, in points.
+const BARS_WIDE: f32 = 280.0
+const BAR_HIGH: f32 = 34.0
+
+pub fn session_screen(mut v: ui.View<Msg>, s: App) {
+    let .Some(session) = s.core.session() else { return }
+    let p = s.palette()
+    let total: u64 = 0
+    for option in session.options {
+        total += option.count
+    }
+    v.col("body", ui.Box { gap: 12.0, pad: ui.Insets.xy(MARGIN, 8.0) }) { mut v =>
+        if total == 0 {
+            invitation(mut v, s, session.id)
+        } else {
+            strip(mut v, s, session.id)
+            pace(mut v, s)
+            lanes(mut v, s, session.options)
+            moment(mut v, s, session.options)
+        }
+        if total == 0 && s.core.machine.votes_may_be_missing() {
+            v.row("missing", ui.Box { justify: .Center }) { mut v => missing(mut v, s) }
+        }
+        controls(mut v, s)
+        v.row("end", ui.Box { justify: .Center }) { mut v =>
+            link(mut v, "button", plodo_core.strings.SESSION_END, .Strong, p.danger_text,
+                .Do(.EndSession { now: s.unix }))
+        }
+    }
+}
+
+fn screen_button_label(s: App, short: bool) -> str {
+    if s.core.join_window {
+        if short { "Hide" } else { "Hide from screen" }
+    } else {
+        if short { "Show" } else { "Show on screen" }
+    }
+}
+
+/// Before the first reaction: where to join, large, with the QR code.
+fn invitation(mut v: ui.View<Msg>, s: App, id: str) {
+    let p = s.palette()
+    v.col("invitation", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        line(mut v, "where", "Join at ${s.core.site_name()}", .Body, p.muted)
+        link(mut v, "code", id, .Code, p.strong, .Do(.CopySessionId))
+        let white = v.style(ui.Style { radius: 12.0, bg: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)) })
+        v.col("qr", ui.Box { w: .Hug, pad: ui.Insets.all(0.0), style: white }) { mut v =>
+            v.image("picture", ui.Size.new(156.0, 156.0), s.images.qr)
+        }
+        v.on_click(.Do(.CopyJoinQr))
+        v.row("chips", ui.Box { w: .Hug, gap: 7.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
+            chip(mut v, "show", s, screen_button_label(s, false), .Do(.ToggleJoinWindow))
+            chip(mut v, "link", s, "Copy link", .Do(.CopyJoinLink))
+            chip(mut v, "qr", s, "Copy QR", .Do(.CopyJoinQr))
+        }
+        gap(mut v, "a", 4.0)
+        if s.core.pill() == .Connected {
+            line(mut v, "waiting", plodo_core.strings.SESSION_WAITING, .Body, p.muted)
+        }
+        if s.core.session() is .Some(session) {
+            v.row("picked", ui.Box { w: .Hug, gap: 9.0 }) { mut v =>
+                let at: u64 = 0
+                for option in session.options {
+                    v.col_at("pick", at, ui.Box { w: .Hug }) { mut v => emoji(mut v, "emoji", option.emoji, 23.0) }
+                    at += 1
+                }
+            }
+        }
+    }
+}
+
+/// The code in a small card once reactions take the room.
+fn strip(mut v: ui.View<Msg>, s: App, id: str) {
+    let p = s.palette()
+    card(mut v, "strip", s, ui.Insets.xy(11.0, 8.0)) { mut v =>
+        v.row("row", ui.Box { align: .Center, justify: .SpaceBetween }) { mut v =>
+            v.col("code", ui.Box { w: .Hug, gap: 2.0 }) { mut v =>
+                line(mut v, "where", "Join at ${s.core.site_name()}", .Tag, p.muted)
+                link(mut v, "id", id, .CodeSmall, p.strong, .Do(.CopySessionId))
+            }
+            v.row("buttons", ui.Box { w: .Hug, gap: 7.0 }) { mut v =>
+                let blue = v.style(ui.Style { radius: 9.0, bg: .Some(p.lightblue) })
+                v.row("copy", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 9.0, pad: ui.Insets.xy(9.0, 0.0), style: blue }) { mut v =>
+                    icon(mut v, "icon", s, "copy", .Secondary, 13.0)
+                    link(mut v, "link", "Link", .Strong, p.secondary, .Do(.CopyJoinLink))
+                    line(mut v, "bar", "|", .Body, p.border)
+                    link(mut v, "qr", "QR", .Strong, p.secondary, .Do(.CopyJoinQr))
+                }
+                let on = s.core.join_window
+                let fill = v.style(ui.Style { radius: 9.0, bg: .Some(if on { p.button } else { p.lightblue }) })
+                let ink = if on { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { p.secondary }
+                v.row("screen", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0), style: fill }) { mut v =>
+                    icon(mut v, "icon", s, "qrcode", if on { .White } else { .Secondary }, 13.0)
+                    line(mut v, "label", screen_button_label(s, true), .Strong, ink)
+                }
+                v.on_click(.Do(.ToggleJoinWindow))
+            }
+        }
+    }
+}
+
+/// How lively the room is, and whether more or less than a minute ago.
+fn pace(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    let pace = s.core.pace()
+    v.row("pace", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+        line(mut v, "number", plodo_core.format.format_count(pace.last_minute), .Hero, p.strong)
+        v.col("words", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+            let noun = if pace.last_minute == 1 { "reaction" } else { "reactions" }
+            line(mut v, "unit", "$noun in the last minute", .Body, p.muted)
+            if pace.minute_before is .Some(before) {
+                let (words, colour) = trend(pace.last_minute, before, p)
+                line(mut v, "trend", words, .Strong, colour)
+            }
+        }
+    }
+}
+
+/// What the pace says next to the minute before.
+pub fn trend(now: u64, before: u64, p: Palette) -> (str, ui.Color) {
+    if now > before {
+        ("${now - before} more than the minute before", p.good_text)
+    } else if now < before {
+        ("${before - now} fewer than the minute before", p.muted)
+    } else {
+        ("Same as the minute before", p.muted)
+    }
+}
+
+/// One row per emoji: its bars over the talk so far and its total.
+fn lanes(mut v: ui.View<Msg>, s: App, options: [plodo_core.session.VoteOption]) {
+    let p = s.palette()
+    card(mut v, "lanes", s, ui.Insets.xy(10.0, 8.0)) { mut v =>
+        let at: u64 = 0
+        for option in options {
+            v.row_at("lane", at, ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, gap: 8.0 }) { mut v =>
+                emoji(mut v, "face", option.emoji, 28.0)
+                v.row("bars", ui.Box { h: .Fixed { pt: BAR_HIGH }, align: .End }) { mut v =>
+                    bars(mut v, s.core.timeline.bars(at).view_of(), BARS_WIDE, BAR_HIGH, p.secondary, p.secondary, p.border, 0.55)
+                }
+                line(mut v, "total", plodo_core.format.format_count(option.count), .Title5, p.strong)
+            }
+            at += 1
+        }
+        v.row("axis", ui.Box { justify: .SpaceBetween, pad: ui.Insets { left: 36.0, right: 30.0 } }) { mut v =>
+            line(mut v, "start", "Start", .Tag, p.muted)
+            if s.core.machine.votes_may_be_missing() {
+                missing(mut v, s)
+            }
+            line(mut v, "now", "Now", .Tag, p.muted)
+        }
+    }
+}
+
+/// Says that a lost connection may have cost votes, until it is put away.
+fn missing(mut v: ui.View<Msg>, s: App) {
+    let words = "${plodo_core.strings.VOTES_MAY_BE_MISSING} ×"
+    link(mut v, "dismiss-missing", words, .Tag, s.palette().danger_text, .Do(.DismissMissing))
+}
+
+/// A bar chart: the highest bar stands out, quiet stretches are a hairline.
+pub fn bars(
+    mut v: ui.View<Msg>,
+    values: [u32],
+    wide: f32,
+    high: f32,
+    top_ink: ui.Color,
+    ink: ui.Color,
+    quiet: ui.Color,
+    faded: f32,
+) {
+    let highest: u32 = 0
+    for value in values {
+        highest = std.num.max(highest, value)
+    }
+    let step = wide / values.len().to_f32()
+    v.row("chart", ui.Box { w: .Hug, h: .Fixed { pt: high }, align: .End, gap: 2.0 }) { mut v =>
+        let at: u64 = 0
+        for value in values {
+            let tall = if value == 0 { 2.0 } else { std.f32.max(high * value.to_f32() / highest.to_f32(), 4.0) }
+            let colour = if value == 0 { quiet } else if value == highest { top_ink } else { ink }
+            let style = v.style(ui.Style {
+                radius: 2.0,
+                bg: .Some(colour),
+                opacity: if value == 0 || value == highest { 1.0 } else { faded },
+            })
+            let box = ui.Box { w: .Fixed { pt: std.f32.max(step - 2.0, 1.0) }, h: .Fixed { pt: tall }, style }
+            v.col_ix(at, box) { mut _v => {} }
+            at += 1
+        }
+    }
+}
+
+/// The 30 seconds that got the most reactions.
+fn moment(mut v: ui.View<Msg>, s: App, options: [plodo_core.session.VoteOption]) {
+    if s.core.alert().is_some() {
+        return
+    }
+    let .Some(best) = s.core.timeline.moment(.None) else { return }
+    if best.option >= options.len() {
+        return
+    }
+    let p = s.palette()
+    let blue = v.style(ui.Style { radius: 12.0, bg: .Some(p.lightblue) })
+    v.row("moment", ui.Box { h: .Fixed { pt: 36.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(11.0, 0.0), style: blue }) { mut v =>
+        emoji(mut v, "face", options[best.option].emoji, 24.0)
+        line(mut v, "title", plodo_core.strings.SESSION_MOMENT, .Strong, p.strong)
+        line(mut v, "when", "${plodo_core.timeline.clock(best.at)} into the talk · ${best.count} in 30 s", .Tag, p.muted)
+    }
+}
+
+/// What the presenter can change during the talk.
+fn controls(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    card(mut v, "controls", s, ui.Insets.zero()) { mut v =>
+        row(mut v, "celebrate", s, plodo_core.strings.SESSION_CELEBRATE_LABEL) { mut v =>
+            toggle(mut v, "switch", s, s.core.celebrate, .Do(.SetCelebrate(!s.core.celebrate)))
+        }
+        if s.core.overlay_status is .Unavailable(why) {
+            centred(mut v, "unavailable", why, .Tag, p.danger_text)
+        }
+        hairline(mut v, "a", s)
+        row(mut v, "density", s, plodo_core.strings.SESSION_DENSITY_LABEL) { mut v =>
+            let choices: Vec<(str, bool, Msg)> = []
+            for d in plodo_core.throttle.ALL {
+                choices.push((d.label().clone(), s.core.density == d, .Do(.SetDensity(d))))
+            }
+            segmented(mut v, "choice", s, move choices)
+        }
+        hairline(mut v, "b", s)
+        row(mut v, "screen", s, plodo_core.strings.SESSION_SCREEN_LABEL) { mut v =>
+            screen_picker(mut v, "picker", s)
+        }
+    }
+}

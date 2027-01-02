@@ -1,0 +1,465 @@
+//! The one method that changes the [`State`]. Its private helpers live here too: a `priv` method is file-local.
+
+namespace plodo_core.app
+
+/// Applies one intent and returns the effects. Total: never traps.
+pub fn State.apply(mut state: State, move intent: Intent) -> Vec<Effect> {
+    let fx: Vec<Effect> = []
+    match move intent {
+        .ChooseEmoji { slot, id } => { state.setup.choose(slot, id) }
+        .PressSlot(slot) => { state.setup.press(slot) }
+        .ResetDraft => { state.setup = SetupDraft {} }
+        .OpenDropdown(slot) => {
+            if state.setup.is_empty_slot(slot) {
+                state.setup.open = .Some(slot)
+            }
+        }
+        .CloseDropdown => { state.setup.open = .None }
+        .Start => {
+            if state.can_start() {
+                state.setup.open = .None
+                let ids = state.setup.chosen_ids()
+                state.run_machine(.UserCreate { emoji_ids: ids }, mut fx)
+            }
+        }
+        .CopySessionId => {
+            if state.machine.session() is .Some(session) {
+                fx.push(.CopyText(session.id.clone()))
+                state.note_copy(.Code)
+            }
+        }
+        .Copied(what) => { state.note_copy(what) }
+        .CopyExpired => { state.copied = .None }
+        .CopyJoinQr => {
+            if state.join_url() is .Some(url) {
+                fx.push(.CopyJoinQr(url.clone()))
+            }
+        }
+        .CopyJoinLink => {
+            if state.join_url() is .Some(url) {
+                fx.push(.CopyText(url.clone()))
+                state.note_copy(.Link)
+            }
+        }
+        // The app draws the card and says when it is on the clipboard (`Intent.Copied`).
+        .CopyRecapPicture => {
+            if state.recap.is_some() {
+                fx.push(.CopyRecapPicture)
+            }
+        }
+        .CloseRecap => {
+            if state.recap.take().is_some() {
+                fx.push(.SaveSession)
+            }
+        }
+        .SetCelebrate(on) => {
+            state.celebrate = on
+            if !on {
+                fx.push(.Overlay(.Hide))
+            } else if state.overlay_ok() || state.overlay_retry {
+                // A failed overlay is tried again: its new report says how that went.
+                fx.push(.Overlay(.Show))
+            }
+            fx.push(.SavePrefs)
+        }
+        .SetPinned(on) => {
+            state.pinned = on
+            fx.push(.SavePrefs)
+        }
+        .SetLayout(layout) => {
+            state.layout = layout
+            fx.push(.Overlay(.Look { layout, glow: state.glow }))
+            fx.push(.SavePrefs)
+        }
+        .SetGlow(on) => {
+            state.glow = on
+            fx.push(.Overlay(.Look { layout: state.layout, glow: on }))
+            fx.push(.SavePrefs)
+        }
+        .SetDensity(density) => {
+            // A press on the chosen one says the same again.
+            if density != state.density {
+                state.density = density
+                fx.push(.Overlay(.Density(density)))
+                fx.push(.SavePrefs)
+            }
+        }
+        .ChooseDisplay(key) => {
+            if plodo_core.display.resolve(key, state.displays).is_some() {
+                state.preferred = .Some(key.clone())
+                state.chosen = .Some(key.clone())
+                fx.push(.Overlay(.MoveTo(key)))
+                fx.push(.SavePrefs)
+            }
+        }
+        .EndSession { now } => { state.end_session(now, mut fx) }
+        .Reconnect => { state.run_machine(.Reconnect, mut fx) }
+        .GoTab(route) => {
+            state.route = match route {
+                .Settings => .Settings,
+                .Setup | .Session => state.home_route(),
+            }
+        }
+        // One × for whichever alert is showing.
+        .DismissNotice => {
+            if state.machine.notice().is_some() {
+                state.run_machine(.DismissNotice, mut fx)
+            } else if state.lost is .Some(found) {
+                let o = found
+                o.dismissed = true
+                state.lost = .Some(o)
+            }
+        }
+        .DismissMissing => { state.run_machine(.DismissMissing, mut fx) }
+        .DisplaysChanged(list) => {
+            state.displays = list
+            state.reresolve(mut fx)
+        }
+        .OverlayReported(report) => {
+            state.overlay_status = plodo_core.overlay.evaluate(report)
+            state.overlay_retry = !state.overlay_ok() && report.may_pass()
+            if !state.overlay_ok() {
+                fx.push(.Overlay(.Hide))
+            }
+        }
+        .Session(event) => { state.run_machine(move event, mut fx) }
+        .Sample { t } => { state.sample(t, mut fx) }
+        .Restore(restored) => { state.restore(move restored, mut fx) }
+        .OpenLink(link) => { fx.push(.OpenUrl(link.url())) }
+        .ToggleJoinWindow => {
+            if state.join_window || state.machine.session().is_some() {
+                state.join_window = !state.join_window
+                fx.push(.ShowJoinWindow(state.join_window))
+            }
+        }
+        .JoinWindowClosed => { state.join_window = false }
+    }
+    // A code that leads nowhere is not left on screen.
+    if state.join_window && state.machine.session().is_none() {
+        state.join_window = false
+        fx.push(.ShowJoinWindow(false))
+    }
+    fx
+}
+
+/// The session screen if there is a session, else the setup screen.
+priv fn State.home_route(s: State) -> Route {
+    if s.machine.session().is_some() { .Session } else { .Setup }
+}
+
+priv fn State.end_session(mut state: State, now: i64, mut fx: Vec<Effect>) {
+    let ending: Option<plodo_core.persist.PendingEnd> = .None
+    if state.machine.session() is .Some(session) {
+        if state.machine.token() is .Some(token) {
+            ending = .Some(plodo_core.persist.PendingEnd.new(session.id, token))
+        }
+    }
+    let ended: Vec<Effect> = []
+    state.run_machine(.UserEnd { now }, mut ended)
+    // Saved before the DELETE is asked for, so that quitting or a crash cannot lose it.
+    if ending is .Some(pending) {
+        if ended.contains(.Net(.EndSession)) {
+            fx.push(.RememberEnd(pending.clone()))
+        }
+    }
+    for effect in move ended {
+        fx.push(effect)
+    }
+}
+
+priv fn State.sample(mut state: State, t: f64, mut fx: Vec<Effect>) {
+    // A sample older than the clock is ignored whole, as `RateHistory` ignores it: the clock never steps back.
+    if !std.f64.is_finite(t) || t < state.clock {
+        return
+    }
+    state.clock = t
+    if state.lost is .Some(found) {
+        let o = found
+        o.tick(t)
+        let raised = o.shown && !found.shown
+        state.lost = .Some(o)
+        if raised {
+            state.run_machine(.StreamLost, mut fx)
+        }
+    }
+    if state.starting is .Some(found) {
+        let o = found
+        o.tick(t)
+        if o.shown && !o.said {
+            o.said = true
+            state.note_copy(.SlowStart)
+        }
+        state.starting = .Some(o)
+    }
+    if state.machine.session().is_some() {
+        let origin = state.talk_origin ?? t
+        state.talk_origin = .Some(origin)
+        state.live_since = .Some(state.live_since ?? t)
+        state.timeline.advance(std.f64.max(t - origin, 0.0).to_u64())
+    }
+    // B21: whatever the route is.
+    let counts = state.counts()
+    for i in 0..std.num.min(state.histories.len(), counts.len()) {
+        state.histories[i].sample(t, counts[i])
+    }
+}
+
+/// Keeps track of a running session's lost stream: the alert comes only if it stays away (`Outage.tick`), and
+/// "Connected again" only if the alert did, once per outage. A first connect that fails is not "lost".
+priv fn State.tell_connection(mut state: State, before: plodo_core.machine.StreamState, proved: bool) {
+    let after = state.machine.stream()
+    if state.machine.session().is_none() || proved {
+        state.lost = .None
+        return
+    }
+    if before == .Connected && after != .Connected {
+        let o = state.lost ?? Outage {}
+        o.open = false
+        state.lost = .Some(o)
+        return
+    }
+    if after != .Connected {
+        return
+    }
+    let .Some(found) = state.lost else { return }
+    let o = found
+    o.open = true
+    if o.first {
+        // Nothing to say: the alert just goes, and a loss from here on is a loss.
+        o = Outage { open: true }
+    } else if o.shown && !o.said {
+        o.said = true
+        state.note_copy(.ConnectedAgain)
+    }
+    state.lost = .Some(o)
+}
+
+/// Steps the machine and brings route, histories and draft in line with the result.
+priv fn State.run_machine(mut state: State, move event: plodo_core.machine.Event, mut fx: Vec<Effect>) {
+    let had = state.machine.session().is_some()
+    let before = state.counts()
+    let ending: Vec<plodo_core.session.VoteOption> = []
+    if state.machine.session() is .Some(session) {
+        ending = session.options.clone()
+    }
+    let stream = state.machine.stream()
+    let proved = event is .StreamProved
+    let effects = state.machine.step(move event)
+    state.tell_connection(stream, proved)
+    for effect in move effects {
+        match move effect {
+            .Net(command) => { fx.push(.Net(command)) }
+            .Persist => { fx.push(.SaveSession) }
+            .Spawn(emoji) => {
+                if state.celebrate && state.overlay_ok() {
+                    fx.push(.Overlay(.Spawn(emoji)))
+                }
+            }
+            .StartRetryTimer { secs } => { fx.push(.StartRetryTimer { secs }) }
+            .CancelRetryTimer => { fx.push(.CancelRetryTimer) }
+        }
+    }
+    state.track_start()
+    let has = state.machine.session().is_some()
+    if has && !had {
+        state.lost = .Some(Outage { first: true })
+        state.session_began(mut fx)
+    } else if had && !has {
+        state.session_ended(ending)
+    } else if had && has {
+        state.count_votes(before)
+    }
+}
+
+/// Keeps the clock of a Start that waits for its answer.
+priv fn State.track_start(mut state: State) {
+    if state.machine.phase() == .Creating {
+        state.starting = .Some(state.starting ?? Outage { first: true })
+        return
+    }
+    state.starting = .None
+    // What it was said about is over.
+    if state.copied == .Some(.SlowStart) {
+        state.copied = .None
+    }
+}
+
+priv fn State.session_began(mut state: State, mut fx: Vec<Effect>) {
+    state.timeline = plodo_core.timeline.Timeline {}
+    state.talk_origin = .None
+    state.live_since = .None
+    state.recap = .None
+    let options = state.counts().len()
+    state.histories = [plodo_core.stats.RateHistory.new() for _ in 0..options]
+    state.setup = SetupDraft {}
+    if state.celebrate && state.overlay_retry {
+        fx.push(.Overlay(.Show))
+    }
+    if state.route == .Setup {
+        state.route = .Session
+    }
+}
+
+priv fn State.session_ended(mut state: State, options: Vec<plodo_core.session.VoteOption>) {
+    state.histories.clear()
+    let timeline = std.mem.replace(mut state.timeline, plodo_core.timeline.Timeline {})
+    state.talk_origin = .None
+    state.recap = plodo_core.app.Recap.from_talk(options, move timeline)
+    // OPEN: the old app rebuilt the configurator on navigation, so the draft is empty after a session; the same here.
+    state.setup = SetupDraft {}
+    if state.route == .Session {
+        state.route = .Setup
+    }
+}
+
+/// A vote was counted: sample at once, and put it on the timeline.
+priv fn State.count_votes(mut state: State, before: Vec<u64>) {
+    let after = state.counts()
+    if after.len() != before.len() {
+        return
+    }
+    for i in 0..after.len() {
+        if after[i] != before[i] && i < state.histories.len() {
+            state.histories[i].on_vote(state.clock, after[i])
+        }
+        for _ in before[i]..after[i] {
+            state.timeline.record(i, after.len())
+        }
+    }
+}
+
+priv fn State.counts(state: State) -> Vec<u64> {
+    let .Some(session) = state.machine.session() else { return [] }
+    [o.count for o in session.options]
+}
+
+/// Re-resolves the chosen display against the current list; moves the overlay when it changed.
+priv fn State.reresolve(mut state: State, mut fx: Vec<Effect>) {
+    let now = plodo_core.display.effective(state.preferred, state.displays)
+    if now != state.chosen {
+        if now is .Some(key) {
+            fx.push(.Overlay(.MoveTo(key.clone())))
+        }
+        state.chosen = now
+    }
+}
+
+priv fn State.restore(mut state: State, move r: Restored, mut fx: Vec<Effect>) {
+    state.celebrate = r.celebrate
+    state.pinned = r.pinned
+    state.layout = r.layout
+    state.glow = r.glow
+    state.density = r.density
+    // The overlay starts with the default look (bottom right, glowing): it is told only of another one.
+    if r.layout != .BottomRight || !r.glow {
+        fx.push(.Overlay(.Look { layout: r.layout, glow: r.glow }))
+    }
+    state.preferred = r.display.clone()
+    if std.f64.is_finite(r.t) {
+        state.clock = r.t
+    }
+    state.reresolve(mut fx)
+    if r.session.is_none() && state.machine.phase() == .NoSession {
+        state.recap = r.recap.clone()
+    }
+    if r.celebrate && state.overlay_ok() {
+        fx.push(.Overlay(.Show))
+    }
+    if r.session is .Some(saved) {
+        state.resume(saved, r.talk, r.now, mut fx)
+    }
+    if r.session_lost is .Some(lost) {
+        state.run_machine(.ResumeFailed { gone: lost == .Gone }, mut fx)
+    }
+}
+
+/// Takes up a saved session and its talk again.
+priv fn State.resume(
+    mut state: State,
+    saved: plodo_core.persist.Resumable,
+    talk: Option<plodo_core.persist.SavedTalk>,
+    now: i64,
+    mut fx: Vec<Effect>,
+) {
+    // Should the token have run out while the app was closed, this is what is left of the talk.
+    let left: Option<Recap> = .None
+    if talk is .Some(t) {
+        if t.session_id == saved.session.id {
+            left = plodo_core.app.Recap.from_talk(saved.session.options, t.timeline.clone())
+        }
+    }
+    state.run_machine(
+        .AppStart { session: saved.session.clone(), token: saved.token.clone(), now },
+        mut fx,
+    )
+    if state.machine.session().is_none() {
+        state.recap = left
+    }
+    // The talk goes on from where it was saved, the time in between included.
+    if talk is .Some(t) {
+        state.continue_talk(t, now)
+    }
+    // A restored count is not a burst of votes: the rate starts at 0.
+    if state.machine.session() is .Some(session) {
+        state.histories = [plodo_core.stats.RateHistory.starting_at(state.clock, o.count) for o in session.options]
+    }
+}
+
+priv fn State.continue_talk(mut state: State, talk: plodo_core.persist.SavedTalk, now: i64) {
+    let .Some(session) = state.machine.session() else { return }
+    if talk.session_id != session.id {
+        return
+    }
+    let away = std.num.max(std.i64.saturating_sub(now, talk.saved_at), 0).to_u64()
+    state.timeline = talk.timeline.clone()
+    state.timeline.advance(std.u64.saturating_add(state.timeline.elapsed, away))
+    state.talk_origin = .Some(state.clock - state.timeline.elapsed.to_f64())
+}
+
+priv fn SetupDraft.is_empty_slot(d: SetupDraft, slot: u64) -> bool {
+    slot < MAX_OPTIONS && d.slots[slot].is_none()
+}
+
+/// Puts the palette emoji `id` into an empty slot; an emoji can be chosen once.
+priv fn SetupDraft.choose(mut d: SetupDraft, slot: u64, id: str) {
+    for i in 0..plodo_core.emoji.PALETTE.len() {
+        if plodo_core.emoji.PALETTE[i].id == id && !holds(d.slots, i) && d.is_empty_slot(slot) {
+            d.slots[slot] = .Some(i)
+            d.open = .None
+        }
+    }
+}
+
+/// Unselects a chosen slot; the later picks move up, so the slots stay in pick order. Nothing for an empty one.
+priv fn SetupDraft.press(mut d: SetupDraft, slot: u64) {
+    if slot >= MAX_OPTIONS || d.slots[slot].is_none() {
+        return
+    }
+    for i in slot..MAX_OPTIONS - 1 {
+        d.slots[i] = d.slots[i + 1]
+    }
+    d.slots[MAX_OPTIONS - 1] = .None
+}
+
+/// One sample tick. A step is capped, so that a computer that slept does not raise the alert on waking.
+priv fn Outage.tick(mut o: Outage, t: f64) {
+    if o.open {
+        o.seen = .None
+        return
+    }
+    if o.seen is .Some(was) {
+        o.waited += std.f64.clamp(t - was, 0.0, 1.0)
+    }
+    o.seen = .Some(t)
+    let after = if o.first { SLOW_AFTER_S } else { LOST_ALERT_AFTER_S }
+    o.shown = o.shown || o.waited >= after
+}
+
+priv fn State.note_copy(mut s: State, what: Copied) {
+    s.copied = .Some(what)
+    s.copies = std.u32.wrapping_add(s.copies, 1)
+}
+
+priv fn State.overlay_ok(s: State) -> bool {
+    s.overlay_status == .Ok
+}

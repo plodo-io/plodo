@@ -1,0 +1,63 @@
+/// The failure of a REST call, and the problem+json shape of the backend.
+namespace plodo_api
+
+/// RFC 7807 fields the presenter shows.
+@derive(std.Eq, std.Show, std.Json)
+pub struct Problem {
+    pub title: Option<str>,
+    pub status: Option<u16>,
+    pub detail: Option<str>,
+}
+
+/// `None` for an empty body, a non-JSON body, or JSON without a title.
+pub fn Problem.parse(body: [u8]) -> Option<Problem> {
+    try {
+        let p = std.json.decode<Problem>(std.text.from_utf8_slice(body)?)?
+        let .Some(title) = p.title else { return .None }
+        if title.trim().is_empty() { return .None }
+        .Some(move p)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.json.Bad { .. } => .None,
+    }
+}
+
+@derive(std.Eq, std.Show)
+pub enum ApiError {
+    /// No response: connection refused, DNS, TLS, reset.
+    Transport(str),
+    /// The request timeout elapsed.
+    Timeout,
+    /// A non-success status.
+    Status { status: u16, problem: Option<Problem> },
+    /// A 2xx response whose body is not what the contract promises.
+    Unreadable(str),
+}
+
+/// HTTP status, for the `Status` kind.
+pub fn ApiError.status(e: ApiError) -> Option<u16> {
+    match e {
+        .Status { status, .. } => .Some(status),
+        _ => .None,
+    }
+}
+
+/// Text for the user: the problem title when the server sent one, else a fixed text per kind.
+pub fn ApiError.user_message(e: ApiError) -> str {
+    match e {
+        .Status { status, problem } => {
+            if problem is .Some(p) {
+                if p.title is .Some(title) { return title.clone() }
+            }
+            // Cloudflare's own refusal has no problem body.
+            if status == 429 {
+                "It's busy right now. Wait a minute, then try again."
+            } else {
+                "The server could not complete the request."
+            }
+        },
+        .Transport(_) => "Could not reach the server.",
+        .Timeout => "The server did not answer in time.",
+        .Unreadable(_) => "The server's answer could not be read.",
+    }
+}

@@ -1,0 +1,147 @@
+/// Colours, type and sizes, taken from `plodo-ui/src/theme.rs` and `fonts.rs` so that the two apps look alike.
+namespace plodo_app
+
+/// 1 rem of the Rust app, in points.
+pub const REM: f32 = 14.667
+
+/// The colours of one appearance.
+pub struct Palette {
+    pub dark: bool,
+    pub bg: ui.Color,
+    pub surface: ui.Color,
+    /// Switch thumb.
+    pub thumb: ui.Color,
+    pub switch_off: ui.Color,
+    pub switch_on: ui.Color,
+    pub primary: ui.Color,
+    pub secondary: ui.Color,
+    /// The fill of the main button.
+    pub button: ui.Color,
+    pub button_hover: ui.Color,
+    pub lightblue: ui.Color,
+    pub success: ui.Color,
+    pub danger: ui.Color,
+    pub danger_text: ui.Color,
+    pub good_text: ui.Color,
+    pub text: ui.Color,
+    pub strong: ui.Color,
+    pub muted: ui.Color,
+    pub footnote: ui.Color,
+    pub border: ui.Color,
+    /// The grouped-list card's rim and the hairlines in it.
+    pub hairline: ui.Color,
+    /// The track behind tabs and segments, and the chosen one in it.
+    pub track: ui.Color,
+    pub selected: ui.Color,
+    /// The tint under a chosen emoji tile.
+    pub picked: ui.Color,
+    /// The tint under a pointer.
+    pub hover: ui.Color,
+    pub shadow: f32,
+}
+
+fn rgb(hex: u32) -> ui.Color {
+    ui.Color.from_rgb(hex, 1.0)
+}
+
+pub fn Palette.light() -> Palette {
+    Palette {
+        dark: false,
+        bg: rgb(0xFAFAFA),
+        surface: rgb(0xFFFFFF),
+        thumb: rgb(0xF5F5F5),
+        switch_off: rgb(0xB5B5B5),
+        switch_on: rgb(0x06064F),
+        primary: rgb(0x06064F),
+        secondary: rgb(0x0000CD),
+        button: rgb(0x0000CD),
+        button_hover: rgb(0x4646E8),
+        lightblue: rgb(0xE6EFFF),
+        success: rgb(0x22D56D),
+        danger: rgb(0xF02B5C),
+        danger_text: rgb(0xD12A52),
+        good_text: rgb(0x0C8A50),
+        text: rgb(0x4A4A4A),
+        strong: rgb(0x363636),
+        muted: rgb(0x7A7A7A),
+        footnote: rgb(0x86868B),
+        border: rgb(0xDBDBDB),
+        hairline: ui.Color.from_rgb(0x3C3C5A, 0.09),
+        track: ui.Color.from_rgb(0x767680, 0.12),
+        selected: rgb(0xFFFFFF),
+        picked: ui.Color.from_rgb(0x0000CD, 0.12),
+        hover: ui.Color.from_rgb(0x00003C, 0.05),
+        shadow: 0.11,
+    }
+}
+
+pub fn Palette.night() -> Palette {
+    Palette {
+        dark: true,
+        bg: rgb(0x1C1C1E),
+        surface: rgb(0x2C2C2E),
+        thumb: rgb(0x38383A),
+        switch_off: rgb(0x636366),
+        switch_on: rgb(0xC3D3FF),
+        primary: rgb(0xC3D3FF),
+        secondary: rgb(0xC3D3FF),
+        button: rgb(0x3737D6),
+        button_hover: rgb(0x4646E8),
+        lightblue: rgb(0x1C305E),
+        success: rgb(0x22D56D),
+        danger: rgb(0xF02B5C),
+        danger_text: rgb(0xFF6B8B),
+        good_text: rgb(0x35D98A),
+        text: rgb(0xE5E5EA),
+        strong: rgb(0xF5F5F7),
+        muted: rgb(0xA1A1A6),
+        footnote: rgb(0x98989D),
+        border: rgb(0x48484A),
+        hairline: ui.Color.from_rgb(0xFFFFFF, 0.025),
+        track: ui.Color.from_rgb(0x767680, 0.24),
+        selected: rgb(0x636368),
+        picked: ui.Color.from_rgb(0xC3D3FF, 0.2),
+        hover: ui.Color.from_rgb(0xFFFFFF, 0.07),
+        shadow: 0.4,
+    }
+}
+
+pub fn Palette.of(dark: bool) -> Palette {
+    if dark { Palette.night() } else { Palette.light() }
+}
+
+/// Font slots registered at start (`Runner.font`). The body text is the system font.
+pub const FACE_QUICK: u8 = 16
+pub const FACE_CODE: u8 = 17
+
+/// The type scale of `fonts.rs`.
+@derive(Copy, Eq)
+pub enum Role {
+    Body,
+    Strong,
+    Title,
+    Title5,
+    Hero,
+    Code,
+    CodeSmall,
+    Tag,
+    TagBold,
+    SessionTag,
+    ButtonLarge,
+}
+
+pub fn Role.font(r: Role) -> ui.Font {
+    match r {
+        .Body => ui.Font.sized(REM * 0.95, ui.FACE_REGULAR),
+        .Strong => ui.Font.sized(REM * 0.95, ui.FACE_SEMIBOLD),
+        .Title => ui.Font.sized(REM * 2.0, FACE_QUICK),
+        .Title5 => ui.Font.sized(REM * 1.25, FACE_QUICK),
+        .Hero => ui.Font.sized(REM * 3.5, FACE_QUICK),
+        .Code => ui.Font.sized(REM * 3.0, FACE_CODE),
+        .CodeSmall => ui.Font.sized(REM * 1.6, FACE_CODE),
+        .Tag => ui.Font.sized(REM * 0.78, ui.FACE_REGULAR),
+        .TagBold => ui.Font.sized(REM * 0.78, ui.FACE_BOLD),
+        .SessionTag => ui.Font.sized(REM * 0.7, ui.FACE_MONO),
+        .ButtonLarge => ui.Font.sized(REM * 1.25, ui.FACE_SEMIBOLD),
+    }
+}

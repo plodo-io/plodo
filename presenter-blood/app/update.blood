@@ -1,0 +1,187 @@
+/// Applies messages and carries out the core's effects.
+namespace plodo_app
+
+/// Where the shell sends network commands and saves files.
+pub struct Host {
+    pub inbox: std.sync.Channel<plodo_api.Input>,
+    pub events: std.sync.Channel<plodo_api.Event>,
+    /// The settings file.
+    pub prefs_path: str,
+}
+
+/// One message from the windows.
+pub fn update(mut s: App, host: Host, move msg: Msg)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    s.tick()
+    match move msg {
+        .Do(intent) => apply(mut s, host, move intent),
+        .Wake => wake(mut s, host),
+        .Frame => s.overlay.step(s.now),
+        .Sample => {
+            apply(mut s, host, .Sample { t: s.now })
+            follow_system(mut s)
+        }
+        .Close => s.main_visible = false
+        .ToggleScreens => s.screens_open = !s.screens_open
+        .PickScreen(index) => {
+            s.screens_open = false
+            let screens = plodo_core.display.labels(s.core.displays().view_of())
+            if index < screens.len() {
+                apply(mut s, host, .ChooseDisplay(screens[index].key.clone()))
+            }
+        }
+        .Quit => s.quitting = true
+    }
+    expire_notice(mut s, host)
+}
+
+/// Applies one intent and carries out what comes of it.
+pub fn apply(mut s: App, host: Host, move intent: plodo_core.app.Intent)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let effects = s.core.apply(move intent)
+    for effect in move effects {
+        carry_out(mut s, host, move effect)
+    }
+}
+
+priv fn carry_out(mut s: App, host: Host, move effect: plodo_core.app.Effect)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    match move effect {
+        // The join window is declared from the core's state; nothing to do.
+        .ShowJoinWindow(_) => {}
+        .CopyRecapPicture => s.copy_card = true
+        .Net(command) => send_command(host, s.core, move command)
+        .StartRetryTimer { secs } => {
+            let _ = plodo_api.send(host.inbox, .StartRetryTimer { secs })
+        }
+        .CancelRetryTimer => {
+            let _ = plodo_api.send(host.inbox, .CancelRetryTimer)
+        }
+        .Overlay(command) => s.overlay.command(move command, s.now)
+        .CopyText(text) => Mac.copy_text(bytes(text).view_of())
+        .CopyJoinQr(url) => {
+            if copy_qr(url) {
+                apply(mut s, host, .Copied(.Qr))
+            }
+        }
+        .OpenUrl(url) => {
+            if url.starts_with("https://") || url.starts_with("http://") {
+                let _ = Mac.open_url(bytes(url).view_of())
+            }
+        }
+        .SavePrefs => {
+            s.prefs.celebrate = s.core.celebrate
+            s.prefs.pinned = s.core.pinned
+            s.prefs.layout = s.core.layout
+            s.prefs.glow = s.core.glow
+            s.prefs.density = s.core.density
+            s.prefs.display = s.core.preferred_display()
+            write_prefs(s.prefs, host.prefs_path)
+        }
+        .SaveSession => save_session(mut s, host)
+        .RememberEnd(pending) => remember_end(mut s, host, pending)
+    }
+}
+
+priv fn send_command(host: Host, core: plodo_core.app.State, move command: plodo_core.machine.NetCmd) {
+    let _ = match move command {
+        .CreateSession(options) => plodo_api.send(host.inbox, .CreateSession { options: move options, install: .None }),
+        .EndSession => plodo_api.send(host.inbox, .EndSession),
+        .Connect => {
+            // `Connect` carries no credentials: a restored session has to be told first.
+            if core.session() is .Some(session) {
+                if core.machine.token() is .Some(token) {
+                    let _ = plodo_api.send(host.inbox,
+                        .Restore { session_id: session.id.clone(), token: std.Redacted.new(token.clone()) })
+                }
+            }
+            plodo_api.send(host.inbox, .Connect)
+        }
+        .Disconnect => plodo_api.send(host.inbox, .Disconnect),
+        .CheckServer => plodo_api.send(host.inbox, .CheckServer),
+        .Shutdown => plodo_api.send(host.inbox, .Shutdown),
+    }
+}
+
+/// Takes what the network and the menu-bar item have to say.
+priv fn wake(mut s: App, host: Host)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    Mac.drain()
+    let command = Mac.tray_poll()
+    if command == 1 {
+        toggle_window(mut s, host)
+    } else if command == 2 {
+        s.quitting = true
+    }
+    while host.events.try_recv() is .Ok(event) {
+        on_event(mut s, host, move event)
+    }
+}
+
+priv fn toggle_window(mut s: App, host: Host)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    s.main_visible = !s.main_visible
+    if s.main_visible {
+        Mac.activate()
+        apply(mut s, host, .DisplaysChanged(displays()))
+        let _ = plodo_api.send(host.inbox, .CheckServer)
+    }
+}
+
+priv fn on_event(mut s: App, host: Host, move event: plodo_api.Event)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    match move event {
+        .SessionEnded { session_id } => forget_end(mut s, host, session_id)
+        other => apply(mut s, host, .Session(machine_event(move other)))
+    }
+}
+
+/// The worker's event as the session machine's. `SessionEnded` is the shell's own and has no such event.
+pub fn machine_event(move event: plodo_api.Event) -> plodo_core.machine.Event {
+    match move event {
+        .ServerChecked { reachable } => .ServerChecked { reachable },
+        .CreateOk { session_id, token } => .CreateOk { session_id: move session_id, token: token.expose().to_owned() },
+        .CreateFailed { title, status } => .CreateFailed {
+            title: if title.is_empty() { .None } else { .Some(move title) },
+            status,
+        },
+        .EndFailed { status } => .EndFailed { status },
+        .SessionEnded { session_id: _ } => .Other { name: "session ended" },
+        .StreamOpened => .StreamOpened,
+        .StreamProved => .StreamProved,
+        .StreamEnded { jitter } => .StreamEnded { jitter },
+        .StreamIdleTimeout => .StreamIdleTimeout,
+        .StreamRefused { now, jitter } => .StreamRefused { now, jitter },
+        .Tick => .Tick,
+        .RetryTimerFired => .RetryTimerFired,
+        .Vote { emoji } => .Vote { emoji: move emoji },
+        .Terminate => .Terminate,
+        .Other { name } => .Other { name: move name },
+    }
+}
+
+/// The system's appearance, unless one is forced.
+priv fn follow_system(mut s: App) needs { Mac } {
+    s.dark = s.forced_dark ?? Mac.is_dark()
+}
+
+/// Takes the short notice down when its time is up; a new one starts the time again.
+priv fn expire_notice(mut s: App, host: Host)
+    needs { Mac, plodo_core.persist.CredentialStore, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let .Some(toast) = s.core.copied() else {
+        s.toast_due = .None
+        return
+    }
+    if s.toast_due is .Some(seen) {
+        let (number, due) = seen
+        if number == toast.number {
+            if s.now >= due {
+                s.toast_due = .None
+                apply(mut s, host, .CopyExpired)
+            }
+            return
+        }
+    }
+    let news = toast.what == .ConnectedAgain || toast.what == .SlowStart
+    s.toast_due = .Some((toast.number, s.now + (if news { NEWS_S } else { COPY_NOTICE_S })))
+}

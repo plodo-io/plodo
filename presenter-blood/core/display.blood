@@ -1,0 +1,113 @@
+//! Displays: plain data, labels, the persisted key and its re-resolution (plan 4.4, B15).
+
+namespace plodo_core.display
+
+/// One display, physical desktop pixels.
+@derive(Eq, Show)
+pub struct DisplayInfo {
+    /// OS name of the display.
+    pub name: str,
+    /// The name the user knows it by, where the OS tells it.
+    pub title: Option<str> = .None,
+    /// Top-left corner on the desktop.
+    pub position: (i32, i32),
+    /// Size in physical pixels (B15).
+    pub size: (u32, u32),
+    /// Scale factor.
+    pub scale: f64 = 1.0,
+    /// True for the primary display.
+    pub primary: bool,
+}
+
+/// What is persisted of the chosen display (a live handle cannot be).
+@derive(Eq, Show, std.Json)
+pub struct DisplayKey {
+    /// OS name.
+    pub name: str,
+    /// Top-left corner.
+    pub position: (i32, i32),
+    /// Physical size.
+    pub size: (u32, u32),
+}
+
+/// One entry of the screen dropdown.
+@derive(Eq, Show)
+pub struct Entry {
+    pub key: DisplayKey,
+    pub label: str,
+}
+
+/// The persisted key of this display.
+pub fn DisplayInfo.key(d: DisplayInfo) -> DisplayKey {
+    DisplayKey { name: d.name.clone(), position: d.position, size: d.size }
+}
+
+/// Index of the primary display: the flagged one, else the first.
+pub fn primary_index(displays: [DisplayInfo]) -> Option<u64> {
+    for i in 0..displays.len() {
+        if displays[i].primary {
+            return .Some(i)
+        }
+    }
+    if displays.is_empty() { .None } else { .Some(0) }
+}
+
+/// Dropdown entries, the primary first. A screen with a name is listed by it, numbered when two share it; one without
+/// is `Primary` or `External N`, N counting from 1 in list order. No sizes: they made the entries too long.
+pub fn labels(displays: [DisplayInfo]) -> Vec<Entry> {
+    let entries: Vec<Entry> = []
+    let .Some(primary) = primary_index(displays) else { return entries }
+    let order: Vec<u64> = [primary]
+    for i in 0..displays.len() {
+        if i != primary {
+            order.push(i)
+        }
+    }
+    for n in 0..order.len() {
+        let d = displays[order[n]].clone()
+        let label = if d.title is .Some(title) {
+            unused_label(entries, title)
+        } else if n == 0 {
+            "Primary"
+        } else {
+            "External $n"
+        }
+        entries.push(Entry { key: d.key(), label })
+    }
+    entries
+}
+
+/// `title`, or `title 2`, `title 3` and so on when it is taken.
+priv fn unused_label(entries: Vec<Entry>, title: str) -> str {
+    let label = title.clone()
+    let copy: u64 = 1
+    while (entries.any { entry => entry.label == label }) {
+        copy += 1
+        label = "$title $copy"
+    }
+    label
+}
+
+/// Finds the display a stored key stands for: an exact match, else the only display with the same name and size (the
+/// desktop arrangement moved it).
+// OPEN: the plan says "re-resolve" without a rule; exact, then unique name+size, is my reading.
+pub fn resolve(key: DisplayKey, displays: [DisplayInfo]) -> Option<u64> {
+    for i in 0..displays.len() {
+        if displays[i].key() == key {
+            return .Some(i)
+        }
+    }
+    let same = [i for i in 0..displays.len() if displays[i].name == key.name && displays[i].size == key.size]
+    if same.len() == 1 { .Some(same[0]) } else { .None }
+}
+
+/// The display to use: the stored choice if it is present, else the primary one.
+pub fn effective(preferred: Option<DisplayKey>, displays: [DisplayInfo]) -> Option<DisplayKey> {
+    if preferred is .Some(key) {
+        if resolve(key, displays) is .Some(i) {
+            return .Some(displays[i].key())
+        }
+    }
+    let .Some(i) = primary_index(displays) else { return .None }
+    .Some(displays[i].key())
+}

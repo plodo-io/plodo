@@ -1,0 +1,207 @@
+namespace plodo_core.throttle
+
+fn observe_times(mut t: Throttle, n: u64, frames: u32, late: u32) {
+    for _ in 0..n {
+        let _ = t.observe(frames, late)
+    }
+}
+
+test "throttle starts at max and holds when clean for less than the wait" {
+    let t = Throttle.new(20, 400)
+    assert t.limit() == 400
+    for _ in 0..CLEAN_SECONDS - 1 {
+        assert t.observe(60, 0) == 400
+    }
+}
+
+test "throttle ignores an odd late frame" {
+    let t = Throttle.new(20, 400)
+    for _ in 0..100 {
+        assert t.observe(60, 1) == 400 // one hiccup a second is not load
+    }
+}
+
+test "throttle drops by a fifth when lateness lasts two seconds" {
+    let t = Throttle.new(20, 400)
+    assert t.observe(60, 4) == 400 // one bad second may pass
+    assert t.observe(60, 4) == 320
+    assert t.observe(60, 4) == 320
+    assert t.observe(60, 4) == 256
+}
+
+test "throttle drops at once when a fifth of the frames are late" {
+    let t = Throttle.new(20, 400)
+    assert t.observe(32, 22) == 320
+}
+
+test "throttle comes back despite odd late frames" {
+    let t = Throttle.new(20, 400)
+    observe_times(mut t, 30, 60, 30)
+    observe_times(mut t, 200, 60, 1)
+    assert t.limit() == 400
+}
+
+test "the first seconds after a pause do not count" {
+    let t = Throttle.new(20, 100)
+    assert t.observe(0, 0) == 100
+    assert t.observe(2, 1) == 100 // the overlay just appeared
+    assert t.observe(30, 20) == 100
+    assert t.observe(30, 20) == 80 // after that it counts
+}
+
+test "a pause between frames is not a late frame" {
+    assert late_frames([0.0, 16.7, 2000.0, 2016.7, 2070.0], 60.0) == 1
+}
+
+test "a small session is never sampled" {
+    // The worst the machine and the choices that leave a small session alone can do.
+    let s = Sampler.new(1)
+    s.set_density(.Lively)
+    // Ten minutes: five a second on average, unevenly, and a round of applause every twenty seconds.
+    let gaps: [f64; 4] = [0.02, 0.38, 0.05, 0.35]
+    let now: f64 = 0.0
+    for i in 0..3000 {
+        if i % 100 == 0 {
+            for _ in 0..40 {
+                assert s.take(now, "a") // applause
+            }
+        }
+        now += gaps[i % 4]
+        assert s.take(now, "a")
+    }
+}
+
+test "calm draws nine of sixteen in a small session" {
+    let s = Sampler.new(100)
+    s.set_density(.Calm)
+    assert s.take(0.0, "a") // the first is seen
+    let drawn: u64 = 0
+    for i in 1..=400 {
+        if s.take(i.to_f64() / 2.0, "a") {
+            drawn += 1
+        }
+    }
+    assert drawn == 225
+    // Reactions far apart are calm as they are: a kind not seen for a while is drawn.
+    for i in 1..=8 {
+        assert s.take(200.0 + i.to_f64() * 15.0, "a")
+    }
+}
+
+/// How many of the reactions `from..to`, arriving 800 a second, are drawn.
+fn drawn_of_flood(mut s: Sampler, from: u64, to: u64) -> u64 {
+    let drawn: u64 = 0
+    for i in from..to {
+        if s.take(i.to_f64() / 800.0, "a") {
+            drawn += 1
+        }
+    }
+    drawn
+}
+
+test "each choice draws its own rate of a flood" {
+    let cases: Vec<(Density, u64)> = [(Density.Calm, 45), (Density.Lively, 150), (Density.Full, 300)]
+    for (density, expected) in cases {
+        let s = Sampler.new(100)
+        s.set_density(density)
+        let _ = drawn_of_flood(mut s, 0, 8000)
+        let drawn = drawn_of_flood(mut s, 8000, 16000)
+        assert drawn >= expected - 3 && drawn <= expected + 3
+    }
+}
+
+test "a flood is sampled to what the screen empties" {
+    let s = Sampler.new(99)
+    let first = drawn_of_flood(mut s, 0, 800)
+    assert first >= 85 && first <= 92 // a burst and then 30 a second
+    let second = drawn_of_flood(mut s, 800, 1600)
+    assert second >= 29 && second <= 31
+    s.set_limit(60)
+    let third = drawn_of_flood(mut s, 1600, 2400)
+    assert third >= 17 && third <= 20
+}
+
+test "the sample keeps the mix and the rare kind is seen" {
+    let s = Sampler.new(99)
+    let common: u64 = 0
+    let second: u64 = 0
+    let rare: u64 = 0
+    for i in 0..8000 {
+        let now = i.to_f64() / 800.0
+        // Three in four of one kind, one in four of another, and one stranger every five seconds.
+        if i % 4000 == 2001 {
+            if s.take(now, "rare") { rare += 1 }
+        } else if ((i * 2_654_435_761) % 4_294_967_296) >> 30 == 0 {
+            if s.take(now, "second") { second += 1 }
+        } else if s.take(now, "common") {
+            common += 1
+        }
+    }
+    assert rare == 2 // every one of the rare kind
+    let share = second.to_f64() / (common + second).to_f64()
+    assert share >= 0.15 && share <= 0.35
+}
+
+test "admission lets a burst in and then paces" {
+    let a = Admission.new(40)
+    let first: u64 = 0
+    for _ in 0..100 {
+        if a.take(0.0, 10.0) { first += 1 }
+    }
+    assert first == 40
+    assert !a.take(0.05, 10.0)
+    assert a.take(0.1, 10.0)
+    let later: u64 = 0
+    for _ in 0..100 {
+        if a.take(100.0, 10.0) { later += 1 }
+    }
+    assert later == 40 // never more than a burst saved up
+    assert !a.take(99.0, 10.0) // a clock that goes back gives nothing
+}
+
+test "throttle never goes below its floor" {
+    let t = Throttle.new(20, 100)
+    observe_times(mut t, 50, 60, 30)
+    assert t.limit() == 20
+}
+
+test "throttle rises slowly after clean seconds and stops at max" {
+    let t = Throttle.new(20, 100)
+    observe_times(mut t, 10, 60, 30)
+    let low = t.limit()
+    observe_times(mut t, 3, 60, 0)
+    assert t.limit() > low && t.limit() <= (low.to_f64() * 1.2).to_u64() + 1
+    observe_times(mut t, 1000, 60, 0)
+    assert t.limit() == 100
+}
+
+test "a late frame inside the share restarts the clean count" {
+    let t = Throttle.new(20, 400)
+    observe_times(mut t, 2, 400, 0)
+    observe_times(mut t, 1, 400, 12) // 3 %: neither clean nor bad, holds
+    assert t.limit() == 400
+    observe_times(mut t, 2, 400, 0)
+    assert t.limit() == 400 // still counting after the restart
+}
+
+test "throttle ignores a second without frames" {
+    let t = Throttle.new(20, 400)
+    let limit = t.observe(60, 30)
+    assert t.observe(0, 0) == limit
+}
+
+test "throttle degenerate bounds are repaired" {
+    assert Throttle.new(0, 0).limit() == 1
+    assert Throttle.new(500, 100).limit() == 100
+}
+
+test "late frames counts intervals over one and a half periods" {
+    // 60 Hz: 25 ms bound
+    assert late_frames([0.0, 16.7, 33.4, 50.1], 60.0) == 0
+    assert late_frames([0.0, 16.7, 50.1, 66.8], 60.0) == 1
+    let none: Vec<f64> = []
+    assert late_frames(none, 60.0) == 0
+    assert late_frames([5.0], 60.0) == 0
+    // 120 Hz: 12.5 ms bound
+    assert late_frames([0.0, 8.3, 25.0], 120.0) == 1
+}

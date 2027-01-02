@@ -1,0 +1,167 @@
+/// "Take a bow": the talk that just ended as one card, after `plodo-ui/src/screens/recap.rs`.
+namespace plodo_app
+
+pub const CARD_W: f32 = 284.0
+pub const CARD_H: f32 = 354.0
+
+/// Where the pile's emoji sit on the card: x, y, size.
+const SPOTS: [(f32, f32, f32); 12] = [
+    (102.0, 29.0, 77.0), (32.0, 50.0, 50.0), (193.0, 56.0, 46.0), (52.0, 12.0, 30.0), (186.0, 13.0, 34.0),
+    (241.0, 73.0, 27.0), (14.0, 25.0, 25.0), (143.0, 7.0, 25.0), (13.0, 84.0, 23.0), (238.0, 35.0, 21.0),
+    (88.0, 88.0, 23.0), (170.0, 92.0, 21.0),
+]
+
+pub fn recap_screen(mut v: ui.View<Msg>, s: App, recap: plodo_core.app.Recap) {
+    let p = s.palette()
+    centred(mut v, "title", plodo_core.strings.RECAP_TITLE, .Title5, p.strong)
+    gap(mut v, "a", 12.0)
+    v.col("middle", ui.Box { align: .Center }) { mut v => picture_card(mut v, s, recap) }
+    gap(mut v, "b", 94.0)
+    v.col("done", ui.Box { align: .Center }) { mut v =>
+        pill_button(mut v, "button", s, plodo_core.strings.RECAP_DONE, false, .Some(.Do(.CloseRecap)))
+    }
+}
+
+fn white(alpha: f32) -> ui.Color {
+    ui.Color.from_rgb(0xFFFFFF, alpha)
+}
+
+/// The card: navy in both appearances.
+fn picture_card(mut v: ui.View<Msg>, s: App, recap: plodo_core.app.Recap) {
+    let total: u64 = 0
+    for (_, count) in recap.options {
+        total += count
+    }
+    let navy = v.style(ui.Style {
+        radius: 20.0, bg: .Some(ui.Color.from_rgb(0x06064F, 1.0)), clip_children: true,
+        border_w: if s.dark { 1.0 } else { 0.0 }, border: .Some(white(0.18)),
+        shadow_blur: 24.0, shadow_dy: 10.0, shadow_alpha: 0.3,
+    })
+    v.stack("card", ui.Box { w: .Fixed { pt: CARD_W }, h: .Fixed { pt: CARD_H }, style: navy }) { mut v =>
+        pile(mut v, recap, total)
+        v.col("facts", ui.Box { h: .Fill, justify: .End, gap: 7.0, pad: ui.Insets.xy(19.0, 14.0) }) { mut v =>
+            figures(mut v, s, recap, total)
+        }
+        if !s.copy_card {
+            v.col("corner", ui.Box { align: .End, pad: ui.Insets { top: 9.0, right: 9.0 } }) { mut v =>
+                let round = v.style(ui.Style { corners: .Circle, bg: .Some(white(0.14)), hover_bg: .Some(white(0.28)) })
+                let box = ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: round }
+                v.col("copy", box) { mut v => icon(mut v, "icon", s, "copy", .White, 14.0) }
+                v.on_click(.Do(.CopyRecapPicture))
+            }
+        }
+    }
+}
+
+/// Twelve emoji, each reaction as many of them as its share of the talk.
+fn pile(mut v: ui.View<Msg>, recap: plodo_core.app.Recap, total: u64) {
+    let counts: Vec<u64> = [count for (_, count) in recap.options]
+    let shares = seats(counts.view_of(), SPOTS.len())
+    let at: u64 = 0
+    for option in 0..shares.len() {
+        for _ in 0..shares[option] {
+            let (x, y, size) = SPOTS[at]
+            v.col_at("spot", at, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v =>
+                let (name, _) = recap.options[option]
+                emoji(mut v, "emoji", name, size)
+            }
+            at += 1
+        }
+    }
+}
+
+/// D'Hondt: `total` places shared by the counts, at least one for each that has any.
+pub fn seats(counts: [u64], total: u64) -> Vec<u64> {
+    let given: Vec<u64> = [if c > 0 { 1u64 } else { 0u64 } for c in counts]
+    let used: u64 = 0
+    for g in given {
+        used += g
+    }
+    if used == 0 {
+        return given
+    }
+    while used < total {
+        let best: u64 = 0
+        let quotient = -1.0
+        for i in 0..counts.len() {
+            if counts[i] == 0 {
+                continue
+            }
+            let q = counts[i].to_f64() / (given[i] + 1).to_f64()
+            if q > quotient {
+                best = i
+                quotient = q
+            }
+        }
+        given[best] += 1
+        used += 1
+    }
+    given
+}
+
+fn figures(mut v: ui.View<Msg>, s: App, recap: plodo_core.app.Recap, total: u64) {
+    let light = ui.Color.from_rgb(0xC3D3FF, 1.0)
+    let big = v.style(ui.Style { color: .Some(white(1.0)), font: ui.Font.sized(70.0, FACE_QUICK) })
+    v.text("total", plodo_core.format.format_count(total), big)
+    let words = v.style(ui.Style { color: .Some(light), font: ui.Font.sized(16.0, ui.FACE_REGULAR) })
+    v.text("words", plodo_core.strings.RECAP_CARD_REACTIONS, words)
+    let all: Vec<u32> = []
+    for option in 0..recap.options.len() {
+        let series = recap.timeline.bars(option)
+        for i in 0..series.len() {
+            if i == all.len() {
+                all.push(0)
+            }
+            all[i] += series[i]
+        }
+    }
+    v.row("bars", ui.Box { h: .Fixed { pt: 43.0 } }) { mut v =>
+        bars(mut v, all.view_of(), CARD_W - 38.0, 43.0, white(1.0), ui.Color.from_rgb(0x64B5F6, 1.0), white(0.2), 1.0)
+    }
+    v.row("numbers", ui.Box { justify: .SpaceBetween }) { mut v =>
+        figure(mut v, "length", plodo_core.timeline.clock(recap.timeline.elapsed), plodo_core.strings.RECAP_CARD_LENGTH)
+        if recap.timeline.moment(.None) is .Some(best) {
+            figure(mut v, "moment", plodo_core.timeline.clock(best.at), plodo_core.strings.RECAP_CARD_MOMENT)
+        }
+        favourite(mut v, recap, total)
+    }
+    v.row("signature", ui.Box { justify: .End, pad: ui.Insets { top: 8.0 } }) { mut v =>
+        v.image("logo", ui.Size.new(58.0, 58.0 / LOGO_ASPECT), s.images.logo_white)
+    }
+}
+
+fn caption(mut v: ui.View<Msg>, text: str) {
+    line(mut v, "caption", text, .Tag, ui.Color.from_rgb(0xC3D3FF, 1.0))
+}
+
+fn figure(mut v: ui.View<Msg>, key: str, value: str, name: str) {
+    v.col(key, ui.Box { w: .Hug, gap: 1.0 }) { mut v =>
+        line(mut v, "value", value, .Title5, white(1.0))
+        caption(mut v, name)
+    }
+}
+
+/// The reaction that came most, and its share.
+fn favourite(mut v: ui.View<Msg>, recap: plodo_core.app.Recap, total: u64) {
+    if total == 0 {
+        return
+    }
+    let best: u64 = 0
+    let most: u64 = 0
+    for i in 0..recap.options.len() {
+        let (_, count) = recap.options[i]
+        if count > most {
+            best = i
+            most = count
+        }
+    }
+    let share = (most * 100 + total / 2) / total
+    v.col("favourite", ui.Box { w: .Hug, gap: 1.0 }) { mut v =>
+        v.row("value", ui.Box { w: .Hug, gap: 4.0, align: .Center }) { mut v =>
+            let (name, _) = recap.options[best]
+            emoji(mut v, "emoji", name, 20.0)
+            line(mut v, "share", "$share%", .Title5, white(1.0))
+        }
+        caption(mut v, plodo_core.strings.RECAP_CARD_FAVOURITE)
+    }
+}

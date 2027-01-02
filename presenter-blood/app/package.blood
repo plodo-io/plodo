@@ -1,0 +1,22 @@
+Package {
+    name: "plodo_app"
+    version: "0.1.0"
+    entry: "plodo_app.main"
+    deps: [
+        Dep { name: "plodo_core", source: .Path { path: "../core" } },
+        Dep { name: "plodo_api", source: .Path { path: "../api" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "tls", source: .Blood, caps: [.Fs] },
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] },
+    ]
+    ffi: Ffi {
+        symbols: ["pb_*"]
+        macos: Link {
+            c_sources: ["mac.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "CoreImage", "Security"]
+        }
+    }
+}

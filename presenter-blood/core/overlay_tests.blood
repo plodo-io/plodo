@@ -1,0 +1,28 @@
+namespace plodo_core.overlay
+
+test "the overlay rule, all combinations" {
+    let all: [Capability; 3] = [Capability.Supported, Capability.Unsupported, Capability.Failed]
+    let ok: u64 = 0
+    for c in all {
+        for a in all {
+            for p in all {
+                match evaluate(Report { click_through: c, always_on_top: a, placement: p }) {
+                    .Ok => {
+                        ok += 1
+                        assert c == .Supported && a == .Supported && p == .Supported
+                    }
+                    .Unavailable(why) => {
+                        assert why.starts_with("Celebration unavailable: ")
+                        assert why.contains("click-through") == (c != .Supported)
+                        assert why.contains("always-on-top") == (a != .Supported)
+                        assert why.contains("placement") == (p != .Supported)
+                        assert why.contains("failed") == (c == .Failed || a == .Failed || p == .Failed)
+                        assert why.contains("unsupported") == (c == .Unsupported || a == .Unsupported || p == .Unsupported)
+                    }
+                }
+            }
+        }
+    }
+    assert ok == 1
+    assert evaluate(Report {}) == .Ok
+}

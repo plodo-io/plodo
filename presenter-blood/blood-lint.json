@@ -1,0 +1,7 @@
+{
+  "affine": [
+    "plodo_core.backoff.Backoff",
+    "plodo_core.throttle.Admission",
+    "plodo_core.throttle.Throttle"
+  ]
+}

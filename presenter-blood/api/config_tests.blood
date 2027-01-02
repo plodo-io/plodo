@@ -1,0 +1,57 @@
+namespace plodo_api
+
+fn one_var(name: str, value: str) -> Option<Endpoints> {
+    let e: Option<Endpoints> = try Endpoints.resolve(false) { n =>
+        if n == name { .Some(value.clone()) } else { .None }
+    }
+    e
+}
+
+test "release builds take plain http only for this machine" {
+    assert one_var(ENV_API, "https://api.example.org").is_some()
+    assert one_var(ENV_API, "http://127.0.0.1:5173").is_some()
+    assert one_var(ENV_API, "http://localhost:8080/").is_some()
+    assert one_var(ENV_API, "http://[::1]:8080").is_some()
+    assert one_var(ENV_API, "http://api.example.org").is_none()
+    assert one_var(ENV_API, "http://127.0.0.1.evil.example").is_none()
+    assert one_var(ENV_API, "http://localhost@evil.example").is_none()
+    assert one_var(ENV_STREAM, "http://api.example.org/s").is_none()
+    let lan = Endpoints.resolve(true) { n => if n == ENV_API { .Some("http://192.168.1.5:80") } else { .None } }?
+    assert lan.api == "http://192.168.1.5:80"
+}
+
+test "endpoints default per build profile" {
+    let qa = Endpoints.defaults(true)
+    assert qa.api == "https://api-qa.plodo.io"
+    assert qa.stream == "https://api-qa.plodo.io/session-stream"
+    assert qa.site() == "https://www-qa.plodo.io"
+    let prod = Endpoints.defaults(false)
+    assert prod.stream == "https://api.plodo.io/session-stream"
+    assert prod.site() == "https://www.plodo.io"
+}
+
+test "each variable overrides alone and trailing slashes go" {
+    let a = one_var(ENV_API, "http://127.0.0.1:5173/") ?? Endpoints.defaults(false)
+    assert a.api == "http://127.0.0.1:5173"
+    assert a.site() == "http://127.0.0.1:5173"
+    assert a.stream == Endpoints.defaults(false).stream
+    let s = one_var(ENV_STREAM, "https://h:2/s//") ?? Endpoints.defaults(false)
+    assert s.api == "https://api.plodo.io"
+    assert s.stream == "https://h:2/s"
+}
+
+test "bad values name the variable" {
+    for bad in ["", "ftp://x", "localhost:80", "http://", "https:///p", "http://a b"] {
+        for name in [ENV_API, ENV_STREAM] {
+            try {
+                let _ = Endpoints.resolve(false) { n => if n == name { .Some(bad.clone()) } else { .None } }?
+                std.test.fail_msg("accepted: $bad")
+            } catch {
+                e => {
+                    assert e.var == name
+                    assert "$e".contains(name)
+                },
+            }
+        }
+    }
+}

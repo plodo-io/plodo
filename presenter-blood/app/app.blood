@@ -1,0 +1,98 @@
+/// The shell's state and messages. The rules live in `plodo_core`; this holds what only a running window has.
+namespace plodo_app
+
+/// The main window's size, as the Rust app has it on macOS.
+pub const WIDTH: f32 = 400.0
+pub const HEIGHT: f32 = 715.0
+/// The join window.
+pub const JOIN_WIDTH: f32 = 360.0
+pub const JOIN_HEIGHT: f32 = 440.0
+
+/// Seconds between two sample ticks of the core.
+pub const SAMPLE_S: f64 = 0.5
+/// How long a short notice stays, and how long news that comes by itself does.
+pub const COPY_NOTICE_S: f64 = 1.6
+pub const NEWS_S: f64 = 4.0
+
+/// The windows.
+@derive(Copy, Eq, Show)
+pub enum Win {
+    Main,
+    Overlay,
+    Join,
+}
+
+/// What can happen.
+pub enum Msg {
+    /// Something the core decides about.
+    Do(plodo_core.app.Intent),
+    /// The wake-up pipe has bytes: the network or the menu-bar item has something to say.
+    Wake,
+    /// A frame of the overlay.
+    Frame,
+    /// Half a second has passed.
+    Sample,
+    /// The close button of the main window.
+    Close,
+    /// Opens or closes the list of screens.
+    ToggleScreens,
+    /// A screen picked from the list.
+    PickScreen(u64),
+    /// The Quit shortcut.
+    Quit,
+}
+
+/// Everything the windows are drawn from.
+pub struct App {
+    pub core: plodo_core.app.State,
+    /// What is saved to the settings file.
+    pub prefs: plodo_core.persist.Prefs,
+    pub dark: bool = false,
+    /// The appearance is the system's unless forced.
+    pub forced_dark: Option<bool> = .None,
+    pub main_visible: bool = true,
+    pub screens_open: bool = false,
+    pub quitting: bool = false,
+    /// Seconds since the start, on the monotonic clock.
+    pub now: f64 = 0.0,
+    start_ns: u64 = 0,
+    /// When the short notice goes, and which notice that is.
+    pub toast_due: Option<(u32, f64)> = .None,
+    pub overlay: Celebration,
+    /// The recap card is to be copied once the frame with it is on screen.
+    pub copy_card: bool = false,
+    pub images: Images = Images {},
+    /// Unix seconds, as of the last message.
+    pub unix: i64 = 0,
+    /// Commands of the drive file done so far.
+    pub driven: u64 = 0,
+}
+
+pub fn App.new(move core: plodo_core.app.State, move prefs: plodo_core.persist.Prefs, seed: u64) -> App {
+    App { core: move core, prefs: move prefs, overlay: Celebration.new(seed) }
+}
+
+/// Reads the monotonic clock into `now`.
+pub fn App.tick(mut s: App) needs { std.sys.Clock } {
+    let ns = std.sys.Clock.now()
+    if s.start_ns == 0 {
+        s.start_ns = ns
+    }
+    s.now = (ns - s.start_ns).to_f64() / 1e9
+    s.unix = unix_now()
+}
+
+pub fn App.palette(s: App) -> Palette {
+    Palette.of(s.dark)
+}
+
+/// Whether the overlay has something to move.
+pub fn App.animating(s: App) -> bool {
+    s.overlay.busy()
+}
+
+/// Whether the app has a Dock icon: while its window is open or a session runs, but not while the open window is
+/// pinned, which macOS would then keep off other apps' full-screen Spaces.
+pub fn App.in_dock(s: App) -> bool {
+    (s.main_visible || s.core.session().is_some()) && !(s.main_visible && s.core.pinned)
+}

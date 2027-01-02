@@ -1,0 +1,51 @@
+/// The network as the worker sees it. [[Backend.Live]] is the real one; tests give a fake.
+namespace plodo_api
+
+pub service Backend {
+    fn create(options: [str], install: Option<std.Redacted<str>>) -> Created fails { ApiError }
+    fn end(session_id: str, token: std.Redacted<str>) -> EndOutcome fails { ApiError }
+    fn healthy() -> bool
+    /// One stream connection attempt, reported to `inbox` under `generation` until it ends or `current` moves on.
+    fn stream(token: std.Redacted<str>, generation: u64, current: std.sync.Atomic<u64>, inbox: std.sync.Channel<Input>)
+}
+
+pub layer Backend.Live(move settings: Settings): Backend
+    needs {
+        http.Client,
+        http.Tls,
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        http.HostLookup,
+        std.tasks.Tasks,
+    } {
+    fn create(options: [str], install: Option<std.Redacted<str>>) -> Created fails { ApiError } {
+        create_session(settings, options, install)?
+    }
+    fn end(session_id: str, token: std.Redacted<str>) -> EndOutcome fails { ApiError } {
+        end_session(settings, session_id, token)?
+    }
+    fn healthy() -> bool {
+        health(settings)
+    }
+    fn stream(token: std.Redacted<str>, generation: u64, current: std.sync.Atomic<u64>, inbox: std.sync.Channel<Input>) {
+        follow_stream(settings, token, generation, current, inbox)
+    }
+}
+
+/// Unix time and jitter, from outside so that tests can fix them.
+pub shareable service Environment {
+    fn now_unix() -> i64
+    /// A number in [0, 1).
+    fn jitter() -> f64
+}
+
+pub layer Environment.Live: Environment needs { std.sys.Clock, std.sys.Random } {
+    fn now_unix() -> i64 {
+        std.time.wall_ns() / 1_000_000_000
+    }
+    fn jitter() -> f64 {
+        // Without the OS's random numbers the middle of the range is a good enough delay.
+        (std.rand.below(1_000_000) ?? 500_000).to_f64() / 1_000_000.0
+    }
+}

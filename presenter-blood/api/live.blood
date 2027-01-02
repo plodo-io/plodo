@@ -1,0 +1,24 @@
+/// The real network stack around [[run]].
+namespace plodo_api
+
+/// Runs the worker against the real backend until `Command.Shutdown`. The caller's `main` provides
+/// `std.sys.Host`, `std.tasks.PoolTasks` and a TLS layer
+/// (`tls.awslc.Sys, tls.awslc.Live`: C code, so only a `main` or a test may provide it).
+pub fn serve(inbox: std.sync.Channel<Input>, events: std.sync.Channel<Event>, settings: Settings)
+    needs {
+        std.sys.Net,
+        std.sys.Poll,
+        std.sys.Clock,
+        std.sys.Dns,
+        std.sys.Random,
+        std.sys.TlsRoots,
+        std.tasks.Tasks,
+        tls.Tls,
+    } {
+    let config = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+    provide { http.DnsLookup, http.tls.Live, http.Client.Reactor(config), Environment.Live } {
+        provide { Backend.Live(settings.clone()) } {
+            run(inbox, events, settings)
+        }
+    }
+}

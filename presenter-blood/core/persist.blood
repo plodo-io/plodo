@@ -1,0 +1,212 @@
+//! Prefs and credentials persistence (plan 4.5, B13, F14, R11), framework-free.
+//!
+//! Data shapes, the credential-store service and the save/restore rules. Reading and writing the real files is not done
+//! here. The session token never enters [`Prefs`]; it lives in a [`CredentialStore`] keyed by session id.
+
+namespace plodo_core.persist
+
+/// The talk of the running session.
+@derive(Eq, Show, std.Json)
+pub struct SavedTalk {
+    /// The session it belongs to.
+    pub session_id: str = "",
+    /// Unix seconds at which it was saved.
+    pub saved_at: i64 = 0,
+    /// The reactions.
+    pub timeline: plodo_core.timeline.Timeline = plodo_core.timeline.Timeline {},
+}
+
+/// Window placement.
+// OPEN: the plan gives no fields for `window: placement`; position and size are the minimum.
+@derive(Copy, Eq, Show, std.Json)
+pub struct WindowPlacement {
+    /// Top-left corner, physical pixels.
+    pub position: (i32, i32),
+    /// Size, physical pixels.
+    pub size: (u32, u32),
+}
+
+/// A session the presenter ended, whose DELETE the server has not answered yet. The id and the expiry only: its token is
+/// in the credential store, under [`ending_account`].
+@derive(Eq, Show, std.Json)
+pub struct Ending {
+    /// Server session id.
+    pub id: str = "",
+    /// When its token expires (Unix seconds): the server has closed the session by then.
+    pub expires: Option<i64> = .None,
+}
+
+/// The credential store account of an ended session's token. Not the session id, which is the running session's
+/// account.
+pub fn ending_account(session_id: str) -> str {
+    "end:$session_id"
+}
+
+/// An ended session with its token, on its way to being saved or deleted. Its `Show` output does not contain the token.
+@derive(Show)
+pub struct PendingEnd {
+    /// Server session id.
+    pub session_id: str,
+    priv token: std.Redacted<str>,
+}
+
+impl std.Eq for PendingEnd {
+    fn eq(a: PendingEnd, b: PendingEnd) -> bool {
+        a.session_id == b.session_id && a.token.eq_str(b.token.expose())
+    }
+}
+
+/// The session and its host token.
+pub fn PendingEnd.new(session_id: str, token: str) -> PendingEnd {
+    PendingEnd { session_id: session_id.clone(), token: std.Redacted.new(token.clone()) }
+}
+
+/// The raw token, for the credential store and the request only.
+pub fn PendingEnd.token(p: PendingEnd) -> view str {
+    p.token.expose()
+}
+
+/// What is saved in the settings file. No schema version, by design. The defaults are what a new installation starts
+/// with, and what a missing key means: the celebration and the edge glow are on, everything else off or unset.
+@derive(Eq, Show, std.Json)
+pub struct Prefs {
+    /// Celebration on or off.
+    pub celebrate: bool = true,
+    /// Whether the main window stays on top.
+    pub pinned: bool = false,
+    /// The chosen display.
+    @std.Json(omit_empty)
+    pub display: Option<plodo_core.display.DisplayKey> = .None,
+    /// Where the reactions are shown (the original bottom-right look when missing).
+    pub layout: plodo_core.layout.Layout = plodo_core.layout.Layout.BottomRight,
+    /// The edge glow (on when missing; a file that says `false` keeps it off).
+    pub glow: bool = true,
+    /// How many reactions are drawn ("full" when missing).
+    pub density: plodo_core.throttle.Density = plodo_core.throttle.Density.Full,
+    /// Ended sessions the server has not been told about yet.
+    @std.Json(omit_empty)
+    pub ending: Vec<Ending> = [],
+    /// The talk that ended last, until it is closed or a new session starts.
+    @std.Json(omit_empty)
+    pub recap: Option<plodo_core.app.Recap> = .None,
+    /// The running session (without its token).
+    @std.Json(omit_empty)
+    pub session: Option<plodo_core.session.Session> = .None,
+    /// When the reactions of that session came.
+    @std.Json(omit_empty)
+    pub talk: Option<SavedTalk> = .None,
+    /// Window placement.
+    @std.Json(omit_empty)
+    pub window: Option<WindowPlacement> = .None,
+}
+
+/// Parses prefs text. Missing keys take defaults, unknown keys are ignored. Text that is not valid prefs fails: the
+/// caller logs the error and uses `Prefs {}`.
+pub fn Prefs.from_json_text(text: str) -> Prefs fails { std.json.Bad } {
+    std.json.decode<Prefs>(text)?
+}
+
+/// Writes prefs as indented JSON text.
+pub fn Prefs.to_json_text(prefs: Prefs) -> str {
+    let compact = std.json.encode(prefs)
+    std.json.format_pretty(compact) ?? compact
+}
+
+/// Credential store failures.
+@derive(Eq, Show)
+pub enum StoreError {
+    /// There is no usable store.
+    Unavailable,
+    /// The store failed for another reason.
+    Failed(str),
+}
+
+/// Keeps one token per session id.
+pub service CredentialStore {
+    /// The token of a session, if stored.
+    fn get(session_id: str) -> Option<str> fails { plodo_core.persist.StoreError }
+    /// Stores or replaces the token.
+    fn set(session_id: str, token: str) fails { plodo_core.persist.StoreError }
+    /// Removes the token; removing a missing one is fine.
+    fn delete(session_id: str) fails { plodo_core.persist.StoreError }
+}
+
+/// Tokens in memory only: the fallback where the OS has no store (R11). The session cannot be resumed after a restart.
+/// Each `provide` starts empty.
+pub layer CredentialStore.Memory: plodo_core.persist.CredentialStore {
+    let tokens: std.sync.Shared<std.sync.Mutex<Map<str, str>>> = std.sync.Shared.new_mutex<Map<str, str>>(Map.new())
+    fn get(session_id: str) -> Option<str> {
+        std.sync.Shared.with_mutex(tokens) { mut map => map.get_cloned_str(session_id) }
+    }
+    fn set(session_id: str, token: str) {
+        std.sync.Shared.with_mutex(tokens) { mut map => map.insert(session_id.clone(), token.clone()) }
+    }
+    fn delete(session_id: str) {
+        std.sync.Shared.with_mutex(tokens) { mut map =>
+            let _ = map.remove(session_id)
+        }
+    }
+}
+
+/// Saves the session into the prefs and its token into the store. If the store refuses, the prefs keep no session (it
+/// could not be resumed) and the error is returned for logging.
+pub fn save_session(mut prefs: Prefs, session: plodo_core.session.Session, token: str) needs {
+    CredentialStore,
+} fails { StoreError } {
+    if prefs.session.take() is .Some(old) {
+        if old.id != session.id {
+            // Best effort: a token left behind belongs to a session nobody will resume.
+            match try CredentialStore.delete(old.id) {
+                .Ok(_) => {}
+                .Err(_) => {}
+            }
+        }
+    }
+    CredentialStore.set(session.id, token)?
+    prefs.session = .Some(session.clone())
+}
+
+/// Forgets the saved session and its token. The prefs are cleared even if the store fails.
+pub fn clear_session(mut prefs: Prefs) needs { CredentialStore } fails { StoreError } {
+    if prefs.session.take() is .Some(old) {
+        CredentialStore.delete(old.id)?
+    }
+}
+
+/// Why a saved session cannot be taken up again.
+@derive(Copy, Eq, Show)
+pub enum Lost {
+    /// The store has no token for it: it is gone for good.
+    Gone,
+    /// The store could not be read; another launch may manage.
+    Unreadable,
+}
+
+/// A saved session with its host token.
+@derive(Eq, Show)
+pub struct Resumable {
+    pub session: plodo_core.session.Session,
+    pub token: str,
+}
+
+/// The saved session with its token, or `.None` when none is saved. If the prefs have a session but the store has no
+/// token for it (or is unavailable), it is taken out of `prefs` and the call fails with the reason. Expiry is not
+/// checked here: the state machine does that at `Event.AppStart`.
+pub fn restore_session(mut prefs: Prefs) -> Option<Resumable> needs { CredentialStore } fails { Lost } {
+    let .Some(session) = prefs.session.clone() else { return .None }
+    let found = CredentialStore.get(session.id) catch {
+        StoreError.Unavailable => {
+            prefs.session = .None
+            fail .Unreadable
+        }
+        StoreError.Failed(_) => {
+            prefs.session = .None
+            fail .Unreadable
+        }
+    }
+    let .Some(token) = found else {
+        prefs.session = .None
+        fail .Gone
+    }
+    .Some(Resumable { session, token })
+}

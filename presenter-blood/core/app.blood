@@ -1,0 +1,338 @@
+//! The app model (plan 5.2): one [`State`] for the main window, the [`Intent`]s that can happen to it and the pure
+//! method [`State.apply`] that changes the state and returns the effects to carry out. No UI, no network, no clock, no
+//! RNG: time comes in through intents.
+//!
+//! Session, stream, busy state, pill and notice live in the session machine and are read from it, never copied.
+
+namespace plodo_core.app
+
+/// Most emoji one session can have.
+pub const MAX_OPTIONS: u64 = 3
+
+/// Seconds a lost stream has to stay away before the presenter is told.
+pub const LOST_ALERT_AFTER_S: f64 = 10.0
+
+/// Seconds a new session may be without its first stream, and Start without its answer, before the presenter is told.
+pub const SLOW_AFTER_S: f64 = 8.0
+
+/// The three screens of the main window.
+@derive(Copy, Eq, Show)
+pub enum Route {
+    /// Set up a new session.
+    Setup,
+    /// The running session.
+    Session,
+    /// Settings.
+    Settings,
+}
+
+/// One of the app's links.
+@derive(Copy, Eq, Show)
+pub enum Link {
+    /// The sponsorship page.
+    Support,
+    /// A new issue.
+    Issue,
+    /// The source code.
+    Source,
+    /// The licences of what the app contains.
+    Licences,
+    /// The site.
+    Site,
+    /// The terms.
+    Terms,
+    /// The privacy policy.
+    Privacy,
+}
+
+/// Where it goes.
+pub fn Link.url(link: Link) -> str {
+    match link {
+        .Support => plodo_core.strings.SETUP_FOOTER_SUPPORT_URL.clone(),
+        .Issue => plodo_core.strings.SETTINGS_ISSUE_URL.clone(),
+        .Source => plodo_core.strings.SETTINGS_INVOLVED_URL.clone(),
+        .Licences => plodo_core.strings.SETTINGS_LICENCES_URL.clone(),
+        .Site => plodo_core.strings.SETUP_FOOTER_SITE_URL.clone(),
+        .Terms => plodo_core.strings.SETUP_TERMS_URL.clone(),
+        .Privacy => plodo_core.strings.SETTINGS_PRIVACY_URL.clone(),
+    }
+}
+
+/// The setup screen's choice: up to three slots and the dropdown that is open.
+@derive(Copy, Eq, Show)
+pub struct SetupDraft {
+    /// Palette index in each slot.
+    priv slots: [Option<u64>; 3] = [.None; 3],
+    /// Slot whose dropdown is open.
+    priv open: Option<u64> = .None,
+}
+
+/// Palette index in each slot.
+pub fn SetupDraft.slots(d: SetupDraft) -> [Option<u64>; 3] {
+    d.slots
+}
+
+/// The slot whose dropdown is open.
+pub fn SetupDraft.open_slot(d: SetupDraft) -> Option<u64> {
+    d.open
+}
+
+/// The chosen emoji in slot order, as palette ids (byte for byte what the server gets).
+pub fn SetupDraft.chosen_ids(d: SetupDraft) -> Vec<str> {
+    let ids: Vec<str> = []
+    for slot in d.slots {
+        if slot is .Some(i) {
+            ids.push(plodo_core.emoji.PALETTE[i].id.clone())
+        }
+    }
+    ids
+}
+
+/// Number of chosen emoji.
+pub fn SetupDraft.chosen_count(d: SetupDraft) -> u64 {
+    d.chosen_ids().len()
+}
+
+/// Whether the emoji at `index` of the palette is in a slot.
+priv fn holds(slots: [Option<u64>; 3], index: u64) -> bool {
+    for slot in slots {
+        if slot == .Some(index) {
+            return true
+        }
+    }
+    false
+}
+
+/// What the open dropdown offers: the palette indices that are not chosen.
+pub fn SetupDraft.dropdown(d: SetupDraft) -> Vec<u64> {
+    [i for i in 0..plodo_core.emoji.PALETTE.len() if !holds(d.slots, i)]
+}
+
+
+/// What the short notice above the footer says: what a copy put on the clipboard, or news about the connection.
+@derive(Copy, Eq, Show)
+pub enum Copied {
+    /// The recap's card, as a picture.
+    RecapPicture,
+    /// The session code.
+    Code,
+    /// The link to the join page.
+    Link,
+    /// The picture of the join QR code.
+    Qr,
+    /// Nothing was copied: it is back.
+    ConnectedAgain,
+    /// Nothing was copied: Start is taking a while.
+    SlowStart,
+}
+
+/// The short notice, with a number that changes on every notice.
+@derive(Copy, Eq, Show)
+pub struct Toast {
+    pub what: Copied,
+    pub number: u32,
+}
+
+/// The pace of the room.
+@derive(Copy, Eq, Show)
+pub struct Pace {
+    /// Reactions in the last minute.
+    pub last_minute: u64,
+    /// In the minute before it, once two whole minutes have been watched.
+    pub minute_before: Option<u64>,
+}
+
+/// What is left of a talk that has ended. Saved until it is closed or a new session starts, so that quitting does not
+/// lose it.
+@derive(Eq, Show, std.Json)
+pub struct Recap {
+    /// The reactions of the session and how often each came.
+    pub options: Vec<(str, u64)> = [],
+    /// When they came.
+    pub timeline: plodo_core.timeline.Timeline = plodo_core.timeline.Timeline {},
+}
+
+/// A talk nobody reacted to has nothing to tell.
+pub fn Recap.from_talk(
+    options: Vec<plodo_core.session.VoteOption>,
+    move timeline: plodo_core.timeline.Timeline,
+) -> Option<Recap> {
+    if !(options.any { o => o.count > 0 }) {
+        return .None
+    }
+    let counts: Vec<(str, u64)> = [(o.emoji.clone(), o.count) for o in options]
+    .Some(Recap { options: counts, timeline })
+}
+
+/// Something the presenter waits for without being told, for a while: a lost stream (from the loss until a new one has
+/// proved good), a new session's first stream, or the answer to Start.
+@derive(Copy, Eq, Show)
+priv struct Outage {
+    /// The first stream of the session: nothing was lost.
+    first: bool = false,
+    /// Seconds of sample ticks it has lasted.
+    waited: f64 = 0.0,
+    /// The last tick counted.
+    seen: Option<f64> = .None,
+    /// The stream is open again, but has not proved good yet.
+    open: bool = false,
+    /// The alert was raised.
+    shown: bool = false,
+    /// The presenter put the alert away.
+    dismissed: bool = false,
+    /// "Connected again" was said.
+    said: bool = false,
+}
+
+/// The state of the main window.
+@derive(Eq, Show)
+pub struct State {
+    /// The screen shown.
+    pub route: Route = Route.Setup,
+    /// The setup choice.
+    pub setup: SetupDraft = SetupDraft {},
+    /// The session logic (session, stream, busy, pill, notice).
+    pub machine: plodo_core.machine.SessionMachine = plodo_core.machine.SessionMachine.new(),
+    /// One rate history per option of the session, same order (B21).
+    pub histories: Vec<plodo_core.stats.RateHistory> = [],
+    /// When the reactions of the running session came.
+    pub timeline: plodo_core.timeline.Timeline = plodo_core.timeline.Timeline {},
+    /// The talk that just ended, until it is dismissed.
+    pub recap: Option<Recap> = .None,
+    /// The join code is on screen in a window of its own.
+    pub join_window: bool = false,
+    /// The site the audience joins on: the backend's, which is not the production one in a QA or local build.
+    pub site: str = plodo_core.strings.SITE_URL,
+    /// Whether the app links to the project's sponsorship page. The Mac App Store version may not.
+    pub support_link: bool = true,
+    /// Show the celebration.
+    pub celebrate: bool = true,
+    /// Whether the main window stays on top of other windows.
+    pub pinned: bool = false,
+    /// Where the reactions are shown on the screen.
+    pub layout: plodo_core.layout.Layout = plodo_core.layout.Layout.BottomRight,
+    /// The soft glow in the emoji's colour at the screen edge where a reaction enters.
+    pub glow: bool = true,
+    /// How many reactions are drawn.
+    pub density: plodo_core.throttle.Density = plodo_core.throttle.Density.Full,
+    /// Whether the overlay can be used.
+    pub overlay_status: plodo_core.overlay.Status = plodo_core.overlay.Status.Ok,
+    /// It cannot, but it may another time: something failed, nothing is unsupported.
+    priv overlay_retry: bool = false,
+    /// The sample clock's time at which the talk began; `.None` until the first sample of a new session.
+    priv talk_origin: Option<f64> = .None,
+    /// The sample clock's time of the first sample of these histories: after a restart, later than the talk's start.
+    priv live_since: Option<f64> = .None,
+    /// What the short notice says.
+    priv copied: Option<Copied> = .None,
+    /// Count of notices so far.
+    priv copies: u32 = 0,
+    /// The running session has no stream that has proved good: none yet, or it was lost.
+    priv lost: Option<Outage> = .None,
+    /// Start is waiting for the server.
+    priv starting: Option<Outage> = .None,
+    priv displays: Vec<plodo_core.display.DisplayInfo> = [],
+    /// The stored choice; kept while its display is unplugged.
+    priv preferred: Option<plodo_core.display.DisplayKey> = .None,
+    /// The display in use: the stored choice if present, else the primary one.
+    priv chosen: Option<plodo_core.display.DisplayKey> = .None,
+    /// Time of the last sample tick, for votes.
+    // OPEN: a vote event carries no time; the vote is stamped with the last sample time (at most half a second old).
+    priv clock: f64 = 0.0,
+}
+
+/// The state at launch: setup screen, nothing chosen.
+pub fn State.new() -> State {
+    State {}
+}
+
+/// Seconds on the clock of the last sample: what moves at most once a sample goes by it.
+pub fn State.clock(s: State) -> f64 {
+    s.clock
+}
+
+/// Reactions in the last minute, and in the minute before it once two whole minutes have been watched.
+pub fn State.pace(s: State) -> Pace {
+    let last_minute: u64 = 0
+    let previous: u64 = 0
+    for history in s.histories {
+        last_minute += history.rate()
+        previous += history.previous_rate() ?? 0
+    }
+    let watched = if s.live_since is .Some(t) { s.clock - t } else { 0.0 }
+    Pace { last_minute, minute_before: if watched >= 120.0 { .Some(previous) } else { .None } }
+}
+
+/// The join page of the running session.
+pub fn State.join_url(s: State) -> Option<str> {
+    let .Some(session) = s.machine.session() else { return .None }
+    .Some("${s.site}/start/${session.id}")
+}
+
+/// The site as people type it: no scheme and no `www.`.
+pub fn State.site_name(s: State) -> str {
+    let parts = s.site.split("://")
+    let first: u64 = if parts.len() > 1 { 1 } else { 0 }
+    let host = std.text.join(parts.slice(first, parts.len()), "://")
+    std.text.strip_prefix(host, "www.") ?? host
+}
+
+/// What the short notice says (usually what was copied).
+pub fn State.copied(s: State) -> Option<Toast> {
+    let .Some(what) = s.copied else { return .None }
+    .Some(Toast { what, number: s.copies })
+}
+
+/// The alert at the top of the window: the machine's notice, else that the running session's connection is lost.
+pub fn State.alert(s: State) -> Option<str> {
+    if s.machine.notice() is .Some(text) {
+        return .Some(text.clone())
+    }
+    let .Some(o) = s.lost else { return .None }
+    if !o.shown || o.open || o.dismissed {
+        return .None
+    }
+    .Some(if o.first { plodo_core.strings.NOT_CONNECTED_YET.clone() } else { plodo_core.strings.CONNECTION_LOST.clone() })
+}
+
+/// The known displays.
+pub fn State.displays(s: State) -> Vec<plodo_core.display.DisplayInfo> {
+    s.displays.clone()
+}
+
+/// The display the dropdown shows as chosen.
+pub fn State.chosen_display(s: State) -> Option<plodo_core.display.DisplayKey> {
+    s.chosen.clone()
+}
+
+/// The stored choice (what is persisted).
+pub fn State.preferred_display(s: State) -> Option<plodo_core.display.DisplayKey> {
+    s.preferred.clone()
+}
+
+/// The pill in the footer.
+pub fn State.pill(s: State) -> plodo_core.machine.Pill {
+    // A blip is not shown: it has no real effect, and the app looks steady (owner). The dot turns when the alert comes.
+    if s.lost is .Some(o) {
+        if !o.first && !o.shown && s.machine.session().is_some() {
+            return .Connected
+        }
+    }
+    s.machine.pill()
+}
+
+/// The session, if any.
+pub fn State.session(s: State) -> Option<view plodo_core.session.Session> {
+    s.machine.session()
+}
+
+/// Start is possible with 1 to 3 chosen emoji and nothing in flight.
+pub fn State.can_start(s: State) -> bool {
+    let chosen = s.setup.chosen_count()
+    chosen >= 1 && chosen <= MAX_OPTIONS && s.machine.phase() == .NoSession
+}
+
+/// A session is being created.
+pub fn State.is_starting(s: State) -> bool {
+    s.machine.phase() == .Creating
+}

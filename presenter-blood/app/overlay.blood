@@ -1,0 +1,212 @@
+/// The celebration: the flights and edge glows in the air. The motion, the sampling and the throttle are the core's;
+/// this keeps what is alive and draws it.
+namespace plodo_app
+
+/// Edge of a drawn emoji in points; the largest flight is 1.3 times this.
+pub const SPRITE: f32 = 34.0
+/// Most glows alive at once, and seconds between the starts of two.
+const MAX_GLOWS: u64 = 9
+const GLOW_GAP_S: f64 = 0.12
+/// Seconds between two frames while something flies.
+pub const FRAME_MS: i64 = 16
+/// Refresh rate the late-frame count assumes.
+const REFRESH_HZ: f64 = 60.0
+
+/// One emoji in the air. `serial` names its node from frame to frame.
+pub struct Particle {
+    pub serial: u64,
+    pub flight: plodo_core.motion.Flight,
+}
+
+/// The light where a reaction entered.
+@derive(Copy)
+pub struct Glow {
+    pub serial: u64,
+    pub t_spawn: f64,
+    /// Centre of the band: a point of the screen edge.
+    pub at: (f64, f64),
+    pub band: BandKey,
+}
+
+/// What a glow picture depends on: its side and the two colours it flows between.
+@derive(Copy, Eq)
+pub struct BandKey {
+    pub side: Side,
+    pub from: (u8, u8, u8),
+    pub to: (u8, u8, u8),
+}
+
+pub struct Celebration {
+    pub particles: Vec<Particle> = [],
+    pub glows: Vec<Glow> = [],
+    pub layout: plodo_core.layout.Layout = plodo_core.layout.Layout.BottomRight,
+    pub glow_on: bool = true,
+    /// The overlay window is on screen.
+    pub visible: bool = false,
+    /// The screen it covers: origin (bottom left) and size, in points.
+    pub origin: (f32, f32),
+    pub size: (f32, f32),
+    sampler: plodo_core.throttle.Sampler,
+    throttle: plodo_core.throttle.Throttle,
+    rng: std.rand.Rng,
+    next_serial: u64 = 0,
+    /// Frame times of the current second, for the throttle.
+    frames_ms: Vec<f64> = [],
+    second_started: f64 = 0.0,
+}
+
+pub fn Celebration.new(seed: u64) -> Celebration {
+    let cap = plodo_core.particles.DEFAULT_CAP
+    Celebration {
+        origin: (0.0, 0.0),
+        size: (1440.0, 900.0),
+        sampler: plodo_core.throttle.Sampler.new(cap),
+        throttle: plodo_core.throttle.Throttle.new(8, cap),
+        rng: std.rand.seeded(seed),
+    }
+}
+
+pub fn Celebration.busy(c: Celebration) -> bool {
+    !c.particles.is_empty() || !c.glows.is_empty()
+}
+
+/// Carries out one of the core's overlay commands.
+pub fn Celebration.command(mut c: Celebration, move command: plodo_core.app.OverlayCmd, now: f64) {
+    match move command {
+        .Show => c.visible = true
+        .Hide => {
+            c.visible = false
+            c.particles.clear()
+            c.glows.clear()
+        }
+        .Spawn(emoji) => c.spawn(emoji, now)
+        .Density(density) => c.sampler.set_density(density)
+        // The app reads the chosen display from the core when it places the window.
+        .MoveTo(_) => {}
+        .Look { layout, glow } => {
+            c.layout = layout
+            c.glow_on = glow
+            if !glow {
+                c.glows.clear()
+            }
+        }
+    }
+}
+
+/// One reaction arrives: drawn if the sampler picks it and there is room.
+pub fn Celebration.spawn(mut c: Celebration, emoji: str, now: f64) {
+    if !c.visible || !c.sampler.take(now, emoji) || c.particles.len() >= c.throttle.limit() {
+        return
+    }
+    let randoms: [f64; 10] = [0.0; 10]
+    for i in 0..plodo_core.motion.RANDOMS {
+        randoms[i] = c.rng.unit()
+    }
+    let (w, h) = c.size
+    let flight = plodo_core.motion.Flight.spawn(emoji, now, w.to_f64(), h.to_f64(), c.layout, randoms)
+    c.next_serial += 1
+    if c.glow_on {
+        c.light(flight, now)
+    }
+    c.particles.push(Particle { serial: c.next_serial, flight })
+}
+
+/// A glow where the flight comes in, unless one has just been lit.
+fn Celebration.light(mut c: Celebration, flight: plodo_core.motion.Flight, now: f64) {
+    let last: Option<(f64, (u8, u8, u8))> = if c.glows.is_empty() {
+        .None
+    } else {
+        let g = c.glows.len() - 1
+        .Some((c.glows[g].t_spawn, c.glows[g].band.to))
+    }
+    let colour = plodo_core.layout.glow_rgb(flight.emoji)
+    let before = colour
+    if last is .Some(previous) {
+        let (t, rgb) = previous
+        if now - t < GLOW_GAP_S {
+            return
+        }
+        // It flows from the colour that was there into its own, so that neighbours run together.
+        before = rgb
+    }
+    let side = Side.of(flight.edge, (c.size.0.to_f64(), c.size.1.to_f64()))
+    c.glows.push(Glow {
+        serial: c.next_serial,
+        t_spawn: now,
+        at: flight.edge,
+        band: BandKey { side, from: before, to: colour },
+    })
+    while c.glows.len() > MAX_GLOWS {
+        let _ = c.glows.try_remove(0)
+    }
+}
+
+/// One frame: drops what has ended and feeds the throttle once a second.
+pub fn Celebration.step(mut c: Celebration, now: f64) {
+    c.particles.retain { p => p.flight.pose(now).is_some() }
+    c.glows.retain { g => plodo_core.motion.glow_opacity(now - g.t_spawn).is_some() }
+    c.frames_ms.push(now * 1000.0)
+    if now - c.second_started >= 1.0 {
+        let late = plodo_core.throttle.late_frames(c.frames_ms.view_of(), REFRESH_HZ)
+        let limit = c.throttle.observe(c.frames_ms.len().to_u32(), late)
+        c.sampler.set_limit(limit)
+        c.frames_ms.clear()
+        c.second_started = now
+    }
+}
+
+/// Draws the overlay: nothing but the glows and the emoji on a clear window.
+pub fn draw_overlay(s: App, mut v: ui.View<Msg>) {
+    let c = s.overlay
+    let (w, h) = c.size
+    let (length, depth) = glow_extent(w, h)
+    v.stack("overlay", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        for glow in c.glows {
+            let opacity = plodo_core.motion.glow_opacity(s.now - glow.t_spawn) ?? 0.0
+            let (x, y) = (glow.at.0.to_f32(), glow.at.1.to_f32())
+            let (size, left, top) = match glow.band.side {
+                .Top => (ui.Size.new(length, depth), x - length / 2.0, 0.0f32),
+                .Bottom => (ui.Size.new(length, depth), x - length / 2.0, h - depth),
+                .Left => (ui.Size.new(depth, length), 0.0f32, y - length / 2.0),
+                .Right => (ui.Size.new(depth, length), w - depth, y - length / 2.0),
+            }
+            let image = s.images.band(glow.band)
+            let style = v.style(ui.Style { opacity: opacity.to_f32() })
+            place(mut v, "glow", glow.serial, left, top) { mut v =>
+                v.image_styled("band", size, image, style)
+            }
+        }
+        for particle in c.particles {
+            if particle.flight.pose(s.now) is .Some(pose) {
+                let style = v.style(ui.Style {
+                    opacity: pose.opacity.to_f32(),
+                    scale: pose.scale.to_f32(),
+                    rotation: (pose.rotation * 180.0 / std.f64.PI).to_f32(),
+                })
+                let left = pose.x.to_f32() - SPRITE / 2.0
+                let top = pose.y.to_f32() - SPRITE / 2.0
+                place(mut v, "emoji", particle.serial, left, top) { mut v =>
+                    let box = ui.Box {
+                        w: .Fixed { pt: SPRITE }, h: .Fixed { pt: SPRITE },
+                        align: .Center, justify: .Center, style,
+                    }
+                    v.col("sprite", box) { mut v =>
+                        emoji(mut v, "face", particle.flight.emoji, SPRITE)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A node at a position in a stack.
+fn place(mut v: ui.View<Msg>, name: str, serial: u64, left: f32, top: f32, body: |mut ui.View<Msg>| -> ()) {
+    let pad = ui.Insets { left: std.f32.max(left, 0.0), top: std.f32.max(top, 0.0) }
+    v.col_at(name, serial, ui.Box { w: .Hug, h: .Hug, pad }) { mut v => body(mut v) }
+}
+
+/// Length along the edge and depth of a reaction's band.
+pub fn glow_extent(w: f32, h: f32) -> (f32, f32) {
+    let short = std.f32.min(w, h)
+    (std.f32.clamp(short * 0.24, 150.0, 280.0), std.f32.clamp(short * 0.24, 170.0, 300.0))
+}

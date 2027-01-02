@@ -1,0 +1,40 @@
+namespace plodo_core.timeline
+
+fn record_at(mut t: Timeline, seconds: u64, option: u64, n: u64) {
+    t.advance(seconds)
+    for _ in 0..n {
+        t.record(option, 2)
+    }
+}
+
+test "bars cover the whole talk and get wider as it grows" {
+    let t = Timeline {}
+    record_at(mut t, 5, 0, 2)
+    record_at(mut t, 25, 1, 1)
+    assert t.buckets_per_bar() == 1
+    assert t.bars(0).slice(0, 3) == [2, 0, 0]
+    assert t.bars(1).slice(0, 3) == [0, 0, 1]
+    t.advance(600)
+    assert t.buckets_per_bar() == 3
+    assert t.bars(0)[0] == 2
+    assert t.bars(0).len() == 21
+    t.advance(10)
+    assert t.elapsed == 600 // time does not run backwards
+}
+
+test "the biggest moment needs enough reactions" {
+    let t = Timeline {}
+    record_at(mut t, 5, 0, 2)
+    assert t.moment(.None) == .None
+    record_at(mut t, 100, 0, 2)
+    record_at(mut t, 115, 1, 3)
+    assert t.moment(.None) == .Some(Moment { at: 100, count: 5, option: 1 })
+    assert t.moment(.Some(0)) == .None // two are not a moment
+    assert clock(100) == "1:40"
+}
+
+test "it survives being saved" {
+    let t = Timeline {}
+    record_at(mut t, 75, 1, 2)
+    assert std.json.decode<Timeline>(std.json.encode(t.clone()))? == t
+}

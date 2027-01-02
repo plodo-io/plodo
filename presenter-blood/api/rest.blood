@@ -1,0 +1,158 @@
+/// REST client: health, create and end a session.
+namespace plodo_api
+
+/// Result of a successful create.
+pub struct Created {
+    pub session_id: str,
+    pub token: std.Redacted<str>,
+}
+
+/// Result of an end that did not fail.
+@derive(std.Eq, std.Show)
+pub enum EndOutcome {
+    /// 2xx: the server closed the session.
+    Ended,
+    /// 401, 403 or 404: the session is no longer ours or no longer exists. Reset locally, no notice (B11).
+    Gone { status: u16, problem: Option<Problem> },
+}
+
+@derive(std.Json)
+priv struct CreateBody {
+    votingOptions: Vec<str>,
+}
+
+@derive(std.Json)
+priv struct AccessToken {
+    token: str,
+}
+
+@derive(std.Json)
+priv struct CreateResponse {
+    sessionId: str,
+    accessToken: AccessToken,
+}
+
+/// A failed exchange, and whether the server was never reached (so trying again is harmless).
+priv struct SendError {
+    error: ApiError,
+    unreached: bool,
+}
+
+priv fn request(settings: Settings, move req: http.ClientRequest) -> http.ClientRequest fails { http.InvalidHeader } {
+    let limit = settings.request_timeout_ms
+    req.with_timeout(http.ClientTimeout { connect_ms: limit, headers_ms: limit, total_ms: limit, idle_ms: limit })
+        .with_header("X-App-Version", settings.app_version)?
+}
+
+priv fn send_once(req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { SendError } {
+    http.Client.execute(req) catch {
+        http.ClientError.Request { kind, .. } => {
+            let unreached = match kind {
+                .Connect { .. } | .Dns { .. } | .Tls { .. } => true,
+                .Timeout { phase } => phase == .Connect,
+                _ => false,
+            }
+            let error = if kind is .Timeout { ApiError.Timeout } else { ApiError.Transport("${kind}") }
+            fail SendError { error, unreached }
+        },
+        http.ClientError.Response { kind, .. } => fail SendError {
+            error: .Unreadable("${kind}"),
+            unreached: false,
+        },
+    }
+}
+
+/// "Busy", or a fault between us and the server that tends to be gone a moment later.
+priv fn is_passing(status: u16) -> bool {
+    match status {
+        429 | 502 | 503 | 504 => true,
+        _ => false,
+    }
+}
+
+/// Sends, and sends again while the server is busy or could not be connected to. A request that timed out
+/// is not repeated: it may have been acted on, and the presenter has waited long enough.
+priv fn send_patiently(settings: Settings, req: http.ClientRequest) -> http.ClientResponse
+    needs { http.Client, std.tasks.Tasks }
+    fails { ApiError } {
+    for wait in settings.retry_waits_ms {
+        try {
+            let resp = send_once(req)?
+            if !is_passing(resp.status) { return resp }
+        } catch {
+            SendError { error, unreached } => {
+                if !unreached { fail move error }
+            },
+        }
+        try {
+            std.tasks.sleep(std.time.millis(wait.to_i64()))?
+        } catch {
+            std.tasks.Cancelled { .. } => fail ApiError.Transport("cancelled"),
+        }
+    }
+    send_once(req) catch {
+        SendError { error, .. } => fail move error,
+    }
+}
+
+priv fn status_error(status: u16, body: [u8]) -> ApiError {
+    .Status { status, problem: Problem.parse(body) }
+}
+
+/// `POST {api}/v1/sessions`. Any 2xx is success (M11). `install` is the usage ID, only while the presenter
+/// shares usage data.
+pub fn create_session(settings: Settings, options: [str], install: Option<std.Redacted<str>>) -> Created
+    needs { http.Client, std.tasks.Tasks }
+    fails { ApiError } {
+    let req = http.ClientRequest.post("${settings.endpoints.api}/v1/sessions")
+        .with_json(CreateBody { votingOptions: options.to_vec() })
+    let sent = try {
+        let req = request(settings, move req)?
+        if install is .Some(id) {
+            req = req.with_header("X-Install-Token", id.expose())?
+        }
+        move req
+    } catch {
+        e => fail ApiError.Transport("invalid request header: ${e}"),
+    }
+    let resp = send_patiently(settings, sent)?
+    let body = resp.bytes()
+    if !resp.is_ok() { fail status_error(resp.status, body) }
+    let parsed = try {
+        std.json.decode<CreateResponse>(std.text.from_utf8_slice(body)?)?
+    } catch {
+        std.Malformed { .. } => fail ApiError.Unreadable("not UTF-8"),
+        std.json.Bad { .. } => fail ApiError.Unreadable("not the promised JSON"),
+    }
+    Created { session_id: parsed.sessionId.clone(), token: std.Redacted.new(parsed.accessToken.token.clone()) }
+}
+
+/// `DELETE {api}/v1/sessions/{id}` with the host token.
+pub fn end_session(settings: Settings, session_id: str, token: std.Redacted<str>) -> EndOutcome
+    needs { http.Client, std.tasks.Tasks }
+    fails { ApiError } {
+    let id = std.enc.percent_encode(session_id, .Component)
+    let req = try {
+        request(settings, http.ClientRequest.delete("${settings.endpoints.api}/v1/sessions/$id"))?
+            .with_bearer(token.expose())?
+    } catch {
+        e => fail ApiError.Transport("invalid request header: ${e}"),
+    }
+    let resp = send_patiently(settings, req)?
+    if resp.is_ok() { return .Ended }
+    let body = resp.bytes()
+    match resp.status {
+        401 | 403 | 404 => .Gone { status: resp.status, problem: Problem.parse(body) },
+        _ => fail status_error(resp.status, body),
+    }
+}
+
+/// `GET {api}/health`: true when the server answers.
+pub fn health(settings: Settings) -> bool needs { http.Client } {
+    // Any failure means the same here: no answer.
+    let answered: Option<bool> = try {
+        let req = request(settings, http.ClientRequest.get("${settings.endpoints.api}/health"))?
+        send_once(req)?.is_ok()
+    }
+    answered ?? false
+}

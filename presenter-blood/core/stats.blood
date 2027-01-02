@@ -1,0 +1,191 @@
+//! Rate, trend and sparkline history for one voting option (plan §9.4, B4, B21).
+//!
+//! The caller owns the clock: `t` is seconds. It calls [`RateHistory.sample`] twice a second from a timer and
+//! [`RateHistory.on_vote`] at once for each vote, so the step edge is sharp. Nothing here depends on a view; the value
+//! lives in app state and survives route changes (B21).
+//!
+//! Bound (B4): time is cut into half-second slots. A sample that falls in the same slot as the newest one REPLACES it
+//! (the later time and count win), so a burst of 10 000 votes in one second adds at most two samples. Samples older
+//! than 60 s are dropped, except one anchor at or before `t - 60` that `rate` still needs. A slot holds one sample, so
+//! the window needs at most 122 samples; [`CAPACITY`] is 128 and is also enforced as a hard limit.
+//!
+//! Definitions:
+//! * `rate` = count now minus count 60 s ago (the newest sample at or before `t - 60`; 0 when there is none).
+//! * `trend` = sign of `rate` now minus `rate` 5 s ago (same lookup, 0 when none).
+//! * `sparkline` = the RATE of every sample of the last 60 s, oldest first, zero-padded on the left to
+//!   [`SPARK_POINTS`] points, with the maximum alongside.
+//!
+//! A restored session: [`RateHistory.starting_at`] begins the history at the restored count with rate 0, so the card
+//! does not show rate = total for a minute after a restart.
+
+namespace plodo_core.stats
+
+/// Hard upper bound of the sample buffer (60 s of 2 Hz slots plus the anchor and headroom).
+pub const CAPACITY: u64 = 128
+/// Number of points of a sparkline: 60 s at 2 Hz.
+pub const SPARK_POINTS: u64 = 120
+
+priv const SLOT_SECONDS: f64 = 0.5
+priv const RATE_WINDOW: f64 = 60.0
+priv const TREND_WINDOW: f64 = 5.0
+
+/// Direction of the rate over the last 5 s.
+@derive(Copy, Eq, Show)
+pub enum Trend {
+    Up,
+    Down,
+    Flat,
+}
+
+/// One sample: time (s), running count, rate at that time.
+@derive(Copy, Eq, Show)
+pub struct Sample {
+    pub t: f64,
+    pub count: u64,
+    pub rate: u64,
+}
+
+/// Sparkline points (rate per sample, oldest first) and their maximum, for y-scaling.
+@derive(Eq, Show)
+pub struct Sparkline {
+    pub points: Vec<u64>,
+    pub max: u64,
+}
+
+/// Bounded history of one option.
+@derive(Eq, Show)
+pub struct RateHistory {
+    priv samples: Vec<Sample> = [],
+}
+
+priv fn slot(t: f64) -> i64 {
+    std.f64.floor(t / SLOT_SECONDS).to_i64()
+}
+
+pub fn RateHistory.new() -> RateHistory {
+    RateHistory {}
+}
+
+/// A history for a restored session that already has `count` votes at time `t`: an anchor sample one rate window
+/// before `t` holds `count`, so the rate reads 0 until new votes arrive.
+pub fn RateHistory.starting_at(t: f64, count: u64) -> RateHistory {
+    let h = RateHistory {}
+    if std.f64.is_finite(t) {
+        h.samples.push(Sample { t: t - RATE_WINDOW, count, rate: 0 })
+    }
+    h
+}
+
+/// Forgets everything (new session).
+pub fn RateHistory.reset(mut h: RateHistory) {
+    h.samples.clear()
+}
+
+/// Number of stored samples; never above [`CAPACITY`].
+pub fn RateHistory.len(h: RateHistory) -> u64 {
+    h.samples.len()
+}
+
+pub fn RateHistory.is_empty(h: RateHistory) -> bool {
+    h.samples.is_empty()
+}
+
+/// Timer sample, twice a second.
+pub fn RateHistory.sample(mut h: RateHistory, t: f64, count: u64) {
+    h.push(t, count)
+}
+
+/// A vote arrived: sample at once so the step edge is sharp.
+pub fn RateHistory.on_vote(mut h: RateHistory, t: f64, count: u64) {
+    h.push(t, count)
+}
+
+priv fn RateHistory.last(h: RateHistory) -> Option<Sample> {
+    if h.samples.is_empty() { .None } else { .Some(h.samples[h.samples.len() - 1]) }
+}
+
+/// Newest sample at or before `t`.
+priv fn RateHistory.at_or_before(h: RateHistory, t: f64) -> Option<Sample> {
+    let found: Option<Sample> = .None
+    for s in h.samples {
+        if s.t > t {
+            break
+        }
+        found = .Some(s)
+    }
+    found
+}
+
+priv fn RateHistory.push(mut h: RateHistory, t: f64, count: u64) {
+    if !std.f64.is_finite(t) {
+        return
+    }
+    let last = h.last()
+    if last is .Some(newest) {
+        if t < newest.t {
+            return // time went backwards: ignored
+        }
+    }
+    let before = if h.at_or_before(t - RATE_WINDOW) is .Some(s) { s.count } else { 0 }
+    let s = Sample { t, count, rate: std.u64.saturating_sub(count, before) }
+    if last is .Some(newest) {
+        if slot(newest.t) == slot(t) {
+            h.samples[h.samples.len() - 1] = s
+        } else {
+            h.samples.push(s)
+        }
+    } else {
+        h.samples.push(s)
+    }
+    let cutoff = t - RATE_WINDOW
+    while h.samples.len() >= 2 && (h.samples[1].t <= cutoff || h.samples.len() > CAPACITY) {
+        let _ = h.samples.try_remove(0)
+    }
+}
+
+/// Votes in the last 60 s.
+pub fn RateHistory.rate(h: RateHistory) -> u64 {
+    if h.last() is .Some(s) { s.rate } else { 0 }
+}
+
+/// Votes in the minute before the last one; `.None` without a sample that old.
+pub fn RateHistory.previous_rate(h: RateHistory) -> Option<u64> {
+    let .Some(last) = h.last() else { return .None }
+    let .Some(then) = h.at_or_before(last.t - RATE_WINDOW) else { return .None }
+    .Some(then.rate)
+}
+
+/// Direction of the rate over the last 5 s.
+pub fn RateHistory.trend(h: RateHistory) -> Trend {
+    let .Some(last) = h.last() else { return .Flat }
+    let then = if h.at_or_before(last.t - TREND_WINDOW) is .Some(s) { s.rate } else { 0 }
+    if last.rate > then {
+        .Up
+    } else if last.rate < then {
+        .Down
+    } else {
+        .Flat
+    }
+}
+
+/// Rate of every sample of the last 60 s, oldest first, zero-padded on the left.
+pub fn RateHistory.sparkline(h: RateHistory) -> Sparkline {
+    let tail: Vec<u64> = []
+    if h.last() is .Some(last) {
+        for s in h.samples {
+            if s.t > last.t - RATE_WINDOW {
+                tail.push(s.rate)
+            }
+        }
+    }
+    let skip = std.u64.saturating_sub(tail.len(), SPARK_POINTS)
+    let points: Vec<u64> = Vec.filled(SPARK_POINTS - (tail.len() - skip), 0)
+    for i in skip..tail.len() {
+        points.push(tail[i])
+    }
+    let max: u64 = 0
+    for p in points {
+        max = std.num.max(max, p)
+    }
+    Sparkline { points, max }
+}

@@ -1,0 +1,63 @@
+/// The newest released app version: `GET {api}/v1/app/latest` (the fallback updater).
+namespace plodo_api
+
+@derive(std.Json)
+priv struct Download {
+    path: str,
+}
+
+@derive(std.Json)
+priv struct LatestBody {
+    version: str,
+    windows: Option<Download>,
+    macOS: Option<Download>,
+}
+
+@derive(std.Eq, std.Show)
+pub struct Latest {
+    /// Version of the newest release, as the API writes it (`1.4.2`).
+    pub version: str,
+    pub windows_path: Option<str>,
+    /// Download URL of the macOS disk image (Apple silicon).
+    pub macos_path: Option<str>,
+}
+
+/// The download URL for an OS (`windows`, `macos`) and architecture (`x86_64`, `aarch64`).
+pub fn Latest.download_for(l: Latest, os: str, arch: str) -> Option<str> {
+    match os {
+        "windows" => l.windows_path.clone(),
+        // The macOS build is for Apple silicon only: an Intel Mac is told there is no download.
+        "macos" => if arch == "x86_64" { .None } else { l.macos_path.clone() },
+        _ => .None,
+    }
+}
+
+pub fn Latest.parse(body: [u8]) -> Latest fails { ApiError } {
+    let b = try {
+        std.json.decode<LatestBody>(std.text.from_utf8_slice(body)?)?
+    } catch {
+        std.Malformed { .. } => fail ApiError.Unreadable("not UTF-8"),
+        std.json.Bad { .. } => fail ApiError.Unreadable("not the promised JSON"),
+    }
+    if b.version.trim().is_empty() { fail ApiError.Unreadable("empty version") }
+    let windows_path: Option<str> = .None
+    if b.windows is .Some(d) { windows_path = .Some(d.path.clone()) }
+    let macos_path: Option<str> = .None
+    if b.macOS is .Some(d) { macos_path = .Some(d.path.clone()) }
+    Latest { version: b.version.clone(), windows_path, macos_path }
+}
+
+/// Any 2xx with a readable body is success.
+pub fn fetch_latest(settings: Settings) -> Latest needs { http.Client } fails { ApiError } {
+    let req = try {
+        request(settings, http.ClientRequest.get("${settings.endpoints.api}/v1/app/latest"))?
+    } catch {
+        e => fail ApiError.Transport("invalid request header: ${e}"),
+    }
+    let resp = send_once(req) catch {
+        SendError { error, .. } => fail move error,
+    }
+    let body = resp.bytes()
+    if !resp.is_ok() { fail status_error(resp.status, body) }
+    Latest.parse(body)?
+}

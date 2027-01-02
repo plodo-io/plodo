@@ -1,0 +1,26 @@
+/// The join code in a window of its own, for the projector: a white card in both appearances, after
+/// `plodo-ui/src/screens/join.rs`.
+namespace plodo_app
+
+pub fn draw_join(s: App, mut v: ui.View<Msg>) {
+    let .Some(session) = s.core.session() else { return }
+    let ink = ui.Color.from_rgb(0x111114, 1.0)
+    let grey = ui.Color.from_rgb(0x6B6B70, 1.0)
+    let white = v.style(ui.Style { radius: 24.0, bg: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)) })
+    v.stack("join", ui.Box { h: .Fill, style: white }) { mut v =>
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+            v.image("qr", ui.Size.new(300.0, 300.0), s.images.join_qr)
+            let small = v.style(ui.Style { color: .Some(grey), font: ui.Font.sized(15.0, ui.FACE_REGULAR) })
+            v.text("where", "Scan to react · ${s.core.site_name()}", small)
+            let big = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(34.0, FACE_CODE) })
+            v.text("code", session.id, big)
+        }
+        v.col("corner", ui.Box { w: .Hug, pad: ui.Insets.all(10.0) }) { mut v =>
+            let round = v.style(ui.Style { corners: .Circle, hover_bg: .Some(ui.Color.from_rgb(0x000000, 0.08)) })
+            v.col("close", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: round }) { mut v =>
+                line(mut v, "cross", "×", .ButtonLarge, grey)
+            }
+            v.on_click(.Do(.JoinWindowClosed))
+        }
+    }
+}

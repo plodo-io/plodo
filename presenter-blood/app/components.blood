@@ -1,0 +1,171 @@
+/// The pieces the screens are built from, after `plodo-ui/src/components`.
+namespace plodo_app
+
+/// The main window's side margin.
+pub const MARGIN: f32 = 14.0
+
+/// One line of text.
+pub fn line(mut v: ui.View<Msg>, key: str, text: str, role: Role, colour: ui.Color) {
+    let style = v.style(ui.Style { color: .Some(colour), font: role.font() })
+    v.text(key, text, style)
+}
+
+/// Text centred in the width there is, wrapped when it is longer.
+pub fn centred(mut v: ui.View<Msg>, key: str, text: str, role: Role, colour: ui.Color) {
+    v.col(key, ui.Box { align: .Center }) { mut v => line(mut v, "text", text, role, colour) }
+}
+
+/// An emoji, `size` points across.
+pub fn emoji(mut v: ui.View<Msg>, key: str, name: str, size: f32) {
+    v.icon(key, name, ui.Size.new(size, size), ui.IconSpec { kind: .Emoji, tint: .Native {} })
+}
+
+pub fn icon(mut v: ui.View<Msg>, key: str, s: App, name: str, ink: Ink, size: f32) {
+    v.image(key, ui.Size.new(size, size), s.images.icon(name, ink, s.dark))
+}
+
+/// A vertical gap.
+pub fn gap(mut v: ui.View<Msg>, key: str, h: f32) {
+    v.spacer(key, .Fill, .Fixed { pt: h })
+}
+
+/// The main button: a filled capsule with an optional icon. Without `msg` it is shown disabled.
+pub fn pill_button(mut v: ui.View<Msg>, key: str, s: App, label: str, with_play: bool, move msg: Option<Msg>) {
+    let p = s.palette()
+    let on = msg.is_some()
+    let grey = ui.Color.from_rgb(0x787880, 0.18)
+    let style = v.style(ui.Style {
+        corners: .Capsule,
+        bg: .Some(if on { p.button } else { grey }),
+        hover_bg: .Some(if on { p.button_hover } else { grey }),
+    })
+    let ink = if on { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { p.footnote }
+    let box = ui.Box {
+        w: .Hug, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, gap: 8.0,
+        pad: ui.Insets.xy(16.0, 0.0), style,
+    }
+    v.row(key, box) { mut v =>
+        if with_play {
+            icon(mut v, "icon", s, "play", if on { .White } else { .Footnote }, 14.0)
+        }
+        line(mut v, "label", label, .ButtonLarge, ink)
+    }
+    if move msg is .Some(m) {
+        v.on_click(move m)
+    }
+}
+
+/// A small light-blue button.
+pub fn chip(mut v: ui.View<Msg>, key: str, s: App, label: str, move msg: Msg) {
+    let p = s.palette()
+    let style = v.style(ui.Style { radius: 9.0, bg: .Some(p.lightblue), hover_bg: .Some(p.picked) })
+    let box = ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style }
+    v.row(key, box) { mut v => line(mut v, "label", label, .Strong, p.secondary) }
+    v.on_click(move msg)
+}
+
+/// Text that does something when clicked.
+pub fn link(mut v: ui.View<Msg>, key: str, label: str, role: Role, colour: ui.Color, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug }) { mut v => line(mut v, "label", label, role, colour) }
+    v.on_click(move msg)
+}
+
+/// The grouped-list card.
+pub fn card(mut v: ui.View<Msg>, key: str, s: App, pad: ui.Insets, body: |mut ui.View<Msg>| -> ()) {
+    let p = s.palette()
+    let style = v.style(ui.Style {
+        radius: 16.0, bg: .Some(p.surface), border_w: 1.0, border: .Some(p.hairline),
+        shadow_blur: 16.0, shadow_dy: 4.0, shadow_alpha: p.shadow,
+    })
+    v.col(key, ui.Box { style, pad }) { mut v => body(mut v) }
+}
+
+/// A row of a grouped card: a label on the left, `control` on the right.
+pub fn row(mut v: ui.View<Msg>, key: str, s: App, label: str, control: |mut ui.View<Msg>| -> ()) {
+    let p = s.palette()
+    let box = ui.Box {
+        h: .Fixed { pt: 42.0 }, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(12.0, 0.0),
+    }
+    v.row(key, box) { mut v =>
+        line(mut v, "label", label, .Body, p.text)
+        control(mut v)
+    }
+}
+
+/// The hairline between two rows, inset on the left.
+pub fn hairline(mut v: ui.View<Msg>, key: str, s: App) {
+    let p = s.palette()
+    v.row(key, ui.Box { pad: ui.Insets { left: 12.0 } }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(p.hairline) })
+        v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style })
+    }
+}
+
+/// An on/off switch.
+pub fn toggle(mut v: ui.View<Msg>, key: str, s: App, on: bool, move msg: Msg) {
+    let p = s.palette()
+    let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { p.switch_on } else { p.switch_off }) })
+    let box = ui.Box {
+        w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 16.0 }, align: .Center,
+        justify: if on { .End } else { .Start }, pad: ui.Insets.xy(2.0, 0.0), style: track,
+    }
+    v.row(key, box) { mut v =>
+        let thumb = v.style(ui.Style { corners: .Circle, bg: .Some(p.thumb) })
+        v.rect("thumb", ui.Box { w: .Fixed { pt: 13.0 }, h: .Fixed { pt: 13.0 }, style: thumb })
+    }
+    v.describe_switch(on)
+    v.on_click(move msg)
+}
+
+/// A few choices side by side, one of them raised.
+pub fn segmented(mut v: ui.View<Msg>, key: str, s: App, move choices: Vec<(str, bool, Msg)>) {
+    let p = s.palette()
+    let track = v.style(ui.Style { radius: 8.0, bg: .Some(p.track) })
+    v.row(key, ui.Box { w: .Hug, pad: ui.Insets.all(2.0), style: track }) { mut v =>
+        let at: u64 = 0
+        for (label, on, msg) in move choices {
+            let style = v.style(if on {
+                ui.Style { radius: 6.0, bg: .Some(p.selected), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: p.shadow }
+            } else {
+                ui.Style { radius: 6.0, hover_bg: .Some(p.hover) }
+            })
+            let box = ui.Box { w: .Hug, h: .Fixed { pt: 20.0 }, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style }
+            v.row_at("segment", at, box) { mut v => line(mut v, "label", label, .Tag, p.strong) }
+            v.on_click(move msg)
+            at += 1
+        }
+    }
+}
+
+/// The chosen screen, opening the list of screens under the row.
+pub fn screen_picker(mut v: ui.View<Msg>, key: str, s: App) {
+    let p = s.palette()
+    let screens = plodo_core.display.labels(s.core.displays().view_of())
+    let chosen = s.core.chosen_display()
+    let shown: str = "Select screen"
+    for entry in screens {
+        if chosen == .Some(entry.key.clone()) {
+            shown = entry.label.clone()
+        }
+    }
+    let field = v.style(ui.Style { radius: 9.0, border_w: 1.0, border: .Some(p.border), hover_bg: .Some(p.hover) })
+    let box = ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0), style: field }
+    v.col(key, ui.Box { w: .Hug, align: .End, gap: 4.0 }) { mut v =>
+        v.row("field", box) { mut v =>
+            line(mut v, "label", shown, .Body, p.text)
+            v.icon("chevron", "chevron.down", ui.Size.new(9.0, 9.0), ui.IconSpec { tint: .Color { color: p.secondary } })
+        }
+        v.on_click(.ToggleScreens)
+        if s.screens_open {
+            let at: u64 = 0
+            for entry in screens {
+                let style = v.style(ui.Style { radius: 6.0, bg: .Some(p.lightblue), hover_bg: .Some(p.picked) })
+                v.row_at("screen", at, ui.Box { w: .Hug, pad: ui.Insets.xy(8.0, 3.0), style }) { mut v =>
+                    line(mut v, "label", entry.label, .Body, p.strong)
+                }
+                v.on_click(.PickScreen(at))
+                at += 1
+            }
+        }
+    }
+}

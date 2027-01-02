@@ -1,0 +1,133 @@
+//! When the reactions came, over the whole talk: counts per ten seconds and per option. It feeds the session screen's
+//! lanes, "biggest moment" and the recap, and is saved with the session so that a restart does not lose the talk.
+
+namespace plodo_core.timeline
+
+/// Seconds in one bucket.
+pub const BUCKET_S: u64 = 10
+/// Buckets in a moment: thirty seconds.
+pub const MOMENT: u64 = 3
+/// A moment has at least this many reactions.
+pub const MOMENT_MIN: u32 = 3
+/// Bars a lane shows at most, and at least: a young talk fills them from the left.
+pub const BARS: u64 = 28
+priv const MIN_BARS: u64 = 14
+
+/// The reactions of one ten-second stretch.
+@derive(Eq, Show, std.Json)
+pub struct Bucket {
+    /// Bucket number: seconds into the talk divided by [`BUCKET_S`].
+    pub n: u64,
+    /// Count per option.
+    pub counts: Vec<u32>,
+}
+
+/// The reactions of one talk.
+@derive(Eq, Show, std.Json)
+pub struct Timeline {
+    /// Seconds the talk has lasted.
+    pub elapsed: u64 = 0,
+    /// In ascending order of `n`. Quiet buckets are not stored.
+    pub buckets: Vec<Bucket> = [],
+}
+
+/// The busiest thirty seconds.
+@derive(Copy, Eq, Show)
+pub struct Moment {
+    /// Seconds into the talk.
+    pub at: u64,
+    /// Reactions in it.
+    pub count: u32,
+    /// The option that had most of them.
+    pub option: u64,
+}
+
+/// The talk is `elapsed` seconds old; time never runs backwards.
+pub fn Timeline.advance(mut t: Timeline, elapsed: u64) {
+    t.elapsed = std.num.max(t.elapsed, elapsed)
+}
+
+/// One reaction for option `option` of `options`, now.
+pub fn Timeline.record(mut t: Timeline, option: u64, options: u64) {
+    let n = t.elapsed / BUCKET_S
+    if t.buckets.is_empty() || t.buckets[t.buckets.len() - 1].n < n {
+        t.buckets.push(Bucket { n, counts: [] })
+    }
+    let last = t.buckets.len() - 1
+    while t.buckets[last].counts.len() < std.num.max(options, option + 1) {
+        t.buckets[last].counts.push(0)
+    }
+    t.buckets[last].counts[option] = std.u32.saturating_add(t.buckets[last].counts[option], 1)
+}
+
+/// The reactions of `option`, or of all together, in the buckets `from..to`.
+priv fn Timeline.sum(t: Timeline, from: u64, to: u64, option: Option<u64>) -> u32 {
+    let total: u32 = 0
+    for bucket in t.buckets {
+        if bucket.n < from || bucket.n >= to {
+            continue
+        }
+        for i in 0..bucket.counts.len() {
+            if option.is_none() || option == .Some(i) {
+                total = std.u32.saturating_add(total, bucket.counts[i])
+            }
+        }
+    }
+    total
+}
+
+priv fn div_ceil(n: u64, d: u64) -> u64 requires d > 0 {
+    n / d + (if n % d == 0 { 0 } else { 1 })
+}
+
+/// Buckets one bar covers, so that the talk so far fits in [`BARS`] bars.
+pub fn Timeline.buckets_per_bar(t: Timeline) -> u64 {
+    std.num.max(div_ceil(t.elapsed / BUCKET_S + 1, BARS), 1)
+}
+
+/// The bars of one option: the talk so far from the left, up to [`BARS`] of them.
+pub fn Timeline.bars(t: Timeline, option: u64) -> Vec<u32> {
+    let per = t.buckets_per_bar()
+    let bars = std.num.max(div_ceil(t.elapsed / BUCKET_S + 1, per), MIN_BARS)
+    [t.sum(i * per, (i + 1) * per, .Some(option)) for i in 0..bars]
+}
+
+/// The option with most reactions in the buckets `from..to`; the last one of equals.
+priv fn Timeline.busiest_option(t: Timeline, from: u64, to: u64, options: u64) -> u64 {
+    let best: u64 = 0
+    for option in 1..options {
+        if t.sum(from, to, .Some(option)) >= t.sum(from, to, .Some(best)) {
+            best = option
+        }
+    }
+    best
+}
+
+/// The busiest thirty seconds of `option`, or of all of them together; `.None` below [`MOMENT_MIN`].
+pub fn Timeline.moment(t: Timeline, option: Option<u64>) -> Option<Moment> {
+    let best: Option<Moment> = .None
+    // The best window can always start at its first reaction, so only those starts are tried.
+    for bucket in t.buckets {
+        let from = bucket.n
+        if option is .Some(o) {
+            if o >= bucket.counts.len() || bucket.counts[o] == 0 {
+                continue
+            }
+        }
+        let count = t.sum(from, from + MOMENT, option)
+        let beaten = if best is .Some(m) { count <= m.count } else { false }
+        if count < MOMENT_MIN || beaten {
+            continue
+        }
+        let top = option ?? t.busiest_option(from, from + MOMENT, bucket.counts.len())
+        best = .Some(Moment { at: from * BUCKET_S, count, option: top })
+    }
+    best
+}
+
+/// `m:ss` into the talk.
+pub fn clock(seconds: u64) -> str {
+    let rest = seconds % 60
+    let pad = if rest < 10 { "0" } else { "" }
+    "${seconds / 60}:$pad$rest"
+}

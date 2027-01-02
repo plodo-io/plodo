@@ -1,0 +1,98 @@
+/// The parts of macOS the app needs and Blood has no package for, as `mac.m` gives them.
+namespace plodo_app
+
+/// The raw calls. `shareable`: the forwarding task wakes the UI through `wake`.
+pub shareable extern service Mac {
+    fn wake_fd() -> i32 = "pb_wake_fd"
+    fn wake() = "pb_wake"
+    fn drain() = "pb_drain"
+    fn tray_install(icon: [u8], version: [u8]) = "pb_tray_install"
+    fn tray_poll() -> i32 = "pb_tray_poll"
+    fn set_accessory(accessory: bool) = "pb_set_accessory"
+    fn activate() = "pb_activate"
+    fn is_dark() -> bool = "pb_is_dark"
+    fn screens(mut out: [u8]) -> i64 = "pb_screens"
+    fn window_number(title: [u8]) -> i64 = "pb_window_number"
+    fn window_setup(title: [u8], pinned: bool) = "pb_window_setup"
+    fn window_under_tray(title: [u8]) = "pb_window_under_tray"
+    fn window_card(title: [u8], radius: f64) = "pb_window_card"
+    fn copy_text(text: [u8]) = "pb_copy_text"
+    fn copy_image(rgba: [u8], w: u32, h: u32) -> bool = "pb_copy_image"
+    fn open_url(url: [u8]) -> bool = "pb_open_url"
+    fn copy_card(path: [u8]) -> bool = "pb_copy_card"
+    fn raster(path: [u8], w: u32, h: u32, tint: i32, mut out: [u8]) -> bool = "pb_raster"
+    fn qr(text: [u8], mut out: [u8]) -> i64 = "pb_qr"
+    fn key_get(account: [u8], mut out: [u8]) -> i64 = "pb_key_get"
+    fn key_set(account: [u8], token: [u8]) -> bool = "pb_key_set"
+    fn key_delete(account: [u8]) -> bool = "pb_key_delete"
+}
+
+/// The bytes of a string, for a C call.
+pub fn bytes(s: str) -> Vec<u8> {
+    std.bytes.of_str(s)
+}
+
+/// Tokens in the Keychain, under this app's own service name.
+pub layer CredentialStore.Keychain: plodo_core.persist.CredentialStore needs { Mac } {
+    fn get(session_id: str) -> Option<str> fails { plodo_core.persist.StoreError } {
+        let out: Vec<u8> = Vec.filled(4096, 0)
+        let n = Mac.key_get(bytes(session_id).view_of(), mut out.items.slice_mut(0, 4096))
+        if n == -1 {
+            return .None
+        }
+        if n < 0 {
+            fail plodo_core.persist.StoreError.Unavailable
+        }
+        let token = std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) catch {
+            std.Malformed { .. } => fail plodo_core.persist.StoreError.Failed("token is not text")
+        }
+        .Some(token)
+    }
+    fn set(session_id: str, token: str) fails { plodo_core.persist.StoreError } {
+        if !Mac.key_set(bytes(session_id).view_of(), bytes(token).view_of()) {
+            fail plodo_core.persist.StoreError.Unavailable
+        }
+    }
+    fn delete(session_id: str) fails { plodo_core.persist.StoreError } {
+        if !Mac.key_delete(bytes(session_id).view_of()) {
+            fail plodo_core.persist.StoreError.Unavailable
+        }
+    }
+}
+
+/// The screens as the core knows them. Positions and sizes are in points, origin bottom left, which is what the
+/// overlay window is placed by.
+pub fn displays() -> Vec<plodo_core.display.DisplayInfo> needs { Mac } {
+    let out: Vec<u8> = Vec.filled(4096, 0)
+    let n = Mac.screens(mut out.items.slice_mut(0, 4096))
+    if n <= 0 {
+        return []
+    }
+    let text = std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) ?? ""
+    parse_screens(text)
+}
+
+/// One display per line of `name, x, y, w, h, scale, primary`, tab separated. Lines that do not fit are left out.
+pub fn parse_screens(text: str) -> Vec<plodo_core.display.DisplayInfo> {
+    let found: Vec<plodo_core.display.DisplayInfo> = []
+    for line in text.lines() {
+        let f = line.split("\t")
+        if f.len() != 7 {
+            continue
+        }
+        let parsed: Option<plodo_core.display.DisplayInfo> = try {
+            plodo_core.display.DisplayInfo {
+                name: f[0].clone(),
+                title: .Some(f[0].clone()),
+                position: (std.num.parse_i64(f[1])?.to_i32(), std.num.parse_i64(f[2])?.to_i32()),
+                size: (std.num.parse_u64(f[3])?.to_u32(), std.num.parse_u64(f[4])?.to_u32()),
+                scale: std.num.parse_f64(f[5])?,
+                primary: f[6] == "1",
+            }
+        }
+        if parsed is .Some(d) {
+            found.push(d.clone())
+        }
+    }
+    found
+}

@@ -1,0 +1,159 @@
+/// The frame of the main window, after `plodo-ui/src/screens/mod.rs`: tabs on top, the screen, the footer.
+namespace plodo_app
+
+pub fn draw_main(s: App, mut v: ui.View<Msg>) {
+    let p = s.palette()
+    let page = v.style(ui.Style { bg: .Some(p.bg) })
+    v.key(.Char('w'), ui.Mods { cmd: true }, .Close)
+    v.key(.Char('q'), ui.Mods { cmd: true }, .Quit)
+    v.col("main", ui.Box { h: .Fill, style: page }) { mut v =>
+        top_bar(mut v, s)
+        notice(mut v, s)
+        match s.core.route {
+            .Settings => {
+                v.scroll("settings", ui.Box { h: .Fill }) { mut v => settings_screen(mut v, s) }
+            }
+            .Session => {
+                v.scroll("session", ui.Box { h: .Fill }) { mut v => session_screen(mut v, s) }
+            }
+            .Setup => {
+                let box = ui.Box { h: .Fill, justify: .Center, pad: ui.Insets.xy(MARGIN, 0.0) }
+                v.col("setup", box) { mut v =>
+                    if s.core.recap is .Some(recap) {
+                        recap_screen(mut v, s, recap)
+                    } else {
+                        setup_screen(mut v, s)
+                    }
+                }
+            }
+        }
+        footer(mut v, s)
+    }
+}
+
+/// The two tabs in the middle and the pin at the right.
+fn top_bar(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    let bar = ui.Box { h: .Fixed { pt: 52.0 }, align: .Center, pad: ui.Insets { left: 40.0, right: 6.0, top: 2.0 } }
+    v.row("bar", bar) { mut v =>
+        v.row("middle", ui.Box { justify: .Center }) { mut v =>
+            let track = v.style(ui.Style { corners: .Capsule, bg: .Some(p.track) })
+            v.row("tabs", ui.Box { w: .Hug, pad: ui.Insets.all(3.0), style: track }) { mut v =>
+                let on_settings = s.core.route == .Settings
+                let home: plodo_core.app.Route = if s.core.session().is_some() { .Session } else { .Setup }
+                tab(mut v, "session", s, "bullhorn", plodo_core.strings.TAB_SESSION, !on_settings, .Do(.GoTab(home)))
+                tab(mut v, "settings", s, "cog", plodo_core.strings.TAB_SETTINGS, on_settings, .Do(.GoTab(.Settings)))
+            }
+        }
+        let style = v.style(ui.Style { corners: .Circle, hover_bg: .Some(p.hover), rotation: if s.core.pinned { 45.0 } else { 0.0 } })
+        v.col("pin", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style }) { mut v =>
+            // The Rust app's pin is a drawn icon of its framework; the system's symbol stands in for it.
+            let ink = if s.core.pinned { p.primary } else { p.muted }
+            v.icon("icon", "pin.fill", ui.Size.new(13.0, 13.0), ui.IconSpec { tint: .Color { color: ink } })
+        }
+        v.on_click(.Do(.SetPinned(!s.core.pinned)))
+    }
+}
+
+fn tab(mut v: ui.View<Msg>, key: str, s: App, picture: str, label: str, on: bool, move msg: Msg) {
+    let p = s.palette()
+    let style = v.style(if on {
+        ui.Style { corners: .Capsule, bg: .Some(p.selected), shadow_blur: 6.0, shadow_dy: 1.0, shadow_alpha: p.shadow }
+    } else {
+        ui.Style { corners: .Capsule, hover_bg: .Some(p.hover) }
+    })
+    let ink = if on { p.primary } else { p.muted }
+    let box = ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(11.0, 0.0), style }
+    v.row(key, box) { mut v =>
+        icon(mut v, "icon", s, picture, if on { .Primary } else { .Muted }, 12.0)
+        line(mut v, "label", label, .Body, ink)
+    }
+    v.on_click(move msg)
+}
+
+/// The line about something that went wrong, under the tabs.
+fn notice(mut v: ui.View<Msg>, s: App) {
+    let .Some(text) = s.core.alert() else { return }
+    let p = s.palette()
+    let style = v.style(ui.Style { bg: .Some(ui.Color.with_alpha(p.danger, 0.1)) })
+    v.row("notice", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(MARGIN, 6.0), style }) { mut v =>
+        emoji(mut v, "face", plodo_core.strings.NOTICE_EMOJI, REM * 1.25)
+        v.col("text", ui.Box {}) { mut v =>
+            let wrap = v.style(ui.Style { color: .Some(p.danger_text), font: Role.Body.font() })
+            v.text_box("message", text, .Fill, .Hug, wrap)
+        }
+        link(mut v, "dismiss", "×", .ButtonLarge, p.muted, .Do(.DismissNotice))
+    }
+}
+
+/// The logo, the short notice and the connection.
+fn footer(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    let toast = s.core.copied()
+    let style = v.style(ui.Style { gradient: match toast {
+        .Some(t) => .Some(ui.Gradient {
+            from: ui.Color.clear(),
+            to: glow_colour(toast_emoji(t.what), 0.3),
+            vertical: true,
+        }),
+        .None => .None,
+    } })
+    v.row("footer", ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(13.0, 0.0), style }) { mut v =>
+        let logo = if s.dark { s.images.logo_dark } else { s.images.logo_light }
+        v.image("logo", ui.Size.new(50.0, 50.0 / LOGO_ASPECT), logo)
+        v.row("middle", ui.Box { justify: .Center, align: .Center, gap: 6.0 }) { mut v =>
+            if toast is .Some(t) {
+                emoji(mut v, "face", toast_emoji(t.what), 16.0)
+                line(mut v, "words", toast_words(t.what), .Strong, p.strong)
+            }
+        }
+        status(mut v, s)
+    }
+}
+
+fn glow_colour(name: str, alpha: f32) -> ui.Color {
+    let (r, g, b) = plodo_core.layout.glow_rgb(name)
+    ui.Color.srgb(r, g, b, alpha)
+}
+
+fn toast_emoji(what: plodo_core.app.Copied) -> str {
+    match what {
+        .ConnectedAgain => plodo_core.strings.CONNECTED_AGAIN_EMOJI.clone()
+        .SlowStart => plodo_core.strings.SLOW_START_EMOJI.clone()
+        _ => plodo_core.strings.COPIED_EMOJI.clone()
+    }
+}
+
+fn toast_words(what: plodo_core.app.Copied) -> str {
+    match what {
+        .Code => plodo_core.strings.COPIED_CODE.clone()
+        .Link => plodo_core.strings.COPIED_LINK.clone()
+        .Qr => plodo_core.strings.COPIED_QR.clone()
+        .RecapPicture => plodo_core.strings.COPIED_PICTURE.clone()
+        .ConnectedAgain => plodo_core.strings.CONNECTED_AGAIN.clone()
+        .SlowStart => plodo_core.strings.SLOW_START.clone()
+    }
+}
+
+/// The dot: green while all is well, a grey ring while connecting, a red one and a retry button when it is not.
+fn status(mut v: ui.View<Msg>, s: App) {
+    let p = s.palette()
+    let pill = s.core.pill()
+    let (fill, ring, trouble) = match pill {
+        .Ready => (p.success, p.success, false),
+        .Connected => (p.success, p.success, false),
+        .Starting => (ui.Color.clear(), p.muted, false),
+        .Connecting => (ui.Color.clear(), p.muted, false),
+        .Offline => (ui.Color.clear(), p.danger, true),
+        .Reconnecting { .. } => (ui.Color.clear(), p.danger, true),
+    }
+    v.row("status", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        let dot = v.style(ui.Style { corners: .Circle, bg: .Some(fill), border_w: 2.0, border: .Some(ring) })
+        v.rect("dot", ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: dot })
+        v.describe_label(pill.label())
+        if trouble {
+            v.col("retry", ui.Box { w: .Hug }) { mut v => icon(mut v, "icon", s, "undo", .Muted, 14.0) }
+            v.on_click(.Do(.Reconnect))
+        }
+    }
+}

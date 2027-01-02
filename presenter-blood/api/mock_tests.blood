@@ -1,0 +1,160 @@
+/// End to end against `plodo-mock` on this machine. Skipped (they pass without doing anything) unless
+/// `PLODO_API` and `PLODO_STREAM` name it:
+///
+///     cargo run -p plodo-mock            # from presenter/
+///     PLODO_API=... PLODO_STREAM=... blood test --tag mock
+namespace plodo_api
+
+@derive(std.Json)
+struct JoinToken { token: str }
+
+@derive(std.Json)
+struct Joined { accessToken: JoinToken }
+
+@derive(std.Json)
+struct Vote { vote: str }
+
+@derive(std.Json, Copy)
+struct ConnectFault { status: u64 }
+
+@derive(std.Json, Copy)
+struct Keepalive { interval_ms: Option<u64> }
+
+/// The mock's endpoints, or `None` when the tests are not asked to run. Never anything but this machine.
+fn mock_endpoints() -> Option<Endpoints> needs { std.sys.Env, std.test.Asserts } {
+    let .Some(api) = std.sys.Env.var(ENV_API) else { return .None }
+    assert api.starts_with("http://127.0.0.1:") || api.starts_with("http://localhost:")
+    let e: Option<Endpoints> = try Endpoints.from_env(false)
+    e
+}
+
+fn settings_for(move endpoints: Endpoints) -> Settings {
+    Settings { endpoints, app_version: "2.0.0-test", read_timeout_ms: 700, proved_after_ms: 300, end_first_wait_ms: 100 }
+}
+
+fn post(url: str, body: str, bearer: Option<str>) -> str
+    needs { http.Client, std.test.Asserts }
+    fails { http.ClientError, http.InvalidHeader } {
+    let req = http.ClientRequest.post(url).with_json_body(body)
+    if bearer is .Some(token) { req = req.with_bearer(token)? }
+    let resp = http.Client.execute(req)?
+    assert resp.is_ok()
+    resp.text()?
+}
+
+/// Casts a vote as the audience does: join, then post the vote with the audience token.
+fn cast(e: Endpoints, session_id: str, emoji: str)
+    needs { http.Client, std.test.Asserts }
+    fails { http.ClientError, http.InvalidHeader, std.json.Bad } {
+    let joined = std.json.decode<Joined>(post("${e.api}/v1/sessions/$session_id/audience", "{}", .None)?)?
+    let _ = post(
+        "${e.api}/v1/sessions/$session_id/votes",
+        std.json.encode(Vote { vote: emoji.clone() }),
+        .Some(joined.accessToken.token.clone()),
+    )?
+}
+
+/// The next event, which must come within five seconds.
+fn arrival(events: std.sync.Channel<Event>) -> Event {
+    match move events.recv_timeout(5_000_000_000) {
+        .Ok(event) => event,
+        // Nothing else reports this, so it stands for "nothing came" and fails whatever was expected.
+        .Err(_) => Event.Other { name: "no event within 5 s" },
+    }
+}
+
+@tag("mock")
+@timeout(ms: 60000)
+test "the worker against the mock" {
+    provide { std.sys.Host, std.tasks.PoolTasks, tls.Disabled } {
+        let .Some(endpoints) = mock_endpoints() else { return }
+        let inbox = std.sync.Channel<Input>.unbounded()
+        let events = std.sync.Channel<Event>.unbounded()
+        let settings = settings_for(endpoints.clone())
+        let config = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+        scope {
+            let net = fork { serve(inbox, events, settings) }
+            provide { http.DnsLookup, http.tls.Live, http.Client.Reactor(config) } {
+                try {
+                    scenario(endpoints, inbox, events)?
+                } catch {
+                    _ => std.test.fail_msg("a request of the test itself failed"),
+                }
+            }
+            let _ = send(inbox, .Shutdown)
+            let _ = std.tasks.Task.join(move net)
+        }
+        std.sync.Channel.release(move inbox)
+        std.sync.Channel.release(move events)
+    }
+}
+
+@inline
+fn scenario(e: Endpoints, inbox: std.sync.Channel<Input>, events: std.sync.Channel<Event>)
+    needs { http.Client, std.test.Asserts }
+    fails { http.ClientError, http.InvalidHeader, std.json.Bad } {
+    let keepalive = "${e.api}/__stub/keepalive"
+    let _ = post(keepalive, std.json.encode(Keepalive { interval_ms: .Some(200) }), .None)?
+
+    let _ = send(inbox, .CheckServer)
+    assert "${arrival(events)}" == "${Event.ServerChecked { reachable: true }}"
+
+    let _ = send(inbox, .CreateSession { options: ["a"], install: .None })
+    let refused = arrival(events)
+    assert "$refused".contains("CreateFailed")
+    assert "$refused".contains("400")
+
+    let _ = send(inbox, .CreateSession { options: ["👍", "👎", "😀"], install: .None })
+    let created = arrival(events)
+    let .CreateOk { session_id, .. } = move created else { std.test.fail_msg("not created"); return }
+
+    // A refused connect, then one that works. Keep-alives hold it open past the read timeout.
+    let _ = post("${e.api}/__stub/stream-connect-fault", std.json.encode(ConnectFault { status: 401 }), .None)?
+    let _ = send(inbox, .Connect)
+    assert "${arrival(events)}".contains("StreamRefused")
+    let _ = send(inbox, .Connect)
+    assert "${arrival(events)}" == "${Event.StreamOpened}"
+    assert "${arrival(events)}" == "${Event.StreamProved}"
+    let quiet = events.recv_timeout(1_500_000_000)
+    assert quiet.is_err()
+
+    cast(e, session_id, "👍")?
+    assert "${arrival(events)}" == "${Event.Vote { emoji: "👍" }}"
+    cast(e, session_id, "😀")?
+    assert "${arrival(events)}" == "${Event.Vote { emoji: "😀" }}"
+
+    let _ = post("${e.api}/__stub/streams/$session_id/close", "{}", .None)?
+    assert "${arrival(events)}".contains("StreamEnded")
+    let _ = send(inbox, .Connect)
+    assert "${arrival(events)}" == "${Event.StreamOpened}"
+    let _ = post("${e.api}/__stub/streams/$session_id/cut", "{}", .None)?
+    assert "${arrival(events)}".contains("StreamEnded")
+
+    // Silence, keep-alives included, is the read timeout.
+    let _ = post(keepalive, std.json.encode(Keepalive { interval_ms: .Some(0) }), .None)?
+    let _ = send(inbox, .Connect)
+    assert "${arrival(events)}" == "${Event.StreamOpened}"
+    assert "${arrival(events)}" == "${Event.StreamProved}"
+    assert "${arrival(events)}" == "${Event.StreamIdleTimeout}"
+    let _ = post(keepalive, std.json.encode(Keepalive { interval_ms: .Some(200) }), .None)?
+
+    // The server says terminate before it answers the DELETE: the machine has dropped the stream by then.
+    let _ = send(inbox, .Connect)
+    assert "${arrival(events)}" == "${Event.StreamOpened}"
+    let _ = send(inbox, .Disconnect)
+    let _ = send(inbox, .EndSession)
+    assert "${arrival(events)}" == "${Event.SessionEnded { session_id: session_id.clone() }}"
+}
+
+@tag("mock")
+test "latest from the mock" {
+    provide { std.sys.Host, std.tasks.PoolTasks, tls.Disabled } {
+        let .Some(endpoints) = mock_endpoints() else { return }
+        let settings = settings_for(move endpoints)
+        let config = http.ClientReactorConfig { allow_http: true, allow_private_ips: true }
+        provide { http.DnsLookup, http.tls.Live, http.Client.Reactor(config) } {
+            let latest = fetch_latest(settings)?
+            assert latest.version == "1.4.2"
+        }
+    }
+}

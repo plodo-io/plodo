@@ -1,0 +1,32 @@
+namespace plodo_core.layout
+
+test "layouts are four distinct, with labels and indices" {
+    assert ALL.len() == 4
+    for i in 0..ALL.len() {
+        let l = ALL[i]
+        assert l.index() == i
+        assert !l.label().is_empty()
+    }
+}
+
+test "layouts are stored by name" {
+    assert std.json.encode(Layout.FullWidth) == "\"full-width\""
+    for i in 0..ALL.len() {
+        let l = ALL[i]
+        assert std.json.decode<Layout>(std.json.encode(l))? == l
+    }
+    let unknown: Option<Layout> = try std.json.decode<Layout>("\"sideways\"")
+    assert unknown.is_none()
+}
+
+test "every palette emoji glows in its own colour and others in blue" {
+    let seen = Set.new<(u8, u8, u8)>()
+    for i in 0..plodo_core.emoji.PALETTE.len() {
+        let rgb = glow_rgb(plodo_core.emoji.PALETTE[i].id)
+        assert rgb != (90, 140, 255) // a colour of its own
+        seen.insert(rgb)
+    }
+    assert seen.len() >= 5 // the colours differ
+    assert glow_rgb("\u{1F680}") == (90, 140, 255)
+    assert glow_rgb("\u{2764}") == glow_rgb("\u{2764}\u{FE0F}") // with or without the variation selector
+}

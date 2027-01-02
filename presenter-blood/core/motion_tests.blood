@@ -1,0 +1,201 @@
+namespace plodo_core.motion
+
+const R: [f64; 10] = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.0, 0.5, 0.5, 0.5]
+
+fn a_flight() -> Flight {
+    Flight.spawn("\u{1F389}", 10.0, 1470.0, 956.0, .BottomRight, R)
+}
+
+/// The pose of a flight that must be alive at `t`.
+fn alive(f: Flight, t: f64) -> FlightPose needs { std.test.Asserts } {
+    let pose = f.pose(t)
+    assert pose.is_some()
+    pose.unwrap_or(FlightPose { x: 0.0, y: 0.0, scale: 0.0, rotation: 0.0, opacity: 0.0 })
+}
+
+test "motion lives its life and not a moment more" {
+    let f = a_flight()
+    assert f.pose(9.999).is_none() // before the spawn
+    assert f.pose(10.0).is_some()
+    assert f.pose(10.0 + f.life - 1e-6).is_some()
+    assert f.pose(10.0 + f.life).is_none()
+    assert f.pose(std.f64.NAN).is_none()
+    assert f.pose(std.f64.INFINITY).is_none()
+}
+
+test "motion pops in with an overshoot and settles" {
+    let f = a_flight()
+    let start = alive(f, 10.0)
+    assert start.scale < 1e-9 // starts at nothing
+    assert start.opacity < 1e-9
+    let peak: f64 = 0.0
+    for i in 0..=32 {
+        peak = std.f64.max(peak, alive(f, 10.0 + i.to_f64() * POP_S / 32.0).scale)
+    }
+    assert peak > f.size * 1.08 // overshoots the size
+    assert std.f64.abs(alive(f, 10.0 + POP_S + 0.1).scale - f.size) < 1e-6 // then rests at its size
+    assert std.f64.abs(alive(f, 10.0 + FADE_IN_S + 0.01).opacity - 1.0) < 1e-6 // fully visible after the fade-in
+}
+
+test "motion fades and shrinks at the end" {
+    let f = a_flight()
+    let late = alive(f, 10.0 + f.life - 1e-3)
+    assert late.opacity < 0.01 // gone at the end
+    assert std.f64.abs(late.scale - f.size * END_SCALE) < 0.01
+    let mid = alive(f, 10.0 + f.life * 0.5)
+    assert std.f64.abs(mid.opacity - 1.0) < 1e-9 // fully visible in the middle
+}
+
+test "motion climbs and slows down" {
+    let f = a_flight()
+    let ys = [alive(f, 10.0 + f.life * i.to_f64() / 20.0 * 0.999).y for i in 0..=20]
+    for i in 0..20 {
+        assert ys[i + 1] < ys[i] // always rising
+    }
+    let first = ys[0] - ys[1]
+    let last = ys[19] - ys[20]
+    assert last < first // slower at the top
+    assert std.f64.abs(ys[0] - f.y0) < 2.0 // starts near the bottom edge
+}
+
+test "motion sway is bounded and starts straight" {
+    let f = a_flight()
+    assert std.f64.abs(alive(f, 10.0).x - f.x0) < 1e-6 // no sway at the start
+    for i in 0..100 {
+        let u = i.to_f64() / 100.0
+        let straight = f.x0 + f.drift * u
+        assert std.f64.abs(alive(f, 10.0 + f.life * u).x - straight) <= f.sway_amp + 1e-6
+    }
+}
+
+test "motion tilts into the sway within its amplitude and starts upright" {
+    let f = a_flight()
+    assert std.f64.abs(alive(f, 10.0).rotation) < 1e-9 // upright at the start
+    let tilted = false
+    for i in 0..100 {
+        let r = std.f64.abs(alive(f, 10.0 + f.life * i.to_f64() / 100.0).rotation)
+        assert r <= f.tilt + 1e-9 // within the amplitude
+        tilted = tilted || r > f.tilt * 0.5
+    }
+    assert f.tilt <= 0.28 + 1e-9
+    assert tilted // it does tilt
+}
+
+test "motion randoms shape the flight inside their ranges" {
+    for k in 0..=10 {
+        let v = k.to_f64() / 10.0
+        let f = Flight.spawn("x", 0.0, 1000.0, 800.0, .BottomRight, [v; 10])
+        assert f.life >= LIFE_MIN_S && f.life <= LIFE_MAX_S
+        assert f.x0 >= 740.0 && f.x0 <= 930.0
+        assert f.size >= SIZE_MIN * 0.92 - 1e-9 && f.size <= SIZE_MAX * 1.08 + 1e-9
+    }
+    // Out of range and non-finite numbers are clamped, never a trap or a NaN.
+    let wild: [f64; 10] = [std.f64.NAN, -3.0, 9.0, std.f64.INFINITY, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+    let f = Flight.spawn("x", 0.0, 1000.0, 800.0, .AllSides, wild)
+    assert std.f64.is_finite(f.life) && std.f64.is_finite(f.x0) && std.f64.is_finite(f.rise)
+}
+
+/// The distance of a point of the screen to its nearest edge.
+fn edge_distance(x: f64, y: f64, w: f64, h: f64) -> f64 {
+    std.f64.min(std.f64.min(x, w - x), std.f64.min(y, h - y))
+}
+
+/// Every pose of the flights of `layout` over a grid of random numbers.
+fn poses(layout: plodo_core.layout.Layout, w: f64, h: f64) -> Vec<(f64, f64)> needs { std.test.Asserts } {
+    let grid: [f64; 7] = [0.0, 0.13, 0.31, 0.5, 0.67, 0.86, 0.999]
+    let out: Vec<(f64, f64)> = []
+    for a in grid {
+        for b in grid {
+            for c in grid {
+                for d in grid {
+                    let r: [f64; 10] = [a, b, c, d, a, b, c, d, a, b]
+                    let f = Flight.spawn("x", 0.0, w, h, layout, r)
+                    for i in 0..40 {
+                        let p = alive(f, f.life * i.to_f64() / 40.0)
+                        out.push((p.x, p.y))
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+test "the glow rises fast, peaks and is gone within its life" {
+    assert glow_opacity(0.0) == .Some(0.0) // starts at nothing
+    assert glow_opacity(-0.1).is_none() && glow_opacity(std.f64.NAN).is_none()
+    assert std.f64.abs((glow_opacity(GLOW_RISE_S) ?? 0.0) - 1.0) < 1e-9 // peaks when it has risen
+    assert (glow_opacity(GLOW_LIFE_S - 0.01) ?? 1.0) < 0.01 // almost gone at the end
+    assert glow_opacity(GLOW_LIFE_S).is_none()
+    let prev: f64 = 1.0
+    for i in 0..=40 {
+        let age = GLOW_RISE_S + i.to_f64() / 40.0 * (GLOW_LIFE_S - GLOW_RISE_S - 0.001)
+        let o = glow_opacity(age) ?? 2.0
+        assert o <= prev + 1e-12 // only falls after the peak
+        prev = o
+    }
+}
+
+test "bottom right stays in the right third and the lower third" {
+    let w: f64 = 1470.0
+    let h: f64 = 956.0
+    for (x, y) in poses(.BottomRight, w, h) {
+        assert x >= w * 2.0 / 3.0 - 30.0 && x <= w
+        assert y >= h * 2.0 / 3.0 && y <= h
+    }
+}
+
+test "bottom left is the mirror image" {
+    let w: f64 = 1470.0
+    let h: f64 = 956.0
+    for (x, y) in poses(.BottomLeft, w, h) {
+        assert x >= 0.0 && x <= w / 3.0 + 30.0
+        assert y >= h * 2.0 / 3.0 && y <= h
+    }
+}
+
+test "full width uses the lower fifth only" {
+    let w: f64 = 1470.0
+    let h: f64 = 956.0
+    let left = w
+    let right: f64 = 0.0
+    for (x, y) in poses(.FullWidth, w, h) {
+        assert x >= 0.0 && x <= w
+        assert y >= h * 0.8 && y <= h
+        left = std.f64.min(left, x)
+        right = std.f64.max(right, x)
+    }
+    assert left < w * 0.1 // reaches the left
+    assert right > w * 0.9 // reaches the right
+}
+
+test "all sides stay in a band along the edges and use all four" {
+    let w: f64 = 1470.0
+    let h: f64 = 956.0
+    let bottom = false
+    let top = false
+    let left = false
+    let right = false
+    for (x, y) in poses(.AllSides, w, h) {
+        assert edge_distance(x, y, w, h) <= h / 6.0 + 30.0 // not deep in the slide
+        bottom = bottom || y > 940.0 - 40.0
+        top = top || y < 60.0
+        left = left || x < 60.0
+        right = right || x > 1470.0 - 60.0
+    }
+    assert bottom && top && left && right
+}
+
+test "the flights of every layout move toward the inside of the screen" {
+    let w: f64 = 1470.0
+    let h: f64 = 956.0
+    for i in 0..plodo_core.layout.ALL.len() {
+        for k in 0..=10 {
+            let v = k.to_f64() / 10.0
+            let f = Flight.spawn("x", 0.0, w, h, plodo_core.layout.ALL[i], [v; 10])
+            let towards = (w / 2.0 - f.x0) * f.dir.0 + (h / 2.0 - f.y0) * f.dir.1
+            assert towards > 0.0 // starts at an edge and heads for the middle
+            assert f.edge.0 >= 0.0 && f.edge.0 <= w && f.edge.1 >= 0.0 && f.edge.1 <= h
+        }
+    }
+}
